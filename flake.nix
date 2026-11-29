@@ -180,6 +180,7 @@
           ./nixos/platform/edge.nix
           ./nixos/platform/openbao-seal.nix
           ./nixos/platform/apiserver-oidc.nix
+          ./nixos/platform/tailnet.nix
           ./nixos/cluster/modules/disko.nix
           ./nixos/cluster/modules/ssh.nix
           # Provenance for the generation: same expression mkHost uses.
