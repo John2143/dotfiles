@@ -63,7 +63,7 @@
   # Desktop swap is a safety valve, not a cache: the anonymous working set is
   # ~24.5 GiB resident + ~19.8 GiB swapped on 32 GiB RAM, so a low swappiness
   # would OOM-kill instead of paging (fleet default is 10, see swap-tuning.nix).
-  boot.kernel.sysctl."vm.swappiness" = "60";
+  boot.kernel.sysctl."vm.swappiness" = "61";
   boot.binfmt.emulatedSystems = ["aarch64-linux"];
   boot.kernelModules = [
     "target_core_mod"
@@ -87,10 +87,10 @@
   # so drop it once a real fix lands. Costs a kernel rebuild plus every
   # out-of-tree module (nvidia legacy_580, arch-hardware-configuration.nix).
   boot.kernelPatches = [
-    {
-      name = "btusb-rtl8761b-alt-5-4";
-      patch = ./patches/btusb-rtl8761b-alt-5-4.patch;
-    }
+    #{
+      #name = "btusb-rtl8761b-alt-5-4";
+      #patch = ./patches/btusb-rtl8761b-alt-5-4.patch;
+    #}
   ];
 
   services.udev.extraRules = ''
