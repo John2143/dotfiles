@@ -219,15 +219,13 @@
     ipv6Mac = "98:b7:85:23:48:90";
     # Reserve 12 CPU + 16 GiB RAM for the system (Hyprland desktop, 32 GiB total per lshw). k8s gets 4 CPU, ~15.3 GiB.
     systemReserved = "cpu=12,memory=16Gi";
-    # k3s applies --node-label only at first registration (docs.k3s.io/advanced),
-    # so these matter when arch (re)joins as a new node. The first three were set
-    # by hand on the old Node; create-default-disk makes Longhorn (with
-    # create-default-disk-labeled-nodes=true) create the /mnt/longhorn disk. The
-    # exclude label keeps a re-registered arch off the MetalLB edge until the
-    # node-named lists in argo (API VIP endpoints, per-node 10.42.<n>.0/32 and
-    # .1/32 SNAT netpols; docs/node-maintenance.md "Add a node" step 3) are
-    # updated for its new pod CIDR; then remove that label by hand.
-    nodeLabels = ["workload-type=general" "beyla.enabled=true" "node.longhorn.io/create-default-disk=true" "node.kubernetes.io/exclude-from-external-load-balancers=true"];
+    # k3s re-applies --node-label on every start, so only labels arch should
+    # always carry belong here. The first two were set by hand on the old Node;
+    # create-default-disk makes Longhorn (with create-default-disk-labeled-nodes=true)
+    # create the /mnt/longhorn disk. To keep a re-registered arch off the MetalLB
+    # edge until the node-named lists in argo are updated (docs/node-maintenance.md
+    # "Add a node" step 3), label it exclude-from-external-load-balancers by hand.
+    nodeLabels = ["workload-type=general" "beyla.enabled=true" "node.longhorn.io/create-default-disk=true"];
   };
   custom.backup.enable = true;
 
