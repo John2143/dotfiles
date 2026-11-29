@@ -227,4 +227,10 @@ in {
   # re-encrypt v1 in place.
   #   cd secrets && head -c 32 /dev/urandom | agenix -e platform-openbao-unseal.age -i ~/.ssh/age
   "platform-openbao-unseal.age".publicKeys = [office arch plat-bos plat-nyc plat-home];
+  # headscale pre-auth key that joins plat-bos and plat-nyc to the cloud
+  # tailnet (net.cloud.2143.me) as tag:kube-api. Only needed for the first
+  # `tailscale up`; plat-home never joins (it would expose the home IP to
+  # tenants' clients). Created by the owner straight from headscale:
+  #   cd secrets && kubectl --context platform-admin -n headscale exec deploy/headscale -- headscale preauthkeys create --reusable --tags tag:kube-api -e 24h -o json | jq -r .key | agenix -e platform-tailscale-authkey.age -i ~/.ssh/age
+  "platform-tailscale-authkey.age".publicKeys = [office arch plat-bos plat-nyc];
 }
