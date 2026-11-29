@@ -223,5 +223,42 @@ class GracefulShutdownTests(unittest.TestCase):
                 self.assertEqual(delivered, [], "signal bypassed the loop handler")
 
 
+class DashboardWatermarkTests(unittest.TestCase):
+    """The dashboard can move the intake cursor to now, behind the same admin
+    gate as the pause toggles, and the page sends the bearer token with every
+    mutating call (an unauthenticated POST is 401 at the gate)."""
+
+    def setUp(self):
+        self.code = (Path(__file__).parent.parent / "worker.py").read_text()
+
+    def test_page_has_the_reset_button(self):
+        self.assertIn('onclick="resetWatermark(this)"', self.code)
+        self.assertIn("async function resetWatermark(btn)", self.code)
+        self.assertIn('id="wm-label"', self.code)
+
+    def test_reset_writes_now_to_the_watermark(self):
+        block = _block_after(self.code, 'elif self.path == "/api/reset-watermark":', 8)
+        self.assertIn("time.time()", block)
+        self.assertIn("save_watermark(now)", block)
+
+    def test_reset_needs_confirmation_in_the_page(self):
+        block = _block_after(self.code, "async function resetWatermark(btn)", 3)
+        self.assertIn("confirm(", block)
+
+    def test_reset_and_every_mutation_go_through_the_admin_gate(self):
+        post = _block_after(self.code, "def do_POST(self):", 3)
+        self.assertIn("self._authorized()", post)
+        # no mutating call may bypass the token helper
+        for bare in ('fetch("/reprocess/"', 'fetch("/api/pause", {method:"POST"})',
+                     'fetch("/api/genai-pause", {method:"POST"})',
+                     'fetch("/api/reset-watermark"'):
+            self.assertNotIn(bare, self.code, f"{bare} would be 401'd by the gate")
+
+    def test_watermark_reads_without_the_gate(self):
+        block = _block_after(self.code, 'elif self.path == "/api/watermark":', 6)
+        self.assertIn("load_watermark()", block)
+        self.assertNotIn("_authorized", block)
+
+
 if __name__ == "__main__":
     unittest.main()
