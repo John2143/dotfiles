@@ -143,12 +143,15 @@
   # direct on-link ARP for it goes unanswered (arch saw `192.168.5.10 dev
   # enp2s0f0 FAILED`), and a fresh install has no kube-proxy rules to reach it,
   # so the join hangs. Send it via the router, which has the BGP route.
+  # `onlink`: NM can fire `up` before the DHCP subnet route exists, and without
+  # it `ip` rejects the gateway ("Nexthop has invalid gateway"; first boot of
+  # the reinstall, 2026-11-29).
   networking.networkmanager.dispatcherScripts = [
     {
       type = "basic";
       source = pkgs.writeText "k3s-vip-route" ''
         [ "$1" = "enp2s0f0" ] && [ "$2" = "up" ] || exit 0
-        ${pkgs.iproute2}/bin/ip route replace 192.168.5.10/32 via 192.168.5.1 dev enp2s0f0
+        ${pkgs.iproute2}/bin/ip route replace 192.168.5.10/32 via 192.168.5.1 dev enp2s0f0 onlink
       '';
     }
   ];
