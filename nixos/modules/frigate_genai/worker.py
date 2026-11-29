@@ -87,6 +87,60 @@ _temporal_client: Client | None = None
 _main_event_loop: asyncio.AbstractEventLoop | None = None
 
 
+# ── Admin gate ────────────────────────────────────────────────────────
+#
+# Mutations are allowed two ways, both decided server-side:
+#
+#   * `Authorization: Bearer <GENAI_ADMIN_TOKEN>` — scripts, curl, and the
+#     LAN-only hostname.
+#   * an oauth2-proxy session — the browser, on a hostname the proxy fronts.
+#
+# The second one is checked by asking the proxy, not by reading a header.
+# oauth2-proxy signs the session cookie with a secret this pod never sees, so
+# forwarding the browser's Cookie to /oauth2/auth is the only identity test a
+# pod in the same namespace cannot forge by typing a header.
+OAUTH2_AUTH_URL_DEFAULT = "http://oauth2-proxy-cameras.default.svc.cluster.local:4180/oauth2/auth"
+
+
+def _oauth2_auth_url() -> str:
+    """The forward-auth endpoint, or "" when the dashboard has no proxy."""
+    return os.environ.get("OAUTH2_AUTH_URL", OAUTH2_AUTH_URL_DEFAULT)
+
+
+def _sso_identity(cookie: str, host: str, path: str) -> str | None:
+    """Return the signed-in address behind `cookie`, or None.
+
+    Fails closed: no cookie, a network error, or a non-2xx answer all mean
+    "not signed in".
+    """
+    url = _oauth2_auth_url()
+    if not url or not cookie:
+        return None
+    req = _urllib_request.Request(url, headers={
+        "Cookie": cookie,
+        "X-Forwarded-Host": host,
+        "X-Forwarded-Proto": "https",
+        "X-Forwarded-Uri": path,
+    })
+    try:
+        resp = _urllib_request.urlopen(req, timeout=5)
+        if not 200 <= resp.status < 300:
+            return None
+        ident = (resp.headers.get("X-Auth-Request-Email")
+                 or resp.headers.get("X-Auth-Request-User") or "")
+    except Exception as e:
+        log.debug("oauth2 auth check failed: %s", e)
+        return None
+    return ident.strip().lower() or None
+
+
+def _sso_allowed(ident: str) -> bool:
+    """GENAI_ADMIN_USERS (comma-separated) narrows SSO to named accounts."""
+    allowed = {u.strip().lower()
+               for u in os.environ.get("GENAI_ADMIN_USERS", "").split(",") if u.strip()}
+    return not allowed or ident in allowed
+
+
 # ── HTML UI ───────────────────────────────────────────────────────────
 
 UI_HTML = r"""<!DOCTYPE html>
@@ -130,7 +184,7 @@ img{border-radius:4px;max-height:60px}
 </style>
 </head>
 <body>
-<h1>Frigate GenAI Reprocess</h1>
+<h1>Frigate GenAI Reprocess <span id="who" style="font-size:12px;color:#888;font-weight:400"></span></h1>
 <div class="toggle-wrap"><span id="toggle-btn" class="toggle unknown" onclick="togglePause()"></span><span id="toggle-label" class="toggle-label unknown">Ollama …</span></div>
 <div class="toggle-wrap"><span id="genai-toggle-btn" class="toggle unknown" onclick="toggleGenaiPause()"></span><span id="genai-toggle-label" class="toggle-label unknown">GenAI …</span></div>
 <div class="toggle-wrap"><button id="wm-btn" class="btn" onclick="resetWatermark(this)">Reset high water</button><span id="wm-label" class="toggle-label">Watermark …</span></div>
@@ -145,25 +199,40 @@ img{border-radius:4px;max-height:60px}
 const SIDECAR = "";
 const DESCRIBE = ["person","dog","cat","package","face","fox","deer","bear","horse","cow","raccoon","bird","motorcycle","bicycle","school_bus","boat","robot_lawnmower","umbrella","amazon","fedex","ups","usps","dhl","an_post","purolator","postnl","nzpost","postnord","gls","dpd","royal_mail","canada_post"];
 
-// Every mutating endpoint requires `Authorization: Bearer <GENAI_ADMIN_TOKEN>`.
-// The token is asked for once per browser and kept in localStorage; it never
-// leaves this origin.
+// Mutations are authorised server-side by whichever door this host has: the
+// oauth2-proxy session the browser already carries, or the admin token, asked
+// for once per browser and kept in localStorage. When the host sits behind the
+// proxy nothing is typed, because the proxy signs the browser in first.
+let WHO = {user: null, via: null, sso: false};
 function adminToken() { return localStorage.getItem("genai_admin_token") || ""; }
 function askToken() {
   const t = (prompt("GENAI_ADMIN_TOKEN (stored in this browser only)") || "").trim();
   if (t) localStorage.setItem("genai_admin_token", t);
   return t;
 }
+function signIn() {
+  location.href = "/oauth2/start?rd=" + encodeURIComponent(location.pathname + location.search);
+}
+async function loadWhoami() {
+  try { WHO = await (await fetch("/api/whoami")).json(); } catch (e) { return; }
+  const el = document.getElementById("who");
+  if (!el) return;
+  if (WHO.via === "sso") el.textContent = "signed in as " + WHO.user;
+  else if (WHO.sso) el.innerHTML = '<a href="#" onclick="signIn();return false" style="color:#7dd3fc">Sign in</a>';
+}
 async function apiPost(path) {
-  let token = adminToken();
-  let r = await fetch(path, {method:"POST", headers: token ? {"Authorization":"Bearer " + token} : {}});
-  if (r.status === 401 && !token) {
-    token = askToken();
-    if (token) r = await fetch(path, {method:"POST", headers:{"Authorization":"Bearer " + token}});
-  }
+  let r = await fetch(path, {method:"POST"});
+  if (r.status === 401 && WHO.sso) { signIn(); return r; }
+  if (r.status !== 401) return r;
+  const token = adminToken() || askToken();
+  if (token) r = await fetch(path, {method:"POST", headers:{"Authorization":"Bearer " + token}});
   return r;
 }
-function authNote(status) { return status === 401 || status === 503 ? "Token?" : "Failed"; }
+function authNote(status) {
+  if (status === 401) return WHO.sso ? "Sign in" : "Token?";
+  if (status === 403) return "Not allowed";
+  return "Failed";
+}
 async function load() {
   try {
     const r = await fetch("/api/events?limit=100");
@@ -301,6 +370,7 @@ async function resetWatermark(btn) {
   } catch(e) { btn.textContent = "Error"; }
   setTimeout(() => { btn.textContent = "Reset high water"; btn.disabled = false; }, 4000);
 }
+loadWhoami();
 loadPause();
 loadGenaiPause();
 loadWatermark();
@@ -792,6 +862,35 @@ async def async_main(prompts_path: str, provider_path: str, mode: str = "trigger
                         "watermark": wm,
                         "age_seconds": (time.time() - wm) if wm else None,
                     }).encode())
+                elif self.path == "/api/whoami":
+                    # Unauthenticated on purpose: the page uses it to decide
+                    # between "signed in as …" and a Sign in link, and it
+                    # reveals only the caller's own identity.
+                    token = os.environ.get("GENAI_ADMIN_TOKEN", "")
+                    user, via = None, None
+                    if token and hmac.compare_digest(self.headers.get("Authorization", ""),
+                                                     f"Bearer {token}"):
+                        via = "token"
+                    else:
+                        ident = self._sso_ident()
+                        if ident and _sso_allowed(ident):
+                            user, via = ident, "sso"
+                    self.send_response(200)
+                    self._cors()
+                    self.send_header("Content-type", "application/json")
+                    self.end_headers()
+                    self.wfile.write(json.dumps({
+                        "user": user,
+                        "via": via,
+                        # True only when the proxy vouched for this session, not
+                        # merely when the proxy is configured: a host that
+                        # bypasses the proxy (the LAN name before it redirects)
+                        # must keep the token prompt instead of offering a
+                        # /oauth2/start that would 404 there.
+                        "sso": via == "sso",
+                        "proxy": bool(_oauth2_auth_url()),
+                        "host": (self.headers.get("Host") or ""),
+                    }).encode())
                 elif self.path == "/healthz":
                     if _stats["temporal_connected"]:
                         self.send_response(200)
@@ -839,30 +938,61 @@ async def async_main(prompts_path: str, provider_path: str, mode: str = "trigger
                     self.end_headers()
                     self.wfile.write(str(e).encode())
 
-            def _authorized(self) -> bool:
-                """Bearer-token gate for every mutating endpoint.
+            def _sso_ident(self) -> str | None:
+                """The proxy's answer for this browser session, if it has one.
 
-                503 when no token is configured, so an unconfigured deployment
+                A cross-origin POST may not ride the session: the proxy cookie
+                is SameSite=Lax, and the Origin check closes the same-site
+                sibling-hostname case that Lax does not.
+                """
+                if not _oauth2_auth_url():
+                    return None
+                origin = self.headers.get("Origin")
+                if origin:
+                    host = (self.headers.get("Host") or "").split(":")[0]
+                    if urllib.parse.urlsplit(origin).hostname != host:
+                        return None
+                return _sso_identity(self.headers.get("Cookie", ""),
+                                     self.headers.get("Host", ""), self.path)
+
+            def _authorized(self) -> bool:
+                """Admin gate for every mutating endpoint.
+
+                Two doors: the admin bearer token (scripts, the LAN host) and
+                an oauth2-proxy session (the browser, behind the proxy). 503
+                when neither is configured, so an unconfigured deployment
                 cannot be mutated at all rather than being mutated freely.
                 """
                 token = os.environ.get("GENAI_ADMIN_TOKEN", "")
-                if not token:
+                if not token and not _oauth2_auth_url():
                     self.send_response(503)
                     self._cors()
                     self.send_header("Content-type", "text/plain")
                     self.end_headers()
                     self.wfile.write(b"Mutations disabled: GENAI_ADMIN_TOKEN is not set")
                     return False
-                header = self.headers.get("Authorization", "")
-                if not hmac.compare_digest(header, f"Bearer {token}"):
-                    self.send_response(401)
+                if token and hmac.compare_digest(self.headers.get("Authorization", ""),
+                                                 f"Bearer {token}"):
+                    return True
+                ident = self._sso_ident()
+                if ident and not _sso_allowed(ident):
+                    log.warning("sso user %s is not in GENAI_ADMIN_USERS", ident)
+                    self.send_response(403)
                     self._cors()
-                    self.send_header("WWW-Authenticate", 'Bearer realm="frigate-genai"')
                     self.send_header("Content-type", "text/plain")
                     self.end_headers()
-                    self.wfile.write(b"Unauthorized")
+                    self.wfile.write(b"Signed in, but not allowed to control this dashboard")
                     return False
-                return True
+                if ident:
+                    log.info("HTTP sso authorized: %s %s", ident, self.path)
+                    return True
+                self.send_response(401)
+                self._cors()
+                self.send_header("WWW-Authenticate", 'Bearer realm="frigate-genai"')
+                self.send_header("Content-type", "text/plain")
+                self.end_headers()
+                self.wfile.write(b"Unauthorized")
+                return False
 
             def do_POST(self):
                 if not self._authorized():
