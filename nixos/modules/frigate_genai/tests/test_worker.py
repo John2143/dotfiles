@@ -364,6 +364,12 @@ class DashboardSsoTests(unittest.TestCase):
         self.assertIn("self._sso_ident()", block)
         self.assertNotIn("_authorized", block)
 
+    def test_whoami_claims_sso_only_when_the_proxy_vouched(self):
+        # A configured proxy on a host that bypasses it (the LAN name) must
+        # keep the token prompt rather than offer /oauth2/start, which 404s.
+        block = _block_after(self.code, 'elif self.path == "/api/whoami":', 30)
+        self.assertIn('"sso": via == "sso"', block)
+
 
 
 if __name__ == "__main__":

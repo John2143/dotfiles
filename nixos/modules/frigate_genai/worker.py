@@ -882,7 +882,13 @@ async def async_main(prompts_path: str, provider_path: str, mode: str = "trigger
                     self.wfile.write(json.dumps({
                         "user": user,
                         "via": via,
-                        "sso": bool(_oauth2_auth_url()),
+                        # True only when the proxy vouched for this session, not
+                        # merely when the proxy is configured: a host that
+                        # bypasses the proxy (the LAN name before it redirects)
+                        # must keep the token prompt instead of offering a
+                        # /oauth2/start that would 404 there.
+                        "sso": via == "sso",
+                        "proxy": bool(_oauth2_auth_url()),
                         "host": (self.headers.get("Host") or ""),
                     }).encode())
                 elif self.path == "/healthz":
