@@ -33,7 +33,7 @@ Frigate ──MQTT──> mqtt-listener  (redo triggers only)
 | dispatcher | `--mode=dispatcher` | 1 | Runs `DrainWorkflow` + `PendingSceneWorkflow` + intake/admission on `genai-dispatcher`; starts a drain every 300 s |
 | ffmpeg | `--mode=ffmpeg` | 1 | `transcode_into_parts` on `genai-tasks-ffmpeg` |
 | mqtt-listener | `--mode=mqtt-listener` | 1 | Rewrites an event description to `redo` and it is re-described |
-| dashboard | `--mode=dashboard` | 1 | Event table, pause toggles, reprocess; mutating endpoints need `GENAI_ADMIN_TOKEN` |
+| dashboard | `--mode=dashboard` | 1 | Event table, pause toggles, reprocess; mutating endpoints need an oauth2-proxy session or `GENAI_ADMIN_TOKEN` |
 
 ## Intake rules (`frigate_genai/intake.py`)
 
@@ -140,11 +140,25 @@ that carries that label instead of dropping it. A queued scene that is still
 not admitted 7 days after its own start is labelled `Skipped: expired while
 paused`, so nothing disappears silently.
 
-The dashboard toggles the same flags, but its mutating endpoints require
-`GENAI_ADMIN_TOKEN` in the `frigate-genai-worker-creds` secret (OpenBao path
-`john2143-com/default/frigate-genai-worker-creds`; `envFrom` exposes it to every
-pod). Without it they answer 503 and the S3 flags above remain the only switch —
-by design, so an unconfigured deployment cannot be mutated at all.
+The dashboard toggles the same flags, and its mutating endpoints accept two
+doors, decided server-side by `_authorized()`:
+
+- **An oauth2-proxy session.** `cameras.john2143.com` is fronted by
+  `oauth2-proxy-cameras` (OIDC via pocket-id at `au.2143.me`), so the browser is
+  already signed in. The sidecar forwards the browser's cookie to the proxy's
+  `/oauth2/auth` and reads back `X-Auth-Request-Email`; a header alone is never
+  trusted, because any pod in the namespace could type one. `GENAI_ADMIN_USERS`
+  (comma-separated) restricts the session door to named accounts.
+- **`Authorization: Bearer <GENAI_ADMIN_TOKEN>`** for scripts and for the
+  LAN-only hostname `cameras.ts.2143.me`, which 302s to the proxied host. The
+  token lives in the `frigate-genai-worker-creds` secret (OpenBao path
+  `john2143-com/default/frigate-genai-worker-creds`; `envFrom` exposes it to
+  every pod).
+
+Without either configured they answer 503 and the S3 flags above remain the only
+switch — by design, so an unconfigured deployment cannot be mutated at all. The
+page reads `GET /api/whoami` on load and shows the signed-in address, or a
+`Sign in` link that starts the proxy flow.
 
 ## State in SeaweedFS (`frigate-genai` bucket)
 

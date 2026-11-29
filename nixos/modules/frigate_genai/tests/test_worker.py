@@ -19,6 +19,7 @@ if _PARENT not in sys.path:
     sys.path.insert(0, _PARENT)
 
 from frigate_genai.worker import _install_stop_signal_handlers, _run_until_stopped
+from frigate_genai import worker as _worker
 
 # Upper bound on any wait; only reached when a regression would hang.
 _HANG_TIMEOUT = 3.0
@@ -258,6 +259,111 @@ class DashboardWatermarkTests(unittest.TestCase):
         block = _block_after(self.code, 'elif self.path == "/api/watermark":', 6)
         self.assertIn("load_watermark()", block)
         self.assertNotIn("_authorized", block)
+
+
+class _FakeAuthResponse:
+    def __init__(self, status, email=None, user=None):
+        self.status = status
+        self.headers = {}
+        if email:
+            self.headers["X-Auth-Request-Email"] = email
+        if user:
+            self.headers["X-Auth-Request-User"] = user
+
+
+class DashboardSsoTests(unittest.TestCase):
+    """The dashboard accepts an oauth2-proxy session as an admin door.
+
+    The identity is decided by asking the proxy with the browser's own cookie,
+    never by trusting a header: a pod in the same namespace can type a header,
+    it cannot sign the proxy's cookie.
+    """
+
+    def setUp(self):
+        self.code = (Path(__file__).parent.parent / "worker.py").read_text()
+        self._env = dict(os.environ)
+
+    def tearDown(self):
+        os.environ.clear()
+        os.environ.update(self._env)
+
+    def _patch_urlopen(self, behaviour):
+        from unittest import mock
+        return mock.patch("urllib.request.urlopen", behaviour)
+
+    def test_no_cookie_or_no_proxy_url_means_no_identity(self):
+        os.environ.pop("OAUTH2_AUTH_URL", None)
+        self.assertIsNone(_worker._sso_identity("", "cameras.john2143.com", "/"))
+        os.environ["OAUTH2_AUTH_URL"] = ""
+        self.assertIsNone(_worker._sso_identity("sid=abc", "h", "/"))
+        os.environ["OAUTH2_AUTH_URL"] = "http://proxy/oauth2/auth"
+        self.assertIsNone(_worker._sso_identity("", "h", "/"))
+
+    def test_the_proxy_answer_is_the_identity(self):
+        os.environ["OAUTH2_AUTH_URL"] = "http://proxy/oauth2/auth"
+        seen = {}
+
+        def fake(req, timeout=None):
+            seen["cookie"] = req.get_header("Cookie")
+            seen["host"] = req.get_header("X-forwarded-host")
+            return _FakeAuthResponse(202, email="John@John2143.com")
+
+        with self._patch_urlopen(fake):
+            ident = _worker._sso_identity("sid=abc", "cameras.john2143.com", "/api/pause")
+        self.assertEqual(ident, "john@john2143.com")
+        self.assertEqual(seen["cookie"], "sid=abc")
+        self.assertEqual(seen["host"], "cameras.john2143.com")
+
+    def test_username_is_used_when_the_proxy_sends_no_email(self):
+        os.environ["OAUTH2_AUTH_URL"] = "http://proxy/oauth2/auth"
+        with self._patch_urlopen(lambda req, timeout=None: _FakeAuthResponse(202, user="john")):
+            self.assertEqual(_worker._sso_identity("sid=abc", "h", "/"), "john")
+
+    def test_rejection_and_errors_fail_closed(self):
+        os.environ["OAUTH2_AUTH_URL"] = "http://proxy/oauth2/auth"
+        for answer in (lambda req, timeout=None: _FakeAuthResponse(401),
+                       lambda req, timeout=None: _FakeAuthResponse(202),
+                       lambda req, timeout=None: (_ for _ in ()).throw(OSError("down"))):
+            with self._patch_urlopen(answer):
+                self.assertIsNone(_worker._sso_identity("sid=abc", "h", "/"))
+
+    def test_allowlist_narrows_sso_when_set(self):
+        os.environ.pop("GENAI_ADMIN_USERS", None)
+        self.assertTrue(_worker._sso_allowed("anyone@example.com"))
+        os.environ["GENAI_ADMIN_USERS"] = " John@John2143.com , other@x "
+        self.assertTrue(_worker._sso_allowed("john@john2143.com"))
+        self.assertFalse(_worker._sso_allowed("family@example.com"))
+
+    def test_gate_takes_the_session_as_a_second_door(self):
+        gate = _block_after(self.code, "def _authorized(self) -> bool:", 40)
+        self.assertIn("self._sso_ident()", gate)
+        self.assertIn("_sso_allowed(ident)", gate)
+        self.assertIn("compare_digest", gate)
+        # a session that is signed in but not allowlisted is 403, not 401
+        self.assertIn("403", gate)
+
+    def test_session_ignores_a_cross_origin_post(self):
+        block = _block_after(self.code, "def _sso_ident(self)", 16)
+        self.assertIn("Origin", block)
+        self.assertIn("urlsplit(origin).hostname", block)
+        self.assertIn("self.headers.get(\"Cookie\", \"\")", block)
+
+    def test_page_never_sends_a_token_before_trying_the_session(self):
+        block = _block_after(self.code, "async function apiPost(path)", 8)
+        self.assertIn('fetch(path, {method:"POST"})', block)
+        self.assertNotIn("Authorization", block.split("r.status !== 401")[0])
+
+    def test_page_offers_sign_in_instead_of_a_prompt_on_a_proxied_host(self):
+        self.assertIn("function signIn()", self.code)
+        self.assertIn('"/oauth2/start?rd="', self.code)
+        self.assertIn('id="who"', self.code)
+        self.assertIn("loadWhoami();", self.code)
+
+    def test_whoami_is_read_without_the_gate(self):
+        block = _block_after(self.code, 'elif self.path == "/api/whoami":', 22)
+        self.assertIn("self._sso_ident()", block)
+        self.assertNotIn("_authorized", block)
+
 
 
 if __name__ == "__main__":
