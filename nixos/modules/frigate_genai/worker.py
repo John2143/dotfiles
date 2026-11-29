@@ -58,7 +58,11 @@ from frigate_genai.activities.lifecycle import (
     label_only_activity,
     update_description_activity,
 )
-from frigate_genai.activities.records import record_result_activity
+from frigate_genai.activities.records import (
+    record_result_activity,
+    load_watermark,
+    save_watermark,
+)
 from frigate_genai.activities.describe import run_describe_scene
 from frigate_genai.activities.frames import crop_detection_activity
 from frigate_genai.activities.dispatcher import (
@@ -129,6 +133,7 @@ img{border-radius:4px;max-height:60px}
 <h1>Frigate GenAI Reprocess</h1>
 <div class="toggle-wrap"><span id="toggle-btn" class="toggle unknown" onclick="togglePause()"></span><span id="toggle-label" class="toggle-label unknown">Ollama …</span></div>
 <div class="toggle-wrap"><span id="genai-toggle-btn" class="toggle unknown" onclick="toggleGenaiPause()"></span><span id="genai-toggle-label" class="toggle-label unknown">GenAI …</span></div>
+<div class="toggle-wrap"><button id="wm-btn" class="btn" onclick="resetWatermark(this)">Reset high water</button><span id="wm-label" class="toggle-label">Watermark …</span></div>
 <div style="margin-bottom:12px">
   <label for="model-input" style="color:#888;font-size:12px;margin-right:6px">Model:</label>
   <input id="model-input" list="model-list" placeholder="auto" style="background:#1a1a2e;color:#c8c8d0;border:1px solid #3d3d5e;padding:4px 8px;border-radius:4px;font-size:12px;width:200px">
@@ -139,6 +144,26 @@ img{border-radius:4px;max-height:60px}
 <script>
 const SIDECAR = "";
 const DESCRIBE = ["person","dog","cat","package","face","fox","deer","bear","horse","cow","raccoon","bird","motorcycle","bicycle","school_bus","boat","robot_lawnmower","umbrella","amazon","fedex","ups","usps","dhl","an_post","purolator","postnl","nzpost","postnord","gls","dpd","royal_mail","canada_post"];
+
+// Every mutating endpoint requires `Authorization: Bearer <GENAI_ADMIN_TOKEN>`.
+// The token is asked for once per browser and kept in localStorage; it never
+// leaves this origin.
+function adminToken() { return localStorage.getItem("genai_admin_token") || ""; }
+function askToken() {
+  const t = (prompt("GENAI_ADMIN_TOKEN (stored in this browser only)") || "").trim();
+  if (t) localStorage.setItem("genai_admin_token", t);
+  return t;
+}
+async function apiPost(path) {
+  let token = adminToken();
+  let r = await fetch(path, {method:"POST", headers: token ? {"Authorization":"Bearer " + token} : {}});
+  if (r.status === 401 && !token) {
+    token = askToken();
+    if (token) r = await fetch(path, {method:"POST", headers:{"Authorization":"Bearer " + token}});
+  }
+  return r;
+}
+function authNote(status) { return status === 401 || status === 503 ? "Token?" : "Failed"; }
 async function load() {
   try {
     const r = await fetch("/api/events?limit=100");
@@ -174,9 +199,9 @@ function esc(value) {
 async function reprocess(id, btn) {
   btn.textContent = "..."; btn.disabled = true;
   try {
-    const r = await fetch("/reprocess/" + id, { method: "POST" });
+    const r = await apiPost("/reprocess/" + id);
     if (r.ok) { btn.textContent = "Sent!"; btn.classList.add("ok"); }
-    else { btn.textContent = "Failed"; btn.classList.add("err"); }
+    else { btn.textContent = authNote(r.status); btn.classList.add("err"); }
   } catch(e) { btn.textContent = "Error"; btn.classList.add("err"); }
   setTimeout(() => { btn.textContent = "Reprocess"; btn.classList.remove("ok","err"); btn.disabled = false; }, 5000);
 }
@@ -185,7 +210,7 @@ async function reprocessWithModel(id, btn) {
   if (!model) { btn.textContent = "No model"; btn.classList.add("err"); setTimeout(() => {btn.textContent="Reprocess w/ model"; btn.classList.remove("err");}, 2000); return; }
   btn.textContent = "..."; btn.disabled = true;
   try {
-    const r = await fetch("/reprocess/" + id + "?model=" + encodeURIComponent(model), { method: "POST" });
+    const r = await apiPost("/reprocess/" + id + "?model=" + encodeURIComponent(model));
     if (r.ok) { btn.textContent = "Sent!"; btn.classList.add("ok"); }
     else { btn.textContent = "Failed"; btn.classList.add("err"); }
   } catch(e) { btn.textContent = "Error"; btn.classList.add("err"); }
@@ -212,7 +237,8 @@ async function loadPause() {
 async function togglePause() {
   const btn = document.getElementById("toggle-btn");
   if (btn.classList.contains("unknown")) return;
-  const r = await fetch("/api/pause", {method:"POST"});
+  const r = await apiPost("/api/pause");
+  if (!r.ok) { document.getElementById("toggle-label").textContent = authNote(r.status); return; }
   const d = await r.json();
   setPause(!!d.paused);
 }
@@ -235,7 +261,8 @@ async function loadGenaiPause() {
 async function toggleGenaiPause() {
   const btn = document.getElementById("genai-toggle-btn");
   if (btn.classList.contains("unknown")) return;
-  const r = await fetch("/api/genai-pause", {method:"POST"});
+  const r = await apiPost("/api/genai-pause");
+  if (!r.ok) { document.getElementById("genai-toggle-label").textContent = authNote(r.status); return; }
   const d = await r.json();
   setGenaiPause(!!d.paused);
 }
@@ -246,8 +273,37 @@ function setGenaiPause(paused) {
   lbl.textContent = paused ? "GenAI paused" : "GenAI running";
   lbl.className = "toggle-label" + (paused ? "" : " on");
 }
+async function loadWatermark() {
+  try {
+    const r = await fetch("/api/watermark");
+    const d = await r.json();
+    setWatermark(d.watermark);
+  } catch(e) {} /* backend unreachable → keep the placeholder */
+}
+function setWatermark(ts) {
+  const lbl = document.getElementById("wm-label");
+  if (!ts) { lbl.textContent = "Watermark none (starts at deploy)"; lbl.className = "toggle-label"; return; }
+  const age = Math.max(0, Math.round(Date.now() / 1000 - ts));
+  const h = Math.floor(age / 3600);
+  const m = Math.round((age % 3600) / 60);
+  lbl.textContent = "Watermark " + new Date(ts * 1000).toLocaleTimeString()
+    + " (" + (h ? h + "h " : "") + m + "m ago)";
+  // A cursor more than an hour behind means intake is replaying old events.
+  lbl.className = "toggle-label" + (h >= 1 ? " err" : "");
+}
+async function resetWatermark(btn) {
+  if (!confirm("Move the intake cursor to now?\n\nEvents between the current cursor and now will never be collected. Scenes already queued in Temporal are unaffected.")) return;
+  btn.disabled = true; btn.textContent = "Resetting…";
+  try {
+    const r = await apiPost("/api/reset-watermark");
+    if (r.ok) { const d = await r.json(); setWatermark(d.watermark); btn.textContent = "Reset"; }
+    else { btn.textContent = authNote(r.status); }
+  } catch(e) { btn.textContent = "Error"; }
+  setTimeout(() => { btn.textContent = "Reset high water"; btn.disabled = false; }, 4000);
+}
 loadPause();
 loadGenaiPause();
+loadWatermark();
 loadStats();
 load();
 </script>
@@ -722,6 +778,20 @@ async def async_main(prompts_path: str, provider_path: str, mode: str = "trigger
                         "global": paused_global,
                         "labels": paused_labels,
                     }).encode())
+                elif self.path == "/api/watermark":
+                    try:
+                        wm = load_watermark()
+                    except Exception as e:
+                        wm = None
+                        log.warning("Could not read the watermark: %s", e)
+                    self.send_response(200)
+                    self._cors()
+                    self.send_header("Content-type", "application/json")
+                    self.end_headers()
+                    self.wfile.write(json.dumps({
+                        "watermark": wm,
+                        "age_seconds": (time.time() - wm) if wm else None,
+                    }).encode())
                 elif self.path == "/healthz":
                     if _stats["temporal_connected"]:
                         self.send_response(200)
@@ -863,6 +933,22 @@ async def async_main(prompts_path: str, provider_path: str, mode: str = "trigger
                     self.send_header("Content-type", "application/json")
                     self.end_headers()
                     self.wfile.write(json.dumps({"paused": paused}).encode())
+                elif self.path == "/api/reset-watermark":
+                    # Move the intake cursor to now. Events between the old
+                    # cursor and now are then never collected, so this is a
+                    # mutation: gated like the pause toggles, and confirmed in
+                    # the page before it is sent.
+                    now = time.time()
+                    save_watermark(now)
+                    log.info("HTTP reset watermark to %.0f", now)
+                    self.send_response(200)
+                    self._cors()
+                    self.send_header("Content-type", "application/json")
+                    self.end_headers()
+                    self.wfile.write(json.dumps({
+                        "watermark": now,
+                        "age_seconds": 0,
+                    }).encode())
                 else:
                     self.send_response(404)
                     self.end_headers()
