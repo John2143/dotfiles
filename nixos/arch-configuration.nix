@@ -12,7 +12,7 @@
 }: {
   imports = [
     ./arch-hardware-configuration.nix
-    # Direct link to the MacBook's USB Ethernet adapter, same 10.99.0.1 as office
+    # Direct link to the MacBook's USB Ethernet adapter, same 10.66.0.1 as office
     # so the Mac's `thunderbolt` entry works in either machine.
     ./modules/macbook-link.nix
     ./modules/user-john.nix

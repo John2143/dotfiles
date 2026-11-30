@@ -210,9 +210,10 @@
   ];
 
   # One name for the direct link, whichever desktop the cable is plugged into:
-  # both serve 10.99.0.1 on their spare NIC, so Deskflow can target a name
-  # instead of an address. /etc/hosts is macOS's, so it is appended to rather
-  # than declared wholesale.
+  # both serve 10.66.0.1 on their spare NIC, so Deskflow can target a name
+  # instead of an address. /etc/hosts is macOS's, so it is edited in place
+  # rather than declared wholesale; any older `thunderbolt` line (10.99.0.1
+  # before 2026-11-30) is dropped first so the name resolves to one address.
   #
   # It hangs off `postActivation` deliberately. nix-darwin's activate script
   # concatenates a fixed list of script names (preActivation, checks, etc,
@@ -224,8 +225,9 @@
     mkdir -p /Users/john/Screenshots
     chown john:staff /Users/john/Screenshots
 
-    if ! /usr/bin/grep -q '^10\.99\.0\.1[[:space:]]' /etc/hosts; then
-      printf '10.99.0.1\tthunderbolt\n' >> /etc/hosts
+    if ! /usr/bin/grep -q '^10\.66\.0\.1[[:space:]]thunderbolt$' /etc/hosts; then
+      /usr/bin/sed -i "" '/[[:space:]]thunderbolt$/d' /etc/hosts
+      printf '10.66.0.1\tthunderbolt\n' >> /etc/hosts
     fi
   '';
 
