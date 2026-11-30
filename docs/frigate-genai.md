@@ -143,17 +143,26 @@ paused`, so nothing disappears silently.
 The dashboard toggles the same flags, and its mutating endpoints accept two
 doors, decided server-side by `_authorized()`:
 
-- **An oauth2-proxy session.** `cameras.john2143.com` is fronted by
-  `oauth2-proxy-cameras` (OIDC via pocket-id at `au.2143.me`), so the browser is
-  already signed in. The sidecar forwards the browser's cookie to the proxy's
-  `/oauth2/auth` and reads back `X-Auth-Request-Email`; a header alone is never
-  trusted, because any pod in the namespace could type one. `GENAI_ADMIN_USERS`
-  (comma-separated) restricts the session door to named accounts.
-- **`Authorization: Bearer <GENAI_ADMIN_TOKEN>`** for scripts and for the
-  LAN-only hostname `cameras.ts.2143.me`, which 302s to the proxied host. The
+- **An oauth2-proxy session.** `cameras.ts.2143.me` is the page, and it is not a
+  public one: the route carries `lan-only`, so only the LAN and the tailnet ever
+  reach `oauth2-proxy-cameras` (OIDC via pocket-id at `au.2143.me`). The browser
+  is therefore already signed in, and the sidecar forwards its cookie to the
+  proxy's `/oauth2/auth` and reads back `X-Auth-Request-Email`; a header alone is
+  never trusted, because any pod in the namespace could type one.
+  `GENAI_ADMIN_USERS` (comma-separated) restricts the session door to named
+  accounts; it is unset here, so any household pocket-id account gets in.
+  pocket-id must know `https://cameras.ts.2143.me/oauth2/callback`, or the login
+  answers `redirect_uri is not registered`.
+- **`Authorization: Bearer <GENAI_ADMIN_TOKEN>`** for scripts, on the same
+  hostname. `oauth2-proxy-cameras` skips authentication for `^/api/`, so
+  `analyze_jobs.py`, the curls in the argo readme and anything else with the
+  token reach the app directly, and the app — not the proxy — gates them. The
   token lives in the `frigate-genai-worker-creds` secret (OpenBao path
   `john2143-com/default/frigate-genai-worker-creds`; `envFrom` exposes it to
   every pod).
+
+`cameras.john2143.com` is a bookmark: a pure `RequestRedirect` 302 to the `.ts`
+name that serves nothing, on the public listener.
 
 Without either configured they answer 503 and the S3 flags above remain the only
 switch — by design, so an unconfigured deployment cannot be mutated at all. The
