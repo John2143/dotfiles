@@ -183,14 +183,19 @@ sub-millisecond on a wire. The Mac reaches the desktop through a USB Ethernet ad
 cable (auto-MDIX on both ends, so any cable works), and either desktop serves it.
 
 - Both hosts declare it: `services.macbookLink.interfaces` (`nixos/modules/macbook-link.nix`)
-  emits one NetworkManager profile **per port** — office `["eno1"]`, arch `["enp7s0" "enp2s0f1"]`
-  — each `ipv4.method = shared`, `10.99.0.1/24`, autoconnect priority 10, so it wins over
+  emits one NetworkManager profile **per port** — office `["eno1"]`, arch `["eno1" "enp7s0" "enp2s0f1"]`
+  — each `ipv4.method = shared`, `10.66.0.1/24`, autoconnect priority 10, so it wins over
   NetworkManager's auto-created "Wired connection N".
-- The Mac leases a `10.99.0.10-254` address and reaches the server at `10.99.0.1`, so **nothing on
-  the Mac changes when the cable moves rooms**. nix-darwin appends `10.99.0.1 thunderbolt` to the
+- The subnet must not overlap anything the router routes: a connected /24 on the cable port beats
+  the default route. It was `10.99.0.0/24` until 2026-11-30, the same subnet as the router's
+  WireGuard tunnel to DOKS, so whichever desktop had the cable lost DOKS (arch's pods could not reach
+  DOKS MongoDB). Rebuild the Mac after a renumber: its activation script swaps the old
+  `thunderbolt` line for the new one.
+- The Mac leases a `10.66.0.10-254` address and reaches the server at `10.66.0.1`, so **nothing on
+  the Mac changes when the cable moves rooms**. nix-darwin appends `10.66.0.1 thunderbolt` to the
   Mac's `/etc/hosts`, so Deskflow can target a name instead of an address. The name is historical:
   this is plain Ethernet, not Thunderbolt. Until `darwin-rebuild` has run on the Mac, that entry
-  does not exist — use the literal `10.99.0.1`.
+  does not exist — use the literal `10.66.0.1`.
 - Shared mode **also provides NAT**, in its own nftables table (`table ip nm-shared-<iface>`,
   created when the link comes up, removed when it goes down). So the wire can carry the Mac's
   internet as well; whether it does is purely the Mac's service order. Check with
@@ -210,7 +215,7 @@ cable (auto-MDIX on both ends, so any cable works), and either desktop serves it
 
    `-ordernetworkservices` requires **every** current service name, so run
    `networksetup -listallnetworkservices` first and pass the full list. The order persists across
-   reboots. macOS is subnet-aware, so `10.99.0.0/24` stays on-link over the wire either way.
+   reboots. macOS is subnet-aware, so `10.66.0.0/24` stays on-link over the wire either way.
 2. **A new adapter is a new service.** macOS keys a network service to the *chip*, so replacing the
    adapter (or adding a second one) creates a new entry that the command above does not mention.
    Re-run the ordering with the new name, and prune the old service if the old adapter is retired.
@@ -231,7 +236,7 @@ cable (auto-MDIX on both ends, so any cable works), and either desktop serves it
 
 ### Bringing up a new Mac-side adapter (RTL8153 class)
 
-The **host side needs nothing**: the profiles are per-port and all serve `10.99.0.1/24`, so a new
+The **host side needs nothing**: the profiles are per-port and all serve `10.66.0.1/24`, so a new
 adapter on the Mac changes nothing on the desktop. All the risk is on macOS.
 
 - **RTL8153 is the one chip with a bad reputation on Apple Silicon.** It is supported through
@@ -259,10 +264,10 @@ Plug-in checklist, host side (either desktop):
 
 ```
 nmcli device show enp7s0 | grep GENERAL.CONNECTION   # macbook-link-enp7s0, not "Wired connection N"
-ip -br addr show enp7s0                              # 10.99.0.1/24
+ip -br addr show enp7s0                              # 10.66.0.1/24
 sudo cat /var/lib/NetworkManager/dnsmasq-enp7s0.leases
-ping -c2 10.99.0.<lease>
-ss -tnp | grep 24800                                 # peer must be 10.99.0.x, not 192.168.5.x
+ping -c2 10.66.0.<lease>
+ss -tnp | grep 24800                                 # peer must be 10.66.0.x, not 192.168.5.x
 ```
 
 ## Which path a stream takes (Wi-Fi vs cable)
@@ -314,5 +319,5 @@ deskflow-ctl client 1 | jq -r '.text'            # the first per-client pill; sl
 | `iPad USB ○` stays while streaming | `cable:` is false — the NCM netdev is up but NetworkManager has not bound the profile. Run `sudo ipad-usb-attach`. |
 | iPad's Tailscale/Headscale says *failed to resolve* `net.john2143.com` on the cable | The link does advertise DNS (`10.77.0.1`) and dnsmasq answers that name with the public IP, but the iPad sends **zero** queries to `:53` — it resolves via encrypted DNS and never contacts the control server, so it fails while Wi-Fi works. Moonlight is unaffected; use Wi-Fi for the VPN until the device-side resolver is understood. |
 | Deskflow unit cycles every 3 s | No `deskflow-server.conf` yet (exit 4), or the GUI's core owns the port (exit 5). |
-| `DF` is blue although the Mac is cabled | The widget colours by the route to the client, so the Mac's Deskflow client is connected through the LAN address. Point it at `thunderbolt` (`10.99.0.1`). |
+| `DF` is blue although the Mac is cabled | The widget colours by the route to the client, so the Mac's Deskflow client is connected through the LAN address. Point it at `thunderbolt` (`10.66.0.1`). |
 | A client pill shows an IP instead of a name | The peer does not answer mDNS for that address (`avahi-resolve -a <ip>`); the bar falls back to the address. |

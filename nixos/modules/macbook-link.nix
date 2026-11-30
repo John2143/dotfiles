@@ -3,9 +3,16 @@
 # ~100 ms jitter, against sub-millisecond on the wire.
 #
 # Both desktops serve the **same** host address, so the Mac keeps one host entry
-# (`thunderbolt` -> 10.99.0.1) no matter which machine the cable is plugged into
+# (`thunderbolt` -> 10.66.0.1) no matter which machine the cable is plugged into
 # — the same trick as the Apple cable's 10.77.0.1. Only one machine can have the
 # cable at a time, so the duplicated address never collides.
+#
+# The subnet must not overlap anything routed through the LAN router: a
+# connected /24 beats the default route. It was 10.99.0.0/24 until 2026-11-30,
+# which is the router's WireGuard tunnel to DOKS (router .1, DOKS .2). With the
+# cable in arch, arch sent all 10.99.0.x straight to the Mac, so its pods lost
+# DOKS MongoDB (`mongo-tunnel` 10.99.0.2:32040, "No route to host") and DOKS
+# replies to anything served from arch went the same way.
 #
 # `ipv4.method = shared` also provides NAT for this link, in its own nftables
 # table (`table ip nm-shared-<iface>`, created when the link comes up), so the
@@ -47,7 +54,7 @@ in {
             };
             ipv4 = {
               method = "shared";
-              addresses = "10.99.0.1/24";
+              addresses = "10.66.0.1/24";
             };
             ipv6.method = "ignore";
           };
