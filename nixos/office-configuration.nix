@@ -37,6 +37,9 @@
   # iPhone messages/contacts/notifications over Bluetooth (MAP/PBAP/ANCS).
   services.blueferry.enable = true;
 
+  # Google Drive at ~/gdrive (see nixos/modules/rclone-gdrive.nix).
+  services.rclone-gdrive.enable = true;
+
   # Use the systemd-boot EFI boot loader.
   #boot.loader.systemd-boot.enable = true;
   boot.loader = {
