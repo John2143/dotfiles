@@ -177,11 +177,11 @@
         ]
       },
       "locked": {
-        "lastModified": 1795168368,
-        "narHash": "sha256-D35n2Q2v1KrlF9LS/pFl8Z3EBMJW6qvPw5q4HMbXXLg=",
+        "lastModified": 1796026689,
+        "narHash": "sha256-D95UsazXHYGv3cCKoiKAdkWttY+IewbtrCy1IB/b7rQ=",
         "owner": "nix-community",
         "repo": "disko",
-        "rev": "44761d4f745b95e037458a0e57133c5700c8e320",
+        "rev": "b4b178f363e2e301a6137d734414b1c0182690aa",
         "type": "github"
       },
       "original": {
@@ -332,11 +332,11 @@
         ]
       },
       "locked": {
-        "lastModified": 1795827905,
-        "narHash": "sha256-Udjs2j0EkvK+qGXKHRIQwXWRgzNBIl4oXSUktuOzbmQ=",
+        "lastModified": 1796066311,
+        "narHash": "sha256-eJpMNE/0ncEv/deNrr8wxhF4E/LZqHeDFDOkumUoR8c=",
         "owner": "nix-community",
         "repo": "home-manager",
-        "rev": "5f5abf5eb8de62d954232f3797b5bf4505656b91",
+        "rev": "84b10ba48b25ae0e8a87867684e5f025f550db58",
         "type": "github"
       },
       "original": {
@@ -374,11 +374,11 @@
         "treefmt-nix": "treefmt-nix"
       },
       "locked": {
-        "lastModified": 1796000641,
-        "narHash": "sha256-R0E+07hyoXfifkGtHAfhS6ymJ1oE5qXGwwZ8LCE42tw=",
+        "lastModified": 1796023183,
+        "narHash": "sha256-ztHGYLB6srW8YYeEIFwNIkO5GxJb9gZnSoTh1c2t6d4=",
         "owner": "numtide",
         "repo": "llm-agents.nix",
-        "rev": "541bbe7336b8a40a5ed2908887fc18d983015441",
+        "rev": "e9bd83900ed60d13f70c85a69de5d7e39d2fe2bd",
         "type": "github"
       },
       "original": {
@@ -588,11 +588,11 @@
         "rust-overlay": "rust-overlay"
       },
       "locked": {
-        "lastModified": 1795791940,
-        "narHash": "sha256-Rfy0ed29JoQvIQaFB+Wkt+m/jBnB3Z81BXEYm33/2/E=",
+        "lastModified": 1796022305,
+        "narHash": "sha256-m9NfBUd30d6c3Y5OVmKZNPOqtB9zOlHmXH+RIBI8MOs=",
         "owner": "John2143",
         "repo": "oh-my-pi",
-        "rev": "3df0092709264827a115223a3ec77b63ef0b89f7",
+        "rev": "d876ec6ea5178bf4cf71725ea1b07c8fb0f61a27",
         "type": "github"
       },
       "original": {
@@ -633,11 +633,11 @@
         "utils": "utils_2"
       },
       "locked": {
-        "lastModified": 1795948770,
-        "narHash": "sha256-WV5gakEmN+S5ofVeyxRe7hujJdoa0P/pKujJx7QprvA=",
+        "lastModified": 1796021004,
+        "narHash": "sha256-Zqseqhc6yjHegDU6AqDDn9jGknwpQuduW3+oF9zhjv4=",
         "ref": "refs/heads/main",
-        "rev": "f8b24e70570d71fb40dbc4d2fbef25b9db4a9d50",
-        "revCount": 624,
+        "rev": "06aba9f527856d4b2afba940ac4d76ab7c1bc80b",
+        "revCount": 625,
         "type": "git",
         "url": "ssh://git@github.com/2143-Labs/rots4"
       },
