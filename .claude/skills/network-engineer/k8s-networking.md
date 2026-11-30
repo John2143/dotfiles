@@ -50,6 +50,7 @@ mikrotik-connect r '/ip route print where dst-address=192.168.6.6/32'
 | factorio / minecraft | `.6.28:34197` / `.6.29:25565` | `::28` / `::29` |
 | lan-dns | `.6.30:53` | `fd00:6::30` |
 | seaweedfs S3 | `.6.31:8333` | `::31` |
+| typesense (juush search; DO tunnel) | `.6.34:8108` | `::34` |
 | k8s API | `.5.10:6443` (v4 only) | — |
 
 Full inventory with ports: `kubectl get svc -A`.

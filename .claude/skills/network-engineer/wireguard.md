@@ -1,7 +1,7 @@
 # WireGuard tunnel (`wg-remote`)
 
-Native RouterOS WireGuard. One peer today: the DigitalOcean cluster. It carries DO → home Postgres
-and Temporal, and home → DO MongoDB.
+Native RouterOS WireGuard. One peer today: the DigitalOcean cluster. It carries DO → home Postgres,
+Temporal, SeaweedFS S3, Mimir, Loki and Typesense, and home → DO MongoDB.
 
 | Property | Value |
 |---|---|
@@ -10,7 +10,7 @@ and Temporal, and home → DO MongoDB.
 | Router public key | `26mSa5AF67ZCYagY8TBwlMLSo1YkQLUKAUjJajBwEgQ=` |
 | Peer `peer1` | DO cluster, `allowed-address=10.99.0.2/32,10.244.0.0/16`, router never dials |
 | Firewall | input accept UDP 51820 from WAN, **above** `drop all not coming from LAN` |
-| Forwarding | tunnel ACL: default-deny, three allows (`→ .5.36:5432` postgres, `→ .6.20:7233` temporal, `→ .6.31:8333` seaweedfs S3) |
+| Forwarding | tunnel ACL: default-deny, six allows (`→ .5.36:5432` postgres, `→ .6.20:7233` temporal, `→ .6.31:8333` seaweedfs S3, `→ .6.23:8080` mimir, `→ .6.24:3100` loki, `→ .6.34:8108` typesense) |
 
 Not a member of the `LAN` list — tunnel traffic to the router itself is dropped except the DNS
 allow. `allowed-address` doubles as source filter: a mismatch fails silently.
