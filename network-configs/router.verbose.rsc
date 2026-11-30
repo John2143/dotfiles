@@ -1,4 +1,4 @@
-# 2026-11-19 22:58:37 by RouterOS 7.24.5
+# 2026-11-29 21:55:39 by RouterOS 7.24.5
 # software id = 7RHC-3MMG
 #
 # model = RB5009UPr+S+
@@ -696,6 +696,8 @@ add action=accept chain=forward comment="wg: doks -> mimir" dst-address=\
     192.168.6.23 dst-port=8080 protocol=tcp src-address=10.99.0.2
 add action=accept chain=forward comment="wg: doks -> loki" dst-address=\
     192.168.6.24 dst-port=3100 protocol=tcp src-address=10.99.0.2
+add action=accept chain=forward comment="wg: doks -> typesense" dst-address=\
+    192.168.6.34 dst-port=8108 in-interface=wg-remote protocol=tcp
 add action=drop chain=forward comment=\
     "wg: deny tunnel traffic not allowed above" in-interface=wg-remote log=\
     yes log-prefix=wg-drop
