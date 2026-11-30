@@ -752,6 +752,7 @@ in
       <git>
       - Make changes in a git worktree rather than the primary checkout, unless the user says to work in the checkout. Worktrees live in `worktrees/` beside the checkouts — `~/repos/rots4` → `~/repos/worktrees/rots4-<slug>`. Never create one inside a checkout or in `~/worktrees`; both are retired locations.
       - Pair every worktree with a push and a pull request as soon as it has a commit, opening the PR as a draft while the work is unfinished and marking it ready when it is. A worktree without a PR is invisible work: no CI, no review, and it dies with the tree.
+      - Close the loop on the PR, not just the commit: the moment the task's last change lands, run `gh pr ready <n>` and confirm `gh pr view <n> --json isDraft -q .isDraft` prints `false`. A finished draft still reads "in progress", so GitHub offers a merge button that refuses — that is a stalled hand-off, not a finished one.
       - Start from a main that is actually current: `git fetch origin`, then base the new branch on `origin/main` (or the repo's default branch). If the primary checkout is dirty or behind, deal with that first instead of working on top of it.
       - Keep the worktree current too: fetch again, and rebase or merge `origin/main` before handing work back.
       - Leave the primary checkout clean and fast-forwarded when you finish — no uncommitted edits of yours, no stray worktrees. `git worktree list` should show the primary checkout plus only the worktrees you are using.
@@ -821,7 +822,7 @@ in
       </document-output>
 
 
-      - Before yielding, check if the user gave no input (empty response) to your last question. If so, ensure all outstanding TODO (/todo) items are cleared — outstanding TODOs cause the prompt to auto-continue with no user direction.
+      - Before yielding, check if the user gave no input (empty response) to your last question. If so, ensure all outstanding TODO (/todo) items are cleared — outstanding TODOs cause the prompt to auto-continue with no user direction. Also: any PR this session opened or pushed to must report `isDraft: false` — run `gh pr ready` on it before you stop.
       <stakes>
       Your work has real consequences. Mistakes can waste time, money, or break systems.
       Questions you did not research thoroughly: bad advice shipped. Edge cases you ignored: problems at 3am.
