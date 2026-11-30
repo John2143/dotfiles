@@ -57,7 +57,13 @@ Serial list is in `topology.md`.
 192.168.88.0/24  factory-default escape hatch (MikroTik default config)
 fd00:1::/64      node ULA, stateful DHCPv6
 fd00:6::/64      MetalLB v6 pool
-10.99.0.0/24     WireGuard
+10.42.0.0/16     k3s pods (v6 fd42:42:42::/56), flannel route on every node
+10.43.0.0/16     k3s services (v6 fd42:42:43::/112)
+10.66.0.0/24     MacBook cable, host-local on arch/office (nixos/modules/macbook-link.nix)
+10.77.0.0/24     iPad cable, host-local (docs/ipad-second-display.md)
+10.98.1.0/24     platform cluster wg-plat mesh (nixos/platform); 10.98.0.0/24 reserved for wg-home
+10.99.0.0/24     WireGuard tunnel to DOKS (router .1, DOKS .2)
+10.244.0.0/16    DOKS pods, routed into the tunnel (peer allowed-address)
 ```
 
 DHCP pool on 5.0/24 is `.50`–`.254`. **Everything below `.50` is statically assignable** — check ARP
@@ -104,6 +110,12 @@ its baseline (the switches are diffed the same way by hand).
    means the packet arrived, not that forwarding failed.
 7. **A failed external ping to the public IP means nothing** — ICMP is filtered upstream while TCP
    and UDP pass.
+8. **A host-local subnet must not overlap anything in the table above.** A cable link served with
+   `ipv4.method = shared` puts a connected route on the host, and a connected route beats the
+   default route: the host and every pod on it lose that whole subnet. On 2026-11-30 the MacBook
+   link on 10.99.0.0/24 cut arch off from DOKS MongoDB (`10.99.0.2:32040`) and took john2143.com
+   down. Before picking one, `rg -n '<a>\.<b>\.' ~/repos/dotfiles ~/repos/argo ~/repos/2143-k8s`
+   and `mikrotik-connect r '/ip route print terse'` must both come back empty for it.
 
 ## Safety
 
