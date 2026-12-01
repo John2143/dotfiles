@@ -205,6 +205,9 @@ in {
   "rclone-immich.env.age".publicKeys = [office arch nas];
   "rclone-private.env.age".publicKeys = [office arch nas];
   "rclone-volumes.env.age".publicKeys = [office arch nas];
+  # rclone's Google Drive backend: OAuth client + token for the office and arch
+  # mounts (services.rclone-gdrive). One token serves both hosts.
+  "rclone-gdrive.env.age".publicKeys = [office arch];
 
   "rots-render-env.age".publicKeys = [office arch];
   "rots-render-registry.age".publicKeys = [office arch];
