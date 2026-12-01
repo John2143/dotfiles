@@ -82,6 +82,10 @@ in {
         "--flannel-backend=vxlan"
         "--flannel-iface=wg-plat"
         "--flannel-ipv6-masq"
+        # NodePorts answer only on tailnet addresses, so plat-home, which has
+        # no tailnet address, exposes none. Both families are listed because a
+        # family with no CIDR would listen on every address.
+        "--kube-proxy-arg=nodeport-addresses=100.64.0.0/10,fd7a:115c:a1e0::/48"
         "--secrets-encryption"
         "--etcd-s3"
         "--etcd-s3-endpoint=${s3.endpoint}"
