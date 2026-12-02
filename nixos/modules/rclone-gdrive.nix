@@ -98,6 +98,10 @@ in {
           ++ cfg.extraArgs);
         Restart = "on-failure";
         RestartSec = 5;
+        # rclone catches SIGTERM, unmounts cleanly, then exits with status 143 instead of
+        # dying from the signal. Without this, every clean `systemctl stop` is recorded as
+        # "Failed with result 'exit-code'" and lands the unit in systemctl --failed.
+        SuccessExitStatus = "143";
       };
     };
   };
