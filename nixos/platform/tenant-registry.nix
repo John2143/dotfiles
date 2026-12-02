@@ -69,7 +69,8 @@
       options = ["loop" "nofail" "x-systemd.requires=tenant-registry-image-${t}.service"];
     };
 
-    # zot and its cleaner run as 65532.
+    # zot and its cleaner run as 65532. lost+found too: zot's GC walks the
+    # whole storage root and stops at a directory it cannot open.
     systemd.services."tenant-registry-perms-${t}" = {
       description = "Hand the ${t} registry volume to UID 65532";
       after = [mountUnit];
@@ -82,6 +83,9 @@
       script = ''
         ${pkgs.coreutils}/bin/chown 65532:65532 ${mountPoint}
         ${pkgs.coreutils}/bin/chmod 0700 ${mountPoint}
+        if [ -d ${mountPoint}/lost+found ]; then
+          ${pkgs.coreutils}/bin/chown 65532:65532 ${mountPoint}/lost+found
+        fi
       '';
     };
   };
