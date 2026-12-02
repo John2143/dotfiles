@@ -35,7 +35,7 @@
     edge = true;
     diskDevice = "/dev/sda";
     useEFI = false;
-    registryTenants = ["hamfie"];
+    registryTenants = ["hamfie" "timestone"];
     mac = "e2:e8:d4:c6:53:d2";
     address = "2.25.220.79/24";
     gateway = "2.25.220.254";
@@ -80,6 +80,7 @@
     edge = true;
     diskDevice = "/dev/sda";
     useEFI = false;
+    registryTenants = ["ewan" "demo"];
     mac = "00:50:56:69:f8:c7";
     address = "31.132.60.154/22";
     gateway = "31.132.60.1";
