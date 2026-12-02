@@ -81,6 +81,11 @@ in {
       default = false;
       description = "false = BIOS/GRUB via a 1M EF02 partition, which is what all three providers need.";
     };
+    registryTenants = lib.mkOption {
+      type = lib.types.listOf lib.types.str;
+      default = [];
+      description = "Tenants whose platform registry (cloud-argo charts/tenant registry.*) stores its data on this node, in a fixed-size ext4 image.";
+    };
   };
 
   config = {

@@ -35,6 +35,7 @@
     edge = true;
     diskDevice = "/dev/sda";
     useEFI = false;
+    registryTenants = ["hamfie"];
     mac = "e2:e8:d4:c6:53:d2";
     address = "2.25.220.79/24";
     gateway = "2.25.220.254";
