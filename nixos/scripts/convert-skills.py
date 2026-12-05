@@ -60,10 +60,9 @@ TOOL_ALIASES = {
     "exitplanmode": "ExitPlanMode",
 }
 
-# No Claude Code counterpart. Debug has none, and exit_loop_mode belongs to
-# OMP's /loop harness; both are dropped rather than widened to Bash, which
-# would pre-approve arbitrary shell for the turn the skill runs.
-DROPPED_TOOLS = {"debug", "exit_loop_mode", "exitloopmode"}
+# No Claude Code counterpart. Debug has none; it is dropped rather than
+# widened to Bash, which would pre-approve arbitrary shell for the turn.
+DROPPED_TOOLS = {"debug"}
 
 # Claude Code names MCP tools mcp__<server>__<tool>; OMP joins them with a
 # single underscore. Longest server name first so prefixes can't shadow.

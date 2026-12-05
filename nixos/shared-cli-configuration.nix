@@ -62,13 +62,12 @@
       pkgs.uv
       pkgs.attic-client
       inputs.llm-agents.packages.${pkgs.stdenv.hostPlatform.system}.antigravity-cli
-      # omp wrapper: consumes the fork's own flake (John2143/oh-my-pi#omp).
-      # `john` is rebased onto upstream/main daily by the fork's fork-sync
-      # workflow; fleet-patch bumps this input weekly (`nix flake update
-      # oh-my-pi`). All build hashes (cargoHash, bun.nix) live in the fork.
+      # omp wrapper: nixpkgs' `omp` (built from upstream's release tag and
+      # Hydra-cached) behind the agenix credential check and the Anthropic
+      # OAuth pin below. `nix flake update nixpkgs` in fleet-patch moves it.
       (
         let
-          omp-unwrapped = inputs.oh-my-pi.packages.${pkgs.stdenv.hostPlatform.system}.omp;
+          omp-unwrapped = pkgs.omp;
         in
           pkgs.writeShellScriptBin "omp" ''
             # Provider credentials are NOT exported here. omp resolves them at

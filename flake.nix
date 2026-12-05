@@ -30,11 +30,6 @@
       url = "git+ssh://git@github.com/2143-Labs/rots4";
     };
 
-    oh-my-pi = {
-      url = "github:John2143/oh-my-pi/john";
-      inputs.nixpkgs.follows = "nixpkgs";
-    };
-
     claude-code-nix = {
       url = "github:sadjow/claude-code-nix";
       inputs.nixpkgs.follows = "nixpkgs";

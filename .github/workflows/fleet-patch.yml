@@ -19,7 +19,7 @@ on:
         type: boolean
         default: false
       bump:
-        description: "Bump nixpkgs/nixpkgs-stable/oh-my-pi before switching"
+        description: "Bump nixpkgs/nixpkgs-stable before switching"
         type: boolean
         default: true
 

@@ -103,12 +103,11 @@ if ! { git fetch -q origin master && git checkout -q -f -B master origin/master 
 fi
 
 # --- 2. bump inputs; a failed bump never blocks deploying master -------------
-# nixpkgs plus oh-my-pi, whose `john` branch is rebased onto upstream/main and
-# gated by the full bun test suite in John2143/oh-my-pi's fork-sync workflow
-# (daily). This is the weekly step that actually moves omp on office/arch.
+# nixpkgs and nixpkgs-stable. omp comes from nixpkgs (`pkgs.omp`) now, so this
+# weekly bump is what moves it on office, arch and macbook.
 bumped=no
 if [ "$BUMP" = 1 ]; then
-  if ! nix flake update nixpkgs nixpkgs-stable oh-my-pi >>"$LOG" 2>&1; then
+  if ! nix flake update nixpkgs nixpkgs-stable >>"$LOG" 2>&1; then
     git checkout -q -- flake.lock
     fail "nix flake update failed; deploying origin/master unbumped"
   elif git diff --quiet -- flake.lock; then

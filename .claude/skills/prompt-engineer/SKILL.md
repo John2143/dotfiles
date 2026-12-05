@@ -167,10 +167,10 @@ Write a README.md for a Rust project. Include: project description, installation
 
 This mode generates a loop prompt: a self-contained instruction document designed for the `/loop` harness, which calls the same prompt repeatedly with no arguments. Each invocation does a small, atomic unit of work and then stops. The agent maintains state between runs via files it writes to the repo.
 
-**This is distinct from a multi-session skill** (user-invoked, user controls timing). A loop prompt must include a gap-evaluation step at the start of every session to decide whether work exists. If no work exists, the agent uses harness-provided tool calls to terminate:
+**This is distinct from a multi-session skill** (user-invoked, user controls timing). A loop prompt must include a gap-evaluation step at the start of every session to decide whether work exists. If no work exists the agent must not invent work:
 
 - **Bash `sleep <seconds>`** — Work is expected to reappear later (e.g., waiting for a human PR merge, waiting for a timer). The agent uses `bash sleep` and stops; the harness re-invokes after the duration.
-- **`exit_loop_mode(reason)`** — All work is definitively complete. The harness stops invoking permanently.
+- **Nothing to do** — The gap evaluation found no work and nothing external could create more: report that all work is complete and stop. The harness has no permanent-exit tool, so it invokes again and the next gap evaluation reaches the same conclusion.
 
 ### Step 1 — Explore the repo
 
@@ -212,7 +212,7 @@ Numbered steps:
 2. If there are unfinished items (not marked ✅), do the highest-priority one.
 3. If all items are marked done or the queue is empty: re-read the main deliverable and background file, perform a fresh gap evaluation.
    - If the gap evaluation finds new work: write new prioritized goals to the queue file, then stop. The next session will execute them.
-   - If the gap evaluation finds nothing and no external events could create work: call **`exit_loop_mode("<summary of what was accomplished>")`**.
+   - If the gap evaluation finds nothing and no external events could create work: report that all work is complete and stop.
    - If the gap evaluation finds nothing but external events could create work (e.g., PR awaiting human merge, timer-based triggers): call **Bash `sleep <seconds>`** with a comment explaining why, then stop.
 
 Use this gap-evaluation checklist when producing new goals:
@@ -229,9 +229,9 @@ Rules for execution. Must include:
 - When you finish a goal, mark it ✅ with a one-line summary of what was done.
 - Do not re-do goals already marked ✅.
 - Commit with a descriptive message. Do not ask for approval.
-- If no work exists, call the appropriate harness tool:
+- If no work exists:
   - **Bash `sleep <seconds>`** when work is expected to reappear (with a comment explaining why).
-  - **`exit_loop_mode(reason)`** when all work is definitively done.
+  - Otherwise report that all work is complete and stop.
 
 #### 5. Constraints
 List what the agent may and may not do. Derive these from the repo's tooling and CLAUDE.md. Always include:

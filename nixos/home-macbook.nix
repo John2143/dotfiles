@@ -10,7 +10,7 @@
   # at use time) and forces the local OAuth subscription path, mirroring
   # nixos/shared-cli-configuration.nix.
   omp = let
-    omp-unwrapped = inputs.oh-my-pi.packages.${pkgs.stdenv.hostPlatform.system}.omp;
+    omp-unwrapped = pkgs.omp;
   in
     pkgs.writeShellScriptBin "omp" ''
       # Provider credentials are NOT exported here. omp resolves them at
