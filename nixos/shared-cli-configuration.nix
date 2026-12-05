@@ -6,6 +6,7 @@
   lib,
   pkgs,
   pkgs-stable,
+  pkgs-master,
   inputs,
   compName,
   ...
@@ -44,6 +45,11 @@
     inherit (config.nixpkgs) config;
   };
 
+  _module.args.pkgs-master = import inputs.nixpkgs-master {
+    inherit (pkgs.stdenv.hostPlatform) system;
+    inherit (config.nixpkgs) config;
+  };
+
   environment.systemPackages = with pkgs;
     [
       git
@@ -62,12 +68,13 @@
       pkgs.uv
       pkgs.attic-client
       inputs.llm-agents.packages.${pkgs.stdenv.hostPlatform.system}.antigravity-cli
-      # omp wrapper: nixpkgs' `omp` (built from upstream's release tag and
-      # Hydra-cached) behind the agenix credential check and the Anthropic
-      # OAuth pin below. `nix flake update nixpkgs` in fleet-patch moves it.
+      # omp wrapper: nixpkgs *master*'s `omp` (newest release; Hydra may not have
+      # built it yet, so the first host compiles it and attic shares it) behind the
+      # agenix credential check and the Anthropic OAuth pin below. The weekly
+      # fleet-patch bump of `nixpkgs-master` moves it.
       (
         let
-          omp-unwrapped = pkgs.omp;
+          omp-unwrapped = pkgs-master.omp;
         in
           pkgs.writeShellScriptBin "omp" ''
             # Provider credentials are NOT exported here. omp resolves them at

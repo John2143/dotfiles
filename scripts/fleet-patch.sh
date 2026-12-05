@@ -103,11 +103,11 @@ if ! { git fetch -q origin master && git checkout -q -f -B master origin/master 
 fi
 
 # --- 2. bump inputs; a failed bump never blocks deploying master -------------
-# nixpkgs and nixpkgs-stable. omp comes from nixpkgs (`pkgs.omp`) now, so this
-# weekly bump is what moves it on office, arch and macbook.
+# nixpkgs, nixpkgs-stable and nixpkgs-master. omp comes from nixpkgs-master
+# (`pkgs-master.omp`), so this weekly bump is what moves it on office, arch and macbook.
 bumped=no
 if [ "$BUMP" = 1 ]; then
-  if ! nix flake update nixpkgs nixpkgs-stable >>"$LOG" 2>&1; then
+  if ! nix flake update nixpkgs nixpkgs-stable nixpkgs-master >>"$LOG" 2>&1; then
     git checkout -q -- flake.lock
     fail "nix flake update failed; deploying origin/master unbumped"
   elif git diff --quiet -- flake.lock; then
