@@ -7,7 +7,7 @@
 | `fleet-patch.yml` in dotfiles | Sundays 09:00 UTC (04:00 America/New_York), plus `workflow_dispatch` | Runs on the org's self-hosted runners (`[self-hosted, nixos]`), logging in to OpenBao with GitHub OIDC as the `ci-fleet-patch` role. No stored credential: the token lasts 10 minutes and is revoked when the run ends. |
 | CronJob `renovate` in 2143-Labs/argo | Sundays 05:00 America/New_York | Runs in-cluster on k3s (`workloads/renovate/`); opens dependency PRs on argo only. It does not touch this fleet. |
 
-The job bumps `nixpkgs` and `nixpkgs-stable`, pushes `flake.lock`, and switches
+The job bumps `nixpkgs`, `nixpkgs-stable` and `nixpkgs-master`, pushes `flake.lock`, and switches
 every NixOS host to that exact commit. It never reboots anything, and neither does the Renovate
 CronJob.
 
@@ -60,9 +60,10 @@ Nothing rebuilds dotfiles on a schedule. The only recurring builds are in CI:
 | `build-frigate-genai.yml` in dotfiles | on push to the frigate/nix paths, or by hand | builds both images, pushes to attic and ghcr, then bumps the tag in `2143-Labs/argo` |
 | `attic-push-queue.timer` | 2 min after the previous run, on every host with attic | uploads paths queued by the post-build hook; it builds nothing |
 
-Consequence for `omp`: it is `pkgs.omp` from nixpkgs, so the weekly nixpkgs bump is what moves
-it, and cache.nixos.org serves it on x86_64-linux and aarch64-darwin. No host compiles it when
-the substitution is present, and there is no warmer job.
+Consequence for `omp`: it is `pkgs-master.omp` (nixpkgs master), so the weekly bump of
+`nixpkgs-master` moves it. Hydra often has not built master's omp for x86_64-linux yet. The first
+Linux host to switch then compiles it, the attic post-build hook uploads it, and the other hooked
+hosts substitute it from attic. There is no warmer job.
 
 `fleet-patch` pushes to ntfy on failure (`notify-failure@fleet-patch`) and always sends its
 report, summarised in the notification title, so a broken week is visible without logging in.
@@ -151,10 +152,11 @@ rollback restarts k3s, which means a 30–90 s API/ingress blip.
 
 ## What the weekly bump moves
 
-`nixpkgs` and `nixpkgs-stable`. `omp` is `pkgs.omp`, so it moves with `nixpkgs`.
+`nixpkgs`, `nixpkgs-stable` and `nixpkgs-master`. `omp` is `pkgs-master.omp`, so it moves with
+`nixpkgs-master`; nothing else comes from master.
 
-There is no separate CI job for omp: nixpkgs' Hydra build is the cache, and a bumped pin
-substitutes from cache.nixos.org. Attic's post-build hook (`nix.settings.post-build-hook`) is
+There is no separate CI job for omp: when Hydra has built master's omp, a bumped pin
+substitutes from cache.nixos.org; when it has not, the first host builds it and attic serves it. Attic's post-build hook (`nix.settings.post-build-hook`) is
 still what caches the packages nixpkgs never builds; it is on for every host that imports the
 attic module — office, arch, big, closet, pite, vpin, secu, term, github and the `vm-*`
 clones — but not for `nas` (the cache server itself), `steam`, `mirror` or `installer`. The
@@ -164,7 +166,7 @@ that spool with one batched `attic push` every 2 minutes (5 minutes after boot).
 To move omp out of cycle:
 
 ```fish
-cd ~/dotfiles && nix flake update nixpkgs nixpkgs-stable   # then dispatch fleet-patch.yml (canary first)
+cd ~/dotfiles && nix flake update nixpkgs-master   # then dispatch fleet-patch.yml (canary first)
 ```
 
 If a fleet patch fails with `unable to download 'http://nas:8280/2143nix/nar/<hash>.nar':
@@ -173,10 +175,10 @@ HTTP error 500`, the cache is the problem, not the patch — nix treats a substi
 run and it falls back cleanly (`sudo systemctl stop atticd` on nas). Failure modes,
 the watchdog and the DB's location are documented in `attic-cache.md`.
 
-Confirm the pin is cached before a host rebuilds:
+Check whether the pinned omp is already cached (a 404 means the canary will compile it):
 
 ```fish
-out=$(nix eval --raw --impure --expr '(builtins.getFlake (toString ./.)).inputs.nixpkgs.legacyPackages.x86_64-linux.omp.outPath')
+out=$(nix eval --raw --impure --expr '(builtins.getFlake (toString ./.)).inputs.nixpkgs-master.legacyPackages.x86_64-linux.omp.outPath')
 curl -sS -o /dev/null -w '%{http_code}\n' "https://cache.nixos.org/$(basename "$out" | cut -d- -f1).narinfo"   # 200 = cached
 ```
 
@@ -193,8 +195,8 @@ Measured on office, 2026-11-13: a single `nix flake update` that moved `nixpkgs`
 (2026-11-07 → 2026-11-11) *and* `omp` (18.18.6 → 18.20.0) asked for **570
 derivations, 453 of them `bun-pkg-*`**.
 
-That `bun-pkg-*` share was omp's own closure, built from the fork then; with `pkgs.omp` those
-paths come from cache.nixos.org, so a bump fetches them instead of building them.
+That `bun-pkg-*` share was omp's own closure, built from the fork then. It now comes from nixpkgs
+master, and Hydra often has not built it there yet, so expect it on the canary's build after a bump.
 
 Three kinds of package can never be substituted and always build on the first
 host after a nixpkgs bump:

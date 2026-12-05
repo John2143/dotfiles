@@ -310,6 +310,22 @@
         "type": "github"
       }
     },
+    "nixpkgs-master": {
+      "locked": {
+        "lastModified": 1796491498,
+        "narHash": "sha256-vgtZqhwaVUEFW+ktQ5CClKmwtQDJsIANYcUpK9/A7qw=",
+        "owner": "NixOS",
+        "repo": "nixpkgs",
+        "rev": "32b2f3c19f3bbf52494f800bb117cb69618f38da",
+        "type": "github"
+      },
+      "original": {
+        "owner": "NixOS",
+        "ref": "master",
+        "repo": "nixpkgs",
+        "type": "github"
+      }
+    },
     "nixpkgs-sqlx": {
       "locked": {
         "lastModified": 1769330179,
@@ -436,6 +452,7 @@
         "llm-agents": "llm-agents",
         "nix-darwin": "nix-darwin",
         "nixpkgs": "nixpkgs_2",
+        "nixpkgs-master": "nixpkgs-master",
         "nixpkgs-stable": "nixpkgs-stable",
         "node-rally-tools": "node-rally-tools",
         "rots4": "rots4",

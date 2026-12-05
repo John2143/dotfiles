@@ -1,6 +1,7 @@
 {
   pkgs,
   pkgs-stable,
+  pkgs-master,
   inputs,
   compName,
   sshKeys,
@@ -48,6 +49,11 @@
   ];
 
   _module.args.pkgs-stable = import inputs.nixpkgs-stable {
+    inherit (pkgs.stdenv.hostPlatform) system;
+    config = {allowUnfree = true;};
+  };
+
+  _module.args.pkgs-master = import inputs.nixpkgs-master {
     inherit (pkgs.stdenv.hostPlatform) system;
     config = {allowUnfree = true;};
   };
@@ -243,7 +249,7 @@
     useGlobalPkgs = true;
     useUserPackages = true;
     backupFileExtension = "hm-backup";
-    extraSpecialArgs = {inherit inputs pkgs-stable compName;};
+    extraSpecialArgs = {inherit inputs pkgs-stable pkgs-master compName;};
     users.john = import ./home-macbook.nix;
   };
 
