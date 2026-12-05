@@ -88,8 +88,9 @@ is the proof that the paid endpoint — not the keyless MCP — served the searc
 
 - OMP calls `/v1beta/search`. Parallel's docs (2026-11) keep `/v1beta` for
   existing integrations and recommend `/v1` for new ones, with no published
-  sunset. If a 404/410 ever appears, the fix is in the `oh-my-pi` fork
-  (`packages/coding-agent/src/web/parallel.ts`), not here.
+  sunset. If a 404/410 ever appears, the fix is upstream
+  (`packages/coding-agent/src/web/parallel.ts`) and would reach the fleet through
+  nixpkgs' `omp` package, not here.
 - Quota: a `402` means the account's free credits are spent. Search keeps working
   through Brave/Keenable until billing is added; no config change needed.
 - Rollback: `git revert <the feat(omp) commit>` and rebuild, or set

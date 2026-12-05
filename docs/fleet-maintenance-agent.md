@@ -70,7 +70,7 @@ can fix from a repo.
 
 What already updates things:
 
-- **`fleet-patch.yml`** (this repo, Sundays) bumps `nixpkgs`, `nixpkgs-stable` and `oh-my-pi` in
+- **`fleet-patch.yml`** (this repo, Sundays) bumps `nixpkgs` and `nixpkgs-stable` in
   dotfiles and switches every host. See `fleet-patching.md`. Unchanged by this design.
 - **Renovate CronJob** in argo (`workloads/renovate/cronjob.yaml`, Sundays 05:00
   America/New_York, `renovate/renovate:44.257.9`) opens PRs on `2143-Labs/argo` only, through a

@@ -7,7 +7,7 @@
 | `fleet-patch.yml` in dotfiles | Sundays 09:00 UTC (04:00 America/New_York), plus `workflow_dispatch` | Runs on the org's self-hosted runners (`[self-hosted, nixos]`), logging in to OpenBao with GitHub OIDC as the `ci-fleet-patch` role. No stored credential: the token lasts 10 minutes and is revoked when the run ends. |
 | CronJob `renovate` in 2143-Labs/argo | Sundays 05:00 America/New_York | Runs in-cluster on k3s (`workloads/renovate/`); opens dependency PRs on argo only. It does not touch this fleet. |
 
-The job bumps `nixpkgs`, `nixpkgs-stable` and `oh-my-pi`, pushes `flake.lock`, and switches
+The job bumps `nixpkgs` and `nixpkgs-stable`, pushes `flake.lock`, and switches
 every NixOS host to that exact commit. It never reboots anything, and neither does the Renovate
 CronJob.
 
@@ -57,14 +57,12 @@ Nothing rebuilds dotfiles on a schedule. The only recurring builds are in CI:
 
 | What | When | Result |
 |---|---|---|
-| `fork-sync.yml` in `John2143/oh-my-pi` | daily 05:17 UTC, or `workflow_dispatch` | rebases the fork's patches on `upstream/main`, runs typecheck + native build + full suite, force-pushes `john` |
 | `build-frigate-genai.yml` in dotfiles | on push to the frigate/nix paths, or by hand | builds both images, pushes to attic and ghcr, then bumps the tag in `2143-Labs/argo` |
 | `attic-push-queue.timer` | 2 min after the previous run, on every host with attic | uploads paths queued by the post-build hook; it builds nothing |
 
-Consequence for `omp`: the fork advances daily, and dotfiles' `flake.lock` follows it weekly when
-the fleet-patch job runs (or whenever you switch by hand). Each host then builds the new
-derivation itself — the first to finish queues it to attic and the rest substitute. There is
-no scheduled warm; the hourly warmer is parked on `omp-warmer-wip` (card #450).
+Consequence for `omp`: it is `pkgs.omp` from nixpkgs, so the weekly nixpkgs bump is what moves
+it, and cache.nixos.org serves it on x86_64-linux and aarch64-darwin. No host compiles it when
+the substitution is present, and there is no warmer job.
 
 `fleet-patch` pushes to ntfy on failure (`notify-failure@fleet-patch`) and always sends its
 report, summarised in the notification title, so a broken week is visible without logging in.
@@ -153,27 +151,20 @@ rollback restarts k3s, which means a 30–90 s API/ingress blip.
 
 ## What the weekly bump moves
 
-`nixpkgs`, `nixpkgs-stable` and `oh-my-pi`. The omp input follows
-`github:John2143/oh-my-pi/john`, a fork that `fork-sync` rebases onto `upstream/main`
-daily at 05:17 UTC and gates on the full bun suite before force-pushing; a failed
-gate leaves `john` where it was, so the bump simply finds nothing new.
+`nixpkgs` and `nixpkgs-stable`. `omp` is `pkgs.omp`, so it moves with `nixpkgs`.
 
-There is deliberately **no** CI job that bumps this lock. Building omp on the runner
-just to warm attic cost 30–40 min a day for a compile one host would have done anyway.
-Attic's post-build hook (`nix.settings.post-build-hook`) is on for every host that
-imports the attic module — office, arch, big, closet, pite, vpin, secu, term, github and
-the `vm-*` clones — but not for `nas` (the cache server itself), `steam`, `mirror` or
-`installer`. So the first *hooked* host that builds a new omp uploads it and every later
-host substitutes it — within a couple of minutes, not instantly: the hook only appends to
-`/var/lib/attic-push-queue/paths` and `attic-push-queue.timer` drains that spool with one
-batched `attic push` every 2 minutes (5 minutes after boot). A rebuild started immediately
-after another host's will still compile omp if the flush has not run yet. Keep the bump on
-fleet-patch unless the omp compile starts landing on more than one host.
+There is no separate CI job for omp: nixpkgs' Hydra build is the cache, and a bumped pin
+substitutes from cache.nixos.org. Attic's post-build hook (`nix.settings.post-build-hook`) is
+still what caches the packages nixpkgs never builds; it is on for every host that imports the
+attic module — office, arch, big, closet, pite, vpin, secu, term, github and the `vm-*`
+clones — but not for `nas` (the cache server itself), `steam`, `mirror` or `installer`. The
+hook only appends to `/var/lib/attic-push-queue/paths`, and `attic-push-queue.timer` drains
+that spool with one batched `attic push` every 2 minutes (5 minutes after boot).
 
-To move omp alone, between weekly runs:
+To move omp out of cycle:
 
 ```fish
-cd ~/dotfiles && nix flake update oh-my-pi   # then rebuild one host
+cd ~/dotfiles && nix flake update nixpkgs nixpkgs-stable   # then dispatch fleet-patch.yml (canary first)
 ```
 
 If a fleet patch fails with `unable to download 'http://nas:8280/2143nix/nar/<hash>.nar':
@@ -182,10 +173,12 @@ HTTP error 500`, the cache is the problem, not the patch — nix treats a substi
 run and it falls back cleanly (`sudo systemctl stop atticd` on nas). Failure modes,
 the watchdog and the DB's location are documented in `attic-cache.md`.
 
-Build it through this flake, not the fork's own lock: the input follows dotfiles'
-`nixpkgs` (`flake.nix`), so only this evaluation produces the same derivation every
-host asks for. After the first host rebuilds, confirm the upload with
-`nix path-info --store http://nas:8280/2143nix (nix eval --raw --impure --expr '(builtins.getFlake (toString ./.)).inputs.oh-my-pi.packages.x86_64-linux.omp.outPath')`.
+Confirm the pin is cached before a host rebuilds:
+
+```fish
+out=$(nix eval --raw --impure --expr '(builtins.getFlake (toString ./.)).inputs.nixpkgs.legacyPackages.x86_64-linux.omp.outPath')
+curl -sS -o /dev/null -w '%{http_code}\n' "https://cache.nixos.org/$(basename "$out" | cut -d- -f1).narinfo"   # 200 = cached
+```
 
 Not every input rides the weekly bump. `llm-agents` (numtide's flake; supplies `agy`, the
 Antigravity CLI, on office, arch, mac and macbook) stays at its locked revision until someone
@@ -197,14 +190,11 @@ derivation hash and miss numtide's binary cache.
 ## What a bump actually costs
 
 Measured on office, 2026-11-13: a single `nix flake update` that moved `nixpkgs`
-(2026-11-07 → 2026-11-11) *and* `oh-my-pi` (18.18.6 → 18.20.0) asked for **570
+(2026-11-07 → 2026-11-11) *and* `omp` (18.18.6 → 18.20.0) asked for **570
 derivations, 453 of them `bun-pkg-*`**.
 
-The reason omp always seems to rebuild from scratch: the nixpkgs bump rebuilds
-`bun` itself (`r46nbq0d…-bun-1.4.4` → `0gk371kg…-bun-1.4.4`), and bun2nix keys
-every package derivation off that runtime and its stdenv. One `bun` change
-invalidates omp's whole JS closure — the npm versions are irrelevant. Bumping
-nixpkgs *without* touching omp therefore costs the same 453 derivations.
+That `bun-pkg-*` share was omp's own closure, built from the fork then; with `pkgs.omp` those
+paths come from cache.nixos.org, so a bump fetches them instead of building them.
 
 Three kinds of package can never be substituted and always build on the first
 host after a nixpkgs bump:
