@@ -201,7 +201,7 @@
   # If we are on office computer, then also add the following:
   optionalPackagesOffice = with pkgs; [
     amdgpu_top # gpu stats
-    #kicad # PCB Hardware Layout
+    kicad # PCB Hardware Layout (includes kicad-cli)
     #blender
     #openscad # parametric 3D CAD
     #wine-wayland # wine
@@ -209,6 +209,7 @@
 
   # On my other computer, I want to install these
   optionalPackagesUpstairs = with pkgs; [
+    kicad # PCB Hardware Layout (includes kicad-cli)
     #prusa-slicer # 3d printer slicer
     monero-cli
     monero-gui
