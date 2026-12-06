@@ -54,6 +54,29 @@
   boot.tmp.useTmpfs = true;
   boot.tmp.tmpfsSize = "16G";
 
+  # ── Kernel crash capture ───────────────────────────────────────────────
+  # A panic on this VM reboots within 10 s (kernel.panic in platform/base.nix)
+  # and leaves nothing behind: SeaBIOS has no EFI pstore, and serial0 is a
+  # socket nobody reads. ramoops keeps the oops in reserved RAM, which survives
+  # the warm reset, and pstore-archive copies it to /var/lib/crash-archive.
+  # memAddress replaces the module default (0x10000000 = 256 MiB). This guest's
+  # /proc/iomem reads "System RAM" 0x100000-0x7ffd2fff and 0x100000000-0x147fffffff;
+  # the default sits in low RAM where SeaBIOS places the kernel and initrd, so the
+  # last 4 MiB of high RAM is used instead: 0x147fc00000 + 0x400000 == 0x148000000,
+  # i.e. the region ends exactly on the last usable byte, 4 MiB aligned.
+  custom.crashCapture.enable = true;
+  custom.crashCapture.ramoops.enable = true;
+  custom.crashCapture.ramoops.memAddress = "0x147fc00000";
+  # big is not an ntfy-topic-url recipient and secrets/agenix-rules.nix
+  # forbids granting it, so the record is discovered from the archive file and
+  # the pstore-archive journal line instead of a push.
+  custom.crashCapture.notify = false;
+
+  # serial0 is wired to a unix socket by Proxmox; without a console= argument
+  # the kernel never writes to it. tty0 keeps the VGA console, ttyS0 carries
+  # panic output to the reader installed on bigp.
+  boot.kernelParams = ["console=tty0" "console=ttyS0,115200n8"];
+
   # Weekly TRIM. Only reclaims space on the Proxmox thin pool if the VM's
   # disks have `discard=on` (otherwise QEMU silently drops guest discards).
   services.fstrim.enable = true;
