@@ -33,6 +33,34 @@ for d in "$PSTOREDIR"/*/; do
   fi
 done
 
+# ramoops records: systemd-pstore groups only EFI records into <id>/ dirs and
+# moves ramoops records as flat files (dmesg-ramoops-N), whose names repeat on
+# the next crash. File each under <mtime>/<name>/dmesg.txt, the EFI layout, and
+# drop the flat copy once it is archived so the next crash's record can't
+# collide with it.
+for f in "$PSTOREDIR"/dmesg-*; do
+  [ -f "$f" ] || continue
+  name=$(stat -c %Y "$f")
+  part=$(basename "$f")
+  if [ ! -e "$ARCHIVE_DIR/$name/$part" ]; then
+    install -d -m 0755 "$ARCHIVE_DIR/$name/$part"
+    cp -p "$f" "$ARCHIVE_DIR/$name/$part/dmesg.txt"
+    chmod a+r "$ARCHIVE_DIR/$name/$part/dmesg.txt"
+    new=$((new + 1))
+    line=$(
+      grep -hE 'BUG: |Kernel panic|Oops:|RIP: 0010|Comm: |Hardware name:|not-present page' \
+        "$ARCHIVE_DIR/$name/$part/dmesg.txt" 2>/dev/null |
+        grep -vE 'Freeing queue|split_lock' |
+        head -6 | tr '\n' ' ' | cut -c1-600 || true
+    )
+    if [ -n "$line" ]; then
+      sig="${sig}${name}/${part}: ${line}
+"
+    fi
+  fi
+  rm -f "$f"
+done
+
 if [ "$new" -eq 0 ]; then
   echo "pstore-archive: no new records"
   exit 0
