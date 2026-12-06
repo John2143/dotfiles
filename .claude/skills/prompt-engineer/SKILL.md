@@ -1,5 +1,5 @@
 ---
-description: Improve an existing prompt file, optimize a short inline prompt for AI use, or generate a loop prompt for the current repo
+description: Improves an existing prompt file, optimizes a short inline prompt, generates a loop prompt for the current repo, or writes a `/goal` objective. Use when the user asks to improve, tighten, or critique a prompt, wants a prompt ready for AI consumption, needs an unattended loop prompt with a working stop condition, or asks how to drive one objective to completion.
 argument-hint: '[path/to/prompt.md | loop | "your prompt text"]'
 allowed-tools: Read, Search, Find, Write, Edit, AstGrep, Bash
 tool-hints: |
@@ -167,10 +167,11 @@ Write a README.md for a Rust project. Include: project description, installation
 
 This mode generates a loop prompt: a self-contained instruction document designed for the `/loop` harness, which calls the same prompt repeatedly with no arguments. Each invocation does a small, atomic unit of work and then stops. The agent maintains state between runs via files it writes to the repo.
 
-**This is distinct from a multi-session skill** (user-invoked, user controls timing). A loop prompt must include a gap-evaluation step at the start of every session to decide whether work exists. If no work exists the agent must not invent work:
+**This is distinct from a multi-session skill** (user-invoked, user controls timing). A loop prompt must include a gap-evaluation step at the start of every session to decide whether work exists, and it must be able to end without the user. If no work exists the agent must not invent work:
 
-- **Bash `sleep <seconds>`** — Work is expected to reappear later (e.g., waiting for a human PR merge, waiting for a timer). The agent uses `bash sleep` and stops; the harness re-invokes after the duration.
-- **Nothing to do** — The gap evaluation found no work and nothing external could create more: report that all work is complete and stop. The harness has no permanent-exit tool, so it invokes again and the next gap evaluation reaches the same conclusion.
+- **Sentinel file** — the terminal exit. The prompt names a fixed, repo-relative path (default `.loop-done` at the repo root, or `<state-dir>/done` when Step 2 chose a state directory) and writes it only when the gap evaluation finds nothing left and nothing external could create more work. The launch line stops the loop when the file appears.
+- **Bash `sleep <seconds>`** — work is expected to reappear later (a human merge, a timer). The agent sleeps with a comment and stops; the harness re-invokes after the duration.
+- **`/goal` instead** — when the work is one objective with a verifiable end state rather than a recurring queue, do not write a loop prompt at all; write a goal objective (see "Choosing between a loop prompt and a goal").
 
 ### Step 1 — Explore the repo
 
@@ -191,6 +192,9 @@ Before writing the prompt, decide on the minimal set of files the agent will use
 | Background & scope | `background_and_goals.md` | Requirements, scope, constraints — written once, rarely changes |
 
 Add data directories or other files only if the repo genuinely needs them. Do not invent state files that have no natural home in this codebase.
+
+State paths are fixed and repo-relative. Never derive a path at runtime (`mktemp`) or print one for the next iteration to reuse: the fleet config pins `loop.mode: prompt`, and an auto-compaction summary can drop a path the conversation was carrying. The sentinel from "Launch line" is one of these fixed paths, and Step 2.5's layout confirmation must also name it in `.gitignore` (with the other state files that are not deliverables) so a run does not leave an untracked file in `git status`.
+
 ### Step 2.5 — Confirm the layout
 Before writing the prompt, show the user your proposed state file layout and ask: "Here's the state file layout I'm planning. Does this look right? Any files you'd rename, remove, or add?" Wait for confirmation before proceeding to Step 3. This prevents the most common failure mode of loop prompts: an agent faithfully following a prompt that references files the user doesn't want in their repo.
 
@@ -212,8 +216,8 @@ Numbered steps:
 2. If there are unfinished items (not marked ✅), do the highest-priority one.
 3. If all items are marked done or the queue is empty: re-read the main deliverable and background file, perform a fresh gap evaluation.
    - If the gap evaluation finds new work: write new prioritized goals to the queue file, then stop. The next session will execute them.
-   - If the gap evaluation finds nothing and no external events could create work: report that all work is complete and stop.
-   - If the gap evaluation finds nothing but external events could create work (e.g., PR awaiting human merge, timer-based triggers): call **Bash `sleep <seconds>`** with a comment explaining why, then stop.
+   - If the gap evaluation finds nothing and no external events could create work: write the sentinel file and stop.
+   - If the gap evaluation finds nothing but external events could create work (e.g., PR awaiting human merge, timer-based triggers): run **Bash `sleep <seconds>`** with a comment explaining why, then stop.
 
 Use this gap-evaluation checklist when producing new goals:
 - Missing documentation for any component visible in the directory tree.
@@ -231,7 +235,7 @@ Rules for execution. Must include:
 - Commit with a descriptive message. Do not ask for approval.
 - If no work exists:
   - **Bash `sleep <seconds>`** when work is expected to reappear (with a comment explaining why).
-  - Otherwise report that all work is complete and stop.
+  - Otherwise write the sentinel file and stop.
 
 #### 5. Constraints
 List what the agent may and may not do. Derive these from the repo's tooling and CLAUDE.md. Always include:
@@ -239,10 +243,40 @@ List what the agent may and may not do. Derive these from the repo's tooling and
 - "Do not ask questions." (the agent runs unattended)
 - "Prefer Bash `sleep` when uncertain whether work is truly done. A sleeping agent can be re-invoked; an exited agent cannot."
 - "When using Bash `sleep`, always include a comment with the duration and reason. Example: `sleep 300 # waiting for PR #9 to be merged by human`."
-#### 6. TLDR
-2–3 sentence plain-English summary of the entire loop logic. Must include: read queue → work or evaluate → sleep or exit. Should be the last thing in the file so a human can read it first.
+
+#### 6. Launch line
+The exact command that starts this loop, bounded and sentinel-gated, as one fenced shell line: `rm -f <sentinel> && /loop <count|duration> --until 'test -e <sentinel>' <invocation>`.
+
+#### 7. TLDR
+2–3 sentence plain-English summary of the entire loop logic. Must include: read queue → work or evaluate → sleep or write the sentinel. Should be the last thing in the file so a human can read it first.
+
+### Launch line
+
+Every generated loop prompt carries the exact command that runs it, bounded, as its `#### 6. Launch line` section:
+
+    rm -f <sentinel> && /loop <count|duration> --until 'test -e <sentinel>' <invocation>
+
+- `<invocation>` is `/skill:<name> <args>` when the loop prompt is a skill, or `Implement prompts/<file>.md` when it is a document in the repo.
+- `<count|duration>` is mandatory. `/loop` with no bound runs until the user stops it, and a compaction summary is not a stop condition.
+- `--until` continues while the command fails, so the loop stops once the sentinel exists (omp 19.4.4 `modes/loop-limit.ts`; evaluated before each iteration, 30 s timeout by default).
+- `rm -f` runs first: a sentinel left by an earlier run would end the new loop immediately.
+- The sentinel and the other state files are untracked: Step 2's layout rule puts them in `.gitignore`.
+- Never point `--until` at something the agent can satisfy accidentally; the sentinel is written only on a terminal state.
+- On Claude Code there is no `--until`: run the same prompt as a self-paced `/loop <invocation>` and let the agent end it with `ScheduleWakeup stop: true`. The sentinel contract still applies.
+
+### Choosing between a loop prompt and a goal
+
+omp has goal mode for one objective driven to completion, with no interval:
+
+| Signal | Use |
+|---|---|
+| Recurring queue, polling, or work that waits on external events | A loop prompt, as above |
+| One objective with measurable done criteria (a migration, "tests green") | `/goal <objective>` |
+
+The objective names its deliverables and the check proving each one. While it runs, the agent has the `goal` tool: `goal({op:"complete"})` ends the loop only after auditing current evidence, `goal({op:"pause"})` parks it while blocked on a human, `goal({op:"get"})` reports budget state. `/goal budget <tokens>` bounds the run, and budget exhaustion stops continuation without counting as completion.
 
 ### Quality bar for the generated prompt
 
 - Run through the generated prompt as a fresh agent: does every instruction make sense without prior context? If you had to guess at any step, the prompt is not ready.
 - The prompt must be self-contained: a fresh agent with no prior context must be able to follow it correctly on the first run.
+- The launch line is bounded and every path it depends on is fixed and repo-relative: nothing the loop relies on can be lost to a compaction summary.
