@@ -564,48 +564,46 @@ in
           ${council.fallbackChainsYaml}
 
       # Context maintenance — two independent triggers, deliberately tuned
-      # tighter than the defaults. Verified against omp 18.20.3:
+      # tighter than the defaults. Re-verified against omp 19.4.4:
       # session/context-settings.ts (defaults), session/idle-maintenance.ts
-      # (idle path), agent/src/compaction/compaction.ts:396-410 (trigger math).
+      # (idle path), agent/src/compaction/compaction.ts:434-470 (trigger math).
       #
-      # 1. Hard ceiling, any time: `thresholdTokens` is a fixed trigger, so
-      #    the moment context passes 600000 tokens compaction runs at the next
-      #    safe point — turn end, or a tool-loop boundary mid-turn because
-      #    `midTurnEnabled` defaults true. It outranks `thresholdPercent`
-      #    (context-settings.ts:186). Unset, omp would instead use its
-      #    reserve policy, window − max(15% of window, 16384) = 850K on these
-      #    1M windows, which is too close to the limit for a mid-turn summary
-      #    to be comfortable. 600K is 60% of those windows and still well
-      #    inside that 850K budget, so this is what actually fires. The number
-      #    is absolute and checked against each model's real window, so a small
-      #    window (office-vllm qwen at 65536) can never reach it and falls back
-      #    to that window's own prompt budget rather than never firing
-      #    (compaction.ts:402-410).
+      # 1. Proportional ceiling, any time: `thresholdPercent` takes 60% of each
+      #    model's own window, so the 1M-window routes compact at 600K while
+      #    office-vllm qwen (65536) compacts at 39K instead of never reaching a
+      #    fixed token count. `thresholdTokens` stays unset: any positive value
+      #    overrides the percentage outright (compaction.ts:437-448). The
+      #    trigger fires at the next safe point — turn end, or a tool-loop
+      #    boundary mid-turn because `midTurnEnabled` defaults true. It is also
+      #    the only trigger that fires inside `/loop` or an active goal: both
+      #    keep a turn scheduled, which blocks the idle path below
+      #    (interactive-mode.ts:2261-2262).
       #
       # 2. Idle shrink, above 200000: `idleEnabled` compacts a quiet session
       #    in the background after `idleTimeoutSeconds` (1800 = 30 min) with
       #    no activity, but only while usage is at or above
       #    `idleThresholdTokens` (200000) — checked when the timer arms and
-      #    again when it fires (idle-maintenance.ts:239, 292). Never while a
-      #    draft is in the composer or a turn is scheduled, never for models
-      #    whose prompt cache does not expire (logged-in Codex), and with a
-      #    confirmed 1-hour cache entry it aims just before that entry lapses
-      #    instead of at the plain timer. The recent tail survives per
+      #    again when it fires (idle-maintenance.ts:224-226, :272-274). Never
+      #    while a draft is in the composer or a turn is scheduled, never for
+      #    models whose prompt cache does not expire (logged-in Codex), and
+      #    with a confirmed 1-hour cache entry it aims just before that entry
+      #    lapses instead of at the plain timer. The recent tail survives per
       #    `compaction.keepRecentTokens` (20000), so the live turn is never
       #    what gets dropped.
       #
-      #    What does and does not count as idle (interactive-mode.ts:1926-1928,
-      #    :2458-2462, session-settle.ts:19-27) — worth knowing before debugging
-      #    "it never fired": ONLY the session currently on screen idles, so an
-      #    unapproved plan or a finished run in a background tab never shrinks.
-      #    Any text in the composer blocks it, a pending goal continuation or
-      #    loop auto-submit blocks it (a hardcoded guard, no setting), and
-      #    headless `-p`, RPC and SDK sessions never enable idle maintenance at
-      #    all. Plan mode is NOT a blocker: a plan awaiting approval is a
-      #    settled session, so the timer arms normally.
+      #    What does and does not count as idle (interactive-mode.ts:1433-1453,
+      #    session-settle.ts:19-27) — worth knowing before debugging "it never
+      #    fired": ONLY the session currently on screen idles, so a finished run
+      #    in a background tab never shrinks. Any text in the composer blocks
+      #    it, a submitted plan awaiting the user's answer blocks it
+      #    (`isReviewingPlan`: idle work must not summarize the exploration
+      #    away), a pending goal continuation or loop auto-submit blocks it (a
+      #    hardcoded guard, no setting), and headless `-p`, RPC and SDK sessions
+      #    never enable idle maintenance at all.
       #
-      # Net: 200K-600K sessions shrink after half an hour of silence; anything
-      # that crosses 600K shrinks immediately, whatever the clock says.
+      # Net: sessions at or above 200K shrink after half an hour of silence;
+      # anything past 60% of its model's window shrinks immediately, whatever
+      # the clock says.
       #
       # Method order decides whether the summary request reads the prompt
       # cache, so it is a cost setting, not a taste setting. The default is
@@ -639,11 +637,17 @@ in
         idleEnabled: true
         idleThresholdTokens: 200000
         idleTimeoutSeconds: 1800
-        thresholdTokens: 600000
+        thresholdPercent: 60
         methodOrder:
           - remote
           - handoff
           - soft
+      # `/loop` keeps the conversation across iterations, so compaction is the
+      # only thing that bounds it: a scheduled loop turn blocks the idle path
+      # (interactive-mode.ts:2261-2262), leaving the percentage ceiling in the
+      # `compaction` block above as the only trigger that fires.
+      loop:
+        mode: prompt
       # Tools — enable setting-gated tools that ship disabled by default.
       # Names must be nested mappings; dotted keys are silently ignored.
       checkpoint:

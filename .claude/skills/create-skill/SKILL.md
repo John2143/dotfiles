@@ -124,7 +124,8 @@ Use the `ask` tool to present all clarifying questions at once. Skip any dimensi
       "options": [
         { "label": "One-shot — run once, produce a result, done" },
         { "label": "Multi-session — user invokes repeatedly, state persists in files" },
-        { "label": "Loop prompt — unattended, called by /loop harness with no arguments" }
+        { "label": "Loop prompt — unattended, called by /loop harness with no arguments" },
+        { "label": "Goal-driven — one objective, /goal drives it to completion until done" }
       ]
     },
     {
@@ -203,10 +204,18 @@ For **multi-session skills** (user invokes the skill several times; each invocat
 4. **Constraints** — may/may-not rules
 5. **TLDR** — 2-3 sentence summary with "stop" instruction
 
-For **loop prompts** (designed for the `/loop` harness, which calls the same prompt repeatedly with no arguments), the body must additionally include:
-- A **gap-evaluation checklist** in "How to start each session" — the agent must decide whether there is work to do before acting. If no work exists, the agent should use Bash `sleep <seconds>` to pause and retry later, or stop and report that the queue is empty.
+For **loop prompts** (designed for the `/loop` harness, which re-submits the same prompt with no arguments), the body must additionally include:
+- A **gap-evaluation checklist** in "How to start each session" — the agent must decide whether there is work to do before acting. If no work exists, it either runs Bash `sleep <seconds>` to retry later or writes the sentinel file the launch line waits on, then stops.
+- A **bounded launch line** with a fixed, repo-relative sentinel path and no reliance on state carried in the conversation; it sits immediately before the TLDR, which stays last. The exact command form is in the prompt-engineer "Launch line" subsection.
 - "Do not ask questions" in constraints (the agent runs unattended).
 - See `$SKILLS_DIR/prompt-engineer/SKILL.md` Mode: Loop Prompt Generation for the full template.
+
+For **goal-driven skills** (one objective, no schedule; the user starts it with `/goal <objective>`), the body must instead include:
+- The objective, its measurable deliverables, and the check that proves each one.
+- The `goal` tool rules: `complete` only after auditing current evidence, `pause` while blocked on a human.
+- A budget and what to report when it runs out (`/goal budget <tokens>`).
+- "Do not ask questions" in constraints.
+- See `$SKILLS_DIR/prompt-engineer/SKILL.md` § Choosing between a loop prompt and a goal.
 
 Present the proposed design to the user as a structured outline, then STOP and wait for confirmation before proceeding to Phase 3. Do not begin Phase 3 until the user explicitly approves the design.
 
@@ -247,7 +256,7 @@ After presenting the checklist, STOP and wait for the user to review the written
 
 If the user passed `--refine`, run the prompt-engineer refinement automatically. Otherwise, offer to run it:
 
-- For one-shot and multi-session skills: `/skill:prompt-engineer $SKILLS_DIR/<skill-name>/SKILL.md`
+- For one-shot, multi-session, and goal-driven skills: `/skill:prompt-engineer $SKILLS_DIR/<skill-name>/SKILL.md`
 - For loop prompts (for `/loop` harness): `/skill:prompt-engineer loop $SKILLS_DIR/<skill-name>/SKILL.md`
 
 If the user accepts, follow the prompt-engineer skill instructions and apply the revised prompt back to the file.
