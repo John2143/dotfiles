@@ -400,6 +400,11 @@ in {
     (final: prev: {
       desec-dns = final.callPackage ./packages/desec-dns.nix {};
     })
+    # micring: rolling mic + app-audio ring buffer with voxtype transcription.
+    # Installed per user from modules/micring.nix.
+    (final: prev: {
+      micring = final.callPackage ./packages/micring {};
+    })
     (final: prev: {
       # Vulkan whisper: GPU acceleration on both desktops (arch: NVIDIA legacy_580/Pascal,
       # office: amdgpu/RADV). Built from the flake input at 1.3.2 rather than nixpkgs 1.1.1,
