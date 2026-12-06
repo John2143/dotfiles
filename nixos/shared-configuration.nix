@@ -402,18 +402,61 @@ in {
     })
     (final: prev: {
       # Vulkan whisper: GPU acceleration on both desktops (arch: NVIDIA legacy_580/Pascal,
-      # office: amdgpu/RADV). Uses the release-tagged nixpkgs package, not the flake input's
-      # dev branch. nixpkgs defaults vulkanSupport/onnxSupport/hipSupport to false, which is
-      # why every transcription ran on the CPU.
-      voxtype = (prev.voxtype.override {vulkanSupport = true;}).overrideAttrs (old: {
-        # voxtype 1.1.1 links -lsqlite3 (libsqlite3-sys) but the nixpkgs
-        # package carries only alsa-lib/openssl and friends, so the final link
-        # dies with "cannot find -lsqlite3". Still true at nixpkgs f4a03c0
-        # (2026-11-07). The same buildInputs line is needed in the osd-native
-        # override below, since that package builds the same crate tree.
-        # Both copies are harmless once upstream supplies sqlite; drop them then.
-        buildInputs = (old.buildInputs or []) ++ [prev.sqlite];
-      });
+      # office: amdgpu/RADV). Built from the flake input at 1.3.2 rather than nixpkgs 1.1.1,
+      # because micring needs three things 1.1.1 does not have: ML/hybrid diarization
+      # (the `ml-diarization` cargo feature, which pulls in onnxruntime via `ort`),
+      # `meeting import` (import a two-channel WAV as a meeting) and the dictation
+      # `history` command/panel. nixpkgs' buildRustPackage passes buildFeatures into the
+      # derivation as cargoBuildFeatures/cargoCheckFeatures, so those are the levers here.
+      voxtype = let
+        system = prev.stdenv.hostPlatform.system;
+        unwrapped = inputs.voxtype.packages.${system}.voxtype-vulkan-unwrapped.overrideAttrs (old: {
+          cargoBuildFeatures = old.cargoBuildFeatures ++ ["ml-diarization"];
+          cargoCheckFeatures = old.cargoCheckFeatures ++ ["ml-diarization"];
+          # libsqlite3-sys links -lsqlite3 and the flake's buildInputs do not carry
+          # it (the same link error the 1.1.1 override worked around).
+          buildInputs = (old.buildInputs or []) ++ [prev.onnxruntime prev.sqlite];
+          # Stops ort-sys downloading ONNX Runtime inside the sandbox.
+          ORT_LIB_LOCATION = "${prev.onnxruntime}/lib";
+          # ort-sys static-links by default and nixpkgs' onnxruntime ships only
+          # shared libraries, so ask it for dynamic linking explicitly.
+          ORT_PREFER_DYNAMIC_LINK = "1";
+          # The ML tests would fetch the ECAPA model.
+          doCheck = false;
+        });
+      in
+        # Same wrapper as upstream's wrapOnnx, plus quickshell for `meeting view` and
+        # `history view`; without it the history panel's "Open full history" fails.
+        prev.symlinkJoin {
+          name = "voxtype-ml-${unwrapped.version}";
+          paths = [unwrapped];
+          nativeBuildInputs = [prev.makeWrapper];
+          postBuild = ''
+            wrapProgram $out/bin/voxtype \
+              --prefix PATH : ${prev.lib.makeBinPath (with prev; [
+              wtype
+              dotool
+              wl-clipboard
+              ydotool
+              xdotool
+              xclip
+              libnotify
+              pciutils
+            ])} \
+              --suffix PATH : ${prev.lib.makeBinPath (with prev; [
+              ffmpeg-headless
+              pulseaudio
+              xdg-utils
+              bubblewrap
+              curl
+              which
+              quickshell
+            ])} \
+              --set ORT_DYLIB_PATH ${prev.onnxruntime}/lib/libonnxruntime.so \
+              --prefix LD_LIBRARY_PATH : ${prev.onnxruntime}/lib
+          '';
+          inherit (unwrapped) version meta;
+        };
       voxtype-osd-native = inputs.voxtype.packages.${prev.stdenv.hostPlatform.system}.osd-native.overrideAttrs (old: {
         CARGO_HTTP_USER_AGENT = "Mozilla/5.0 (X11; Linux x86_64; rv:137.0) Gecko/20100101 Firefox/137.0";
         # Same "-lsqlite3 not found" link failure as voxtype above: this package
