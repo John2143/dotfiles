@@ -227,6 +227,8 @@ end
 function onIpc(event, _payload)
   if event == "refresh" then
     probe()
+  elseif event == "history" then
+    noctalia.togglePanel("john/voxtype:history")
   end
 end
 
