@@ -1,0 +1,33 @@
+# micring bar widget: recorder state, the last hold, and transcription progress.
+#
+# The widget streams `micring status --follow`, one JSON object per change:
+#   {"class":"recording","text":"","tooltip":"micring: recording (2:41 buffered)\n…","holding":false}
+# Classes: recording, holding, transcribing, stalled, stopped.
+id          = "john/micring"
+name        = "micring"
+version     = "1.0.0"
+plugin_api  = 43
+author      = "john"
+license     = "MIT"
+icon        = "player-record"
+description = "Always-on mic + app-audio ring buffer: hold, transcribe, and the source picker."
+tags        = ["micring", "audio", "transcription", "meetings", "status"]
+dependencies = ["micring"]
+
+[[widget]]
+id    = "bar"
+entry = "widget.luau"
+
+  # Left toggles the recorder and right transcribes the last 5 minutes (or
+  # stops a hold), both from onClick/onRightClick; middle opens the panel.
+  [widget.actions]
+  middle = "none"
+
+[[panel]]
+id             = "panel"
+entry          = "panel.luau"
+width          = 440
+height         = "content"
+max_height     = 680
+placement      = "attached"
+open_near_click = true
