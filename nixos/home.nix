@@ -236,6 +236,7 @@ in {
     ./modules/status-helpers.nix
     ./modules/noctalia.nix
     ./modules/autoclicker.nix
+    ./modules/micring.nix
   ];
 
   home.pointerCursor = {
@@ -426,6 +427,8 @@ in {
         # Noctalia's Settings window is the only xdg-toplevel it creates; everything else
         # is a layer surface. 9:16-ish portrait panel, floating.
         { match = { class = "^dev\\.noctalia\\.Noctalia$"; }; float = true; size = "monitor_w*0.5625 monitor_h*0.85"; }
+        # micring's transcript viewer: a floating reading window, 60% x 85%.
+        { match = { class = "^micring$"; }; float = true; size = "monitor_w*0.6 monitor_h*0.85"; }
         # steam
         { match = { class = "^[Ss]team$"; }; workspace = ws.steam; no_initial_focus = true; }
         # TeamSpeak + qpwgraph
@@ -554,6 +557,14 @@ in {
         # Voxtype voice-to-text (push-to-talk on SUPER+A)
         { _args = [(mkLua ''mainMod .. " + A"'') (mkLua ''hl.dsp.exec_cmd([[voxtype record start]])'')]; }
         { _args = [(mkLua ''mainMod .. " + A"'') (mkLua ''hl.dsp.exec_cmd([[voxtype record stop]])'') { release = true; }]; }
+
+        # micring: transcribe the last 5 minutes, and hold from 5 min ago or from now.
+        # The next press of the same hold key stops and transcribes it.
+        { _args = [(mkLua ''mainMod .. " + SHIFT + A"'') (mkLua ''hl.dsp.exec_cmd([[micring transcribe 300]])'')]; }
+        { _args = [(mkLua ''mainMod .. " + SHIFT + R"'') (mkLua ''hl.dsp.exec_cmd([[micring hold toggle --since 300]])'')]; }
+        { _args = [(mkLua ''mainMod .. " + CTRL + SHIFT + R"'') (mkLua ''hl.dsp.exec_cmd([[micring hold toggle --since 0]])'')]; }
+        # Dictation history panel (the focused bar, so a second bar does not double-toggle).
+        { _args = [(mkLua ''mainMod .. " + SHIFT + V"'') (mkLua ''hl.dsp.exec_cmd([[noctalia msg plugin john/voxtype:bar focused history]])'')]; }
 
         # Media keys
         { _args = ["XF86AudioRaiseVolume" (mkLua ''hl.dsp.exec_cmd([[noctalia msg volume-up]])'')]; }
