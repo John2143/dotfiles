@@ -1,8 +1,8 @@
 {
   inputs = {
     #nixpkgs.url = "github:John2143/nixpkgs/johnpkgs";
-    nixpkgs.url = "github:NixOS/nixpkgs/nixos-unstable";
-    nixpkgs-stable.url = "github:NixOS/nixpkgs/nixos-26.05";
+    nixpkgs.url = "https://channels.nixos.org/nixos-unstable/nixexprs.tar.zst";
+    nixpkgs-stable.url = "https://channels.nixos.org/nixos-26.05/nixexprs.tar.zst";
     # Bleeding edge, for single packages only (`pkgs-master.<name>`). Hydra may not have built a
     # master package yet, so whatever comes from here can compile locally. Never base a host on it.
     nixpkgs-master.url = "github:NixOS/nixpkgs/master";
