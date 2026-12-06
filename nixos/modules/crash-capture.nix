@@ -98,7 +98,12 @@ in {
     boot.kernelParams =
       ["panic=${toString cfg.panicTimeout}"]
       ++ lib.optionals cfg.ramoops.enable [
-        ("memmap=4096K" + "$" + cfg.ramoops.memAddress)
+        # GRUB expands `$` in grub.cfg: "$0x…" is read as the empty positional
+        # parameter $0 followed by "x…", so memmap=nn$ss reaches the kernel as
+        # memmap=nn, which means mem=nn: RAM capped at 4 MiB and a hang before
+        # the console (big, 2026-12-02). A backslash makes GRUB pass `$`
+        # through; systemd-boot passes the line verbatim and needs no escape.
+        ("memmap=4096K" + (if config.boot.loader.grub.enable then "\\$" else "$") + cfg.ramoops.memAddress)
         "efi_pstore.pstore_disable=1"
         "ramoops.mem_address=${cfg.ramoops.memAddress}"
         "ramoops.mem_size=0x400000"
