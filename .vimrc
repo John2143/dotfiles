@@ -349,7 +349,7 @@ lua << END
         openai_fim_compatible = {
           api_key = function() return 'ollama' end,
           name = 'Ollama',
-          end_point = 'http://127.0.0.1:11434/v1/completions',
+          end_point = 'http://office:11434/v1/completions',
           model = 'qwen2.5-coder:7b-base',
           optional = {
             max_tokens = 56,
