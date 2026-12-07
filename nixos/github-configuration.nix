@@ -112,6 +112,12 @@ in {
   nix.settings.cores = 20;
   nix.settings.min-free = 5 * 1024 * 1024 * 1024;
   nix.settings.max-free = 20 * 1024 * 1024 * 1024;
+  # A wedged Attic cache answers narinfo but stalls NAR bodies; until 2026-12-07
+  # that failed every build job. Build from source instead of failing, and do
+  # not spend 300 s x 5 attempts discovering the cache is wedged.
+  nix.settings.fallback = true;
+  nix.settings.stalled-download-timeout = 30;
+  nix.settings.filetransfer-retry-attempts = 2;
   # modules/attic.nix points /etc/attic/config.toml at this file. The CI user
   # (github-runner, home /var/empty) must read it to push, and PR code already
   # runs as that user on this dedicated VM. The token only grants write access to
