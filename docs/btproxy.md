@@ -47,6 +47,12 @@ always take a device back.
 **A device must not be held by another controller.** The amaran Halo stopped advertising while the
 phone's mesh app held it, and no proxy could see it. Unpair/close the app when HA should have it.
 
+*Measured 2026-12-07 01:22, after the proxy moved to `arch`: HA reported `connection_attempts 1`,
+`connections_made 0` for `arch` and `70` / `0` for `office`, so the lamp was refusing both at that
+moment. The RSSI argument above still decides which adapter HA prefers, but "`arch` connects to it"
+has not been observed yet — check `connection_success_rate` on both proxies before removing the
+office entry.*
+
 **Capacity.** `-connections` is 3 slots per adapter by default and they add up per adapter; passive
 advertisements cost nothing. Only devices that need a GATT connection (lamps, locks) occupy a slot.
 
@@ -62,6 +68,22 @@ falls back to active-only discovery (`internal/ble/bluez/watch.go`, `SetActiveOn
   lifted out of the BlueFerry gate; or
 - `services.btproxy.backend = "kernel"` with `hardware.bluetooth.enable = false` — nothing on
   `closet` needs `bluetoothd`, and the module's assertion permits it.
+
+## Enabling a radio that was deauthorized takes a reboot
+
+`arch` kept the Intel radio deauthorized for months with a udev rule. Removing that rule only
+matters at USB enumeration: `nixos-rebuild switch` does not re-enumerate the bus, so after the
+switch that moved the proxy onto it the device still read `authorized=0`, no `hci` existed, and
+btproxy looped on `btproxy: no Bluetooth adapter with address 04:D3:B0:87:47:8A`. Either reboot, or
+authorize the running device once:
+
+```
+echo 1 | sudo tee /sys/bus/usb/devices/<dev>/authorized    # 1-14 on arch
+```
+
+The trap is that the loop looks like a broken resolver. It is not — the wrapper exits 1 by design
+until the adapter exists, and `Restart=always` retries every 5 s, so the proxy recovers on its own
+once the radio registers.
 
 ## Checking it
 
