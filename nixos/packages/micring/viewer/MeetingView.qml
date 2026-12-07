@@ -215,6 +215,10 @@ Item {
       nudgePlayback(-5000)
     } else if (e.key === Qt.Key_Right) {
       nudgePlayback(5000)
+    } else if (e.text === "[") {
+      openNeighbour(payload ? payload.prev_id : null)
+    } else if (e.text === "]") {
+      openNeighbour(payload ? payload.next_id : null)
     } else if (e.text === "c") {
       copySelection()
     } else if (e.key === Qt.Key_Escape) {
@@ -402,9 +406,18 @@ Item {
     if (follow) centreOnPlaying()
   }
 
+  function openNeighbour(id) {
+    if (id) openRequested(id)
+  }
+
   onMeetingIdChanged: {
     if (playMeeting !== "" && playMeeting !== meetingId) stopPlayback()
     playPosition = 0
+    // Per-recording view state does not carry over.
+    selAnchor = -1
+    selEnd = -1
+    restoreMs = -1
+    if (findOpen) closeFind()
     reload()
   }
   Component.onCompleted: reload()
@@ -530,6 +543,22 @@ Item {
         id: actions
         spacing: 6
 
+        FlatButton {
+          label: "‹ Older"
+          opacity: root.payload && root.payload.prev_id ? 1 : 0.4
+          textColour: root.fg
+          normal: root.panelColour
+          hovered: root.hoverColour
+          onClicked: root.openNeighbour(root.payload ? root.payload.prev_id : null)
+        }
+        FlatButton {
+          label: "Newer ›"
+          opacity: root.payload && root.payload.next_id ? 1 : 0.4
+          textColour: root.fg
+          normal: root.panelColour
+          hovered: root.hoverColour
+          onClicked: root.openNeighbour(root.payload ? root.payload.next_id : null)
+        }
         FlatButton {
           label: "Copy ▾"
           textColour: root.fg
