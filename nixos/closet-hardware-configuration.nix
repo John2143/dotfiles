@@ -53,6 +53,10 @@
   nixpkgs.hostPlatform = lib.mkDefault "x86_64-linux";
   hardware.cpu.amd.updateMicrocode = lib.mkDefault config.hardware.enableRedistributableFirmware;
 
-  # hardware.bluetooth.enable = true; # enables support for Bluetooth
-  # ardware.bluetooth.powerOnBoot = true; # powers up the default Bluetooth controller on boot
+  # Bluetooth: the CSR8510 dongle (0a12:0001, hci0) is the BLE radio for the
+  # amaran Halo 300x. Home Assistant does not open this adapter: it calls BlueZ
+  # on this host over the system D-Bus, which the HA pod gets at /run/dbus
+  # (argo/workloads/home-assistant/home-assistant-deployment.yaml).
+  hardware.bluetooth.enable = true; # enables support for Bluetooth
+  hardware.bluetooth.powerOnBoot = true; # powers up the default Bluetooth controller on boot
 }
