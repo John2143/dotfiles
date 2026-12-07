@@ -148,6 +148,10 @@ metadata:
   namespace: kube-system
 spec:
   valuesContent: |
+    # Pinned above the k3s-bundled 3.7.15 for 3.7.16-3.7.18's 7 advisories (board #228).
+    # Remove once k3s ships Traefik >= 3.7.19.
+    image:
+      tag: "3.7.19"
     logs:
       access:
         enabled: true
