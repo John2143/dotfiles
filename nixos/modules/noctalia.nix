@@ -261,7 +261,8 @@
         "john/deskflow"
         "john/voxtype"
         "john/dotfiles-bar"
-      ];
+      ]
+      ++ lib.optionals isDesk ["john/micring"];
       auto_update = "none";
       source = [
         {
@@ -301,7 +302,7 @@
         ["privacy" "screenrec"]
         ++ (lib.optionals isDesk ["ipad"])
         ++ ["tailscale"]
-        ++ (lib.optionals isDesk ["deskflow"])
+        ++ (lib.optionals isDesk ["deskflow" "micring"])
         ++ [
           "voxtype"
           "group:hardware"
@@ -340,7 +341,10 @@
       ];
     };
 
-    widget = {
+    widget = (lib.optionalAttrs isDesk {
+      # The micring bar widget only exists where the plugin is enabled.
+      micring.type = "john/micring:bar";
+    }) // {
       workspaces = {
         style = "regular";
         # Every workspace in nixos/home.nix carries a `default_name`, so the name

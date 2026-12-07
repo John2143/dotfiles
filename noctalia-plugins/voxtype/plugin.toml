@@ -29,3 +29,15 @@ entry = "widget.luau"
   label_key       = "settings.show_label.label"
   description_key = "settings.show_label.description"
   default         = true
+
+# The history panel: dictations (as the clipboard history, but for dictations),
+# plus micring's transcripts and a search over them. Opened by SUPER+SHIFT+V
+# through the widget's `history` IPC verb.
+[[panel]]
+id              = "history"
+entry           = "history_panel.luau"
+width           = 560
+height          = "content"
+max_height      = 720
+placement       = "attached"
+open_near_click = false
