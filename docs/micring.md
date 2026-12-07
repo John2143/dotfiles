@@ -64,6 +64,26 @@ the meeting folder, which is why only `micring clip` writes an extra file.
 | `~/Recordings/micring/index.jsonl` | one line per micring transcription |
 | `~/.local/share/voxtype/meetings/` | the meetings themselves (transcript, audio, notes) |
 
+## Playback
+
+The viewer (`micring view <id>`, or a row in the voxtype history panel's **Recordings** tab)
+has a transport bar under the speaker chips:
+
+- **Play / Pause** starts and stops the audio. voxtype's player has no pause, so Pause stops
+  it and Play restarts from the last position the viewer saw (within about half a second).
+- **Both / Mic / Other** pick the `mixed`, `mic` or `loopback` track. Switching while playing
+  restarts at the same position. A track the meeting has no file for is dimmed and ignored.
+- The **position bar** shows where playback is; click it to seek. Clicking a line's
+  timestamp, or a point in a line's waveform, plays from there too.
+
+While audio plays, the current line is tinted and scrolled into view, and its waveform shows
+a playhead. The viewer drives `voxtype meeting play <id> --at <s> --track <t>` and polls
+`voxtype meeting play --status --json` twice a second; the position is wall clock since the
+player started, so it can drift slightly if the player stalls.
+
+**Close** stops the audio. Closing the window from the compositor does not — the viewer gets
+no signal — so run `voxtype meeting play --stop` (see Recovery).
+
 ## Invariants
 
 **micring never creates a sink or source and never changes a default.** The recorder is a
@@ -188,6 +208,12 @@ micring hold transcribe 20261201-201500
 A transcription that died leaves a stale lock, which the next run replaces by itself; if
 `micring transcribe` says `Already transcribing` and nothing is running, delete
 `$XDG_RUNTIME_DIR/micring/transcribing`.
+
+Audio still playing after the viewer window was closed by the compositor:
+
+```
+voxtype meeting play --stop
+```
 
 Full rollback, without the switch: `sudo nixos-rebuild switch --rollback` returns to voxtype
 1.1.1 and drops the service, the widget and the keybinds at once, or revert the micring

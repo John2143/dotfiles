@@ -4,9 +4,11 @@ import Quickshell
 import Quickshell.Io
 
 // Three columns per transcript block: the text (selectable, in the speaker's
-// colour), the wall-clock time plus its offset (click to play that line), and
-// the block's slice of the waveform. Speaker names can be changed by clicking
-// a chip, and a line can be moved to another speaker from its context menu.
+// colour), the wall-clock time plus its offset (click to play from that
+// line), and the block's slice of the waveform (click to play from there).
+// Under the speaker chips sits the transport: play/pause, the track, and a
+// position bar. Speaker names can be changed by clicking a chip, and a line
+// can be moved to another speaker from its context menu.
 Item {
   id: root
 
@@ -17,6 +19,28 @@ Item {
   // applies here too.
   readonly property string bin: Quickshell.env("MICRING_BIN") || "micring"
   property string errorText: ""
+
+  // Playback runs in voxtype's own player process (this Quickshell has no
+  // QtMultimedia); the viewer starts and stops it through the CLI and polls
+  // `voxtype meeting play --status --json` for the position.
+  readonly property string vox: "voxtype"
+  property string playState: "stopped"   // "playing" | "stopped"
+  property real playPosition: 0          // ms into the meeting
+  property string playTrack: "mixed"     // mixed | mic | loopback
+  property string playMeeting: ""        // the meeting this window's playback belongs to
+  property real playStartedAt: 0         // Date.now() of the last start, to ignore stale polls
+  readonly property real durationMs: payload ? payload.duration_ms : 0
+  // voxtype reports the resolved id; view-data echoes it as payload.meeting_id.
+  readonly property string resolvedId: payload && payload.meeting_id ? payload.meeting_id : meetingId
+  readonly property bool playing: playState === "playing" && playMeeting === meetingId
+
+  readonly property int currentBlock: {
+    if (!playing || !payload) return -1
+    var blocks = payload.blocks || []
+    for (var i = 0; i < blocks.length; i++)
+      if (playPosition >= blocks[i].start_ms && playPosition < blocks[i].end_ms) return i
+    return -1
+  }
 
   signal closeRequested()
 
@@ -95,7 +119,48 @@ Item {
     commitReassign(name)
   }
 
-  onMeetingIdChanged: reload()
+  function playAt(atMs) {
+    if (meetingId === "" || durationMs <= 0) return
+    var ms = Math.max(0, Math.min(durationMs, atMs))
+    playMeeting = meetingId
+    playState = "playing"
+    playPosition = ms
+    playStartedAt = Date.now()
+    Quickshell.execDetached([vox, "meeting", "play", meetingId,
+      "--at", (ms / 1000).toFixed(2), "--track", playTrack])
+    statusTimer.restart()
+  }
+
+  function stopPlayback() {
+    Quickshell.execDetached([vox, "meeting", "play", "--stop"])
+    playState = "stopped"
+  }
+
+  function togglePlayback() {
+    if (playing) stopPlayback()
+    else playAt(playPosition)
+  }
+
+  function hasTrack(t) {
+    return !!(payload && (payload.tracks || []).indexOf(t) >= 0)
+  }
+
+  function pickTrack(t) {
+    if (!hasTrack(t) || t === playTrack) return
+    playTrack = t
+    // The CLI has no in-flight track change: restart at the same spot.
+    if (playing) playAt(playPosition)
+  }
+
+  onCurrentBlockChanged: {
+    if (currentBlock >= 0) transcript.positionViewAtIndex(currentBlock, ListView.Center)
+  }
+
+  onMeetingIdChanged: {
+    if (playMeeting !== "" && playMeeting !== meetingId) stopPlayback()
+    playPosition = 0
+    reload()
+  }
   Component.onCompleted: reload()
 
   Process {
@@ -135,6 +200,41 @@ Item {
     running: false
     onExited: function (code) {
       if (code === 0) root.reload()
+    }
+  }
+
+  Timer {
+    id: statusTimer
+    interval: 500
+    repeat: true
+    running: root.playing
+    onTriggered: statusProc.running = true
+  }
+
+  Process {
+    id: statusProc
+    property string out: ""
+    command: [root.vox, "meeting", "play", "--status", "--json"]
+    stdout: StdioCollector {
+      waitForEnd: true
+      onStreamFinished: statusProc.out = String(text || "")
+    }
+    onExited: function () {
+      if (!root.playing) return
+      var s = null
+      try { s = JSON.parse(statusProc.out) } catch (e) { return }
+      if (!s || s.state !== "playing" || s.meeting_id !== root.resolvedId) {
+        // A poll that began before the new player registered still reports
+        // the old state; give a fresh start a second before believing it.
+        if (Date.now() - root.playStartedAt < 1000) return
+        // A playback that ended on its own leaves the position at the end;
+        // rewind so the next Play starts from the top instead of stopping at once.
+        if (root.playPosition >= root.durationMs - 1500) root.playPosition = 0
+        root.playState = "stopped"
+        return
+      }
+      if (typeof s.position_ms === "number") root.playPosition = Math.min(root.durationMs, s.position_ms)
+      if (s.track) root.playTrack = s.track
     }
   }
 
@@ -178,7 +278,7 @@ Item {
           textColour: root.fg
           normal: root.panelColour
           hovered: root.hoverColour
-          onClicked: Quickshell.execDetached(["voxtype", "meeting", "play", root.meetingId, "--stop"])
+          onClicked: root.stopPlayback()
         }
         FlatButton {
           label: "voxtype view"
@@ -206,7 +306,10 @@ Item {
           textColour: root.fg
           normal: root.panelColour
           hovered: root.hoverColour
-          onClicked: root.closeRequested()
+          onClicked: {
+            root.stopPlayback()
+            root.closeRequested()
+          }
         }
       }
     }
@@ -259,6 +362,89 @@ Item {
         }
       }
     }
+
+    Row {
+      id: transport
+      width: header.width
+      spacing: 8
+
+      Row {
+        id: transportStart
+        spacing: 6
+
+        FlatButton {
+          width: 64
+          label: root.playing ? "Pause" : "Play"
+          textColour: root.fg
+          normal: root.panelColour
+          hovered: root.hoverColour
+          onClicked: root.togglePlayback()
+        }
+
+        Repeater {
+          model: [
+            { track: "mixed", label: "Both" },
+            { track: "mic", label: "Mic" },
+            { track: "loopback", label: "Other" }
+          ]
+
+          FlatButton {
+            required property var modelData
+            label: modelData.label
+            opacity: root.hasTrack(modelData.track) ? 1 : 0.4
+            textColour: root.fg
+            normal: root.playTrack === modelData.track ? root.hoverColour : root.panelColour
+            hovered: root.hoverColour
+            onClicked: root.pickTrack(modelData.track)
+          }
+        }
+      }
+
+      Item {
+        id: playhead
+        width: Math.max(120, transport.width - transportStart.width - positionLabel.width - transport.spacing * 2)
+        height: 26
+
+        Rectangle {
+          anchors.verticalCenter: parent.verticalCenter
+          width: parent.width
+          height: 4
+          radius: 2
+          color: root.panelColour
+        }
+        Rectangle {
+          anchors.verticalCenter: parent.verticalCenter
+          height: 4
+          radius: 2
+          width: root.durationMs > 0 ? parent.width * (root.playPosition / root.durationMs) : 0
+          color: root.theme ? root.theme.c("mauve") : "#cba6f7"
+        }
+        Rectangle {
+          anchors.verticalCenter: parent.verticalCenter
+          width: 2
+          height: 14
+          x: root.durationMs > 0 ? (parent.width - width) * (root.playPosition / root.durationMs) : 0
+          color: root.fg
+        }
+
+        MouseArea {
+          anchors.fill: parent
+          cursorShape: Qt.PointingHandCursor
+          onClicked: function (mouse) {
+            if (root.durationMs <= 0) return
+            root.playAt(root.durationMs * (mouse.x / width))
+          }
+        }
+      }
+
+      Text {
+        id: positionLabel
+        anchors.verticalCenter: parent.verticalCenter
+        text: root.offsetOf(root.playPosition) + " / " + root.offsetOf(root.durationMs)
+        color: root.dim
+        font.pixelSize: 12
+      }
+    }
   }
 
   Item {
@@ -299,12 +485,13 @@ Item {
       delegate: Item {
         id: rowItem
         required property var modelData
+        required property int index
         width: transcript.width
         height: leftColumn.height + 18
 
         Rectangle {
           anchors.fill: parent
-          color: "transparent"
+          color: rowItem.index === root.currentBlock ? root.panelColour : "transparent"
         }
 
         Row {
@@ -376,10 +563,7 @@ Item {
             MouseArea {
               anchors.fill: parent
               cursorShape: Qt.PointingHandCursor
-              onClicked: Quickshell.execDetached([
-                "voxtype", "meeting", "play", root.meetingId,
-                "--segment", String(rowItem.modelData.first_segment_id)
-              ])
+              onClicked: root.playAt(rowItem.modelData.start_ms)
             }
           }
 
@@ -391,6 +575,9 @@ Item {
             endMs: rowItem.modelData.end_ms
             track: rowItem.modelData.source === "microphone" ? "mic" : "loopback"
             barColor: root.colourOf(rowItem.modelData.speaker_id)
+            playheadColor: root.fg
+            positionMs: root.currentBlock === rowItem.index ? root.playPosition : -1
+            onClickedAt: function (ms) { root.playAt(ms) }
           }
         }
 

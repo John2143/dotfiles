@@ -1286,14 +1286,20 @@ def open_viewer(meeting_id):
     # The viewer shells out to micring itself; hand it this exact binary rather
     # than relying on the service's PATH.
     me = shutil.which("micring") or os.path.abspath(sys.argv[0])
-    with open(RUN / "viewer.log", "a") as log:
-        subprocess.Popen(
-            [qs, "-n", "-p", str(VIEWER_DIR)],
-            env={**os.environ, "MICRING_OPEN": meeting_id, "MICRING_BIN": me},
-            start_new_session=True,
-            stdout=log,
-            stderr=log,
-        )
+    # Launched from a keybind or the history panel there is no terminal to
+    # read a traceback in, so say it on the desktop too.
+    try:
+        with open(RUN / "viewer.log", "a") as log:
+            subprocess.Popen(
+                [qs, "-n", "-p", str(VIEWER_DIR)],
+                env={**os.environ, "MICRING_OPEN": meeting_id, "MICRING_BIN": me},
+                start_new_session=True,
+                stdout=log,
+                stderr=log,
+            )
+    except OSError as exc:
+        notify("Could not open the viewer: %s" % exc, "critical")
+        raise
 
 
 def cmd_view(args):
@@ -1394,10 +1400,18 @@ def cmd_view_data(args):
             waveform = None
 
     folder = find_meeting_folder(meeting_id)
+    # The tracks voxtype can play for this meeting. A meeting whose audio was
+    # pruned still offers mixed, so pressing Play fails visibly instead of the
+    # transport being dead with no explanation.
+    present = set()
+    if folder and folder.is_dir():
+        present = {p.stem for p in folder.iterdir() if p.suffix in (".opus", ".wav")}
+    tracks = [t for t in ("mixed", "mic", "loopback") if t in present] or ["mixed"]
     print(
         json.dumps(
             {
-                "meeting_id": meeting_id,
+                # The resolved id, as `voxtype meeting play --status` reports it.
+                "meeting_id": meta.get("id") or meeting_id,
                 "title": meta.get("title") or "",
                 "folder": str(folder) if folder else "",
                 "started_at": meta.get("startedAt") or "",
@@ -1405,6 +1419,7 @@ def cmd_view_data(args):
                 "speakers": speakers,
                 "blocks": blocks,
                 "waveform": waveform,
+                "tracks": tracks,
             }
         )
     )

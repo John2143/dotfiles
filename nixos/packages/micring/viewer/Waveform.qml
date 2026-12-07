@@ -12,6 +12,11 @@ Item {
   property real endMs: 0
   property string track: "mic"
   property color barColor: "#cdd6f4"
+  property real positionMs: -1        // -1 hides the playhead
+  property color playheadColor: "#cdd6f4"
+
+  // A left click anywhere on the slice, as a time in the meeting.
+  signal clickedAt(real ms)
 
   readonly property var values: {
     if (!waveform) return null
@@ -52,6 +57,24 @@ Item {
         color: root.barColor
         radius: 1
       }
+    }
+  }
+
+  Rectangle {
+    visible: root.positionMs >= root.startMs && root.positionMs <= root.endMs && root.endMs > root.startMs
+    y: (root.height - height) * ((root.positionMs - root.startMs) / Math.max(1, root.endMs - root.startMs))
+    width: root.width
+    height: 2
+    color: root.playheadColor
+    opacity: 0.8
+  }
+
+  MouseArea {
+    anchors.fill: parent
+    acceptedButtons: Qt.LeftButton
+    cursorShape: Qt.PointingHandCursor
+    onClicked: function (mouse) {
+      root.clickedAt(root.startMs + (root.endMs - root.startMs) * (mouse.y / Math.max(1, height)))
     }
   }
 }
