@@ -241,6 +241,6 @@ in {
   # only by the two public edges; plat-home never runs the relay.
   "platform-edge-coturn.age".publicKeys = [office arch plat-bos plat-nyc];
 
-  "home-openbao-seal-v1.age".publicKeys = [office arch plat-bos plat-nyc plat-home];
-  "home-openbao-seal-v2.age".publicKeys = [office arch plat-bos plat-nyc plat-home];
+  "home-openbao-seal-v1.age".publicKeys = [arch big nas closet];
+  "home-openbao-seal-v2.age".publicKeys = [arch big nas closet];
 }
