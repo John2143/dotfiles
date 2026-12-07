@@ -58,6 +58,13 @@
         });
       };
     })
+    # btproxy: ESPHome-compatible Bluetooth proxy for Linux, packaged locally
+    # (not in nixpkgs). Hosts opt in with services.btproxy.enable; see
+    # modules/btproxy.nix. Lives here rather than in shared-configuration.nix
+    # because closet imports only this file.
+    (final: prev: {
+      btproxy = final.callPackage ./packages/btproxy.nix {};
+    })
   ];
 
   _module.args.pkgs-stable = import inputs.nixpkgs-stable {

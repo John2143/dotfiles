@@ -22,6 +22,7 @@
     ./modules/esrgan-upscaler.nix
     ./modules/nut-ups.nix
     ./modules/blueferry.nix
+    ./modules/btproxy.nix
 
     # inputs.home-manager.nixosModules.default
   ];
@@ -36,6 +37,18 @@
 
   # iPhone messages/contacts/notifications over Bluetooth (MAP/PBAP/ANCS).
   services.blueferry.enable = true;
+
+  # Bluetooth proxy for the HA pod; shares the adapter with BlueFerry's
+  # bluetoothd via the BlueZ backend.
+  services.btproxy = {
+    enable = true;
+    adapter = "hci0";
+    area = "Office";
+    allowedSources = [
+      "10.42.0.0/16"
+      "192.168.5.36"
+    ];
+  };
 
   # Google Drive at ~/gdrive (see nixos/modules/rclone-gdrive.nix).
   services.rclone-gdrive.enable = true;
