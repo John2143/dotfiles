@@ -10,7 +10,7 @@ Each host runs `services.btproxy` (`nixos/modules/btproxy.nix`), which speaks th
 | Host | Radio served | Pinned by | Area |
 |---|---|---|---|
 | `arch` | onboard Intel AC 3168 — `04:D3:B0:87:47:8A` | `adapterMac` | Office |
-| `office` | `hci0` dongle — `C4:3D:1A:F3:0E:7A` | `adapter` | Office |
+| `office` | onboard Intel AX201 — `C4:3D:1A:F3:0E:7A` | `adapter` | Office |
 | `closet` | `hci0` CSR stick — `00:1A:7D:DA:71:13` | `adapter` | Closet |
 
 `adapterMac` exists because btproxy takes an `hciN` index, and the index shifts when a host has
@@ -37,22 +37,38 @@ active adapter costs — transient `/org/bluez/hciN/dev_*` objects, blueman `Key
 Connected change, and repeated iOS pairing prompts. If more connection slots are wanted, add a
 dedicated dongle, not that one.
 
-**`office`'s proxy is not used (2026-12-07).** Amaran's lamp kept landing on it and every connect
-aborted there (`le-connection-abort-by-local`). `arch` reaches the same lamp and connects to it,
-so the office entry is to be removed from HA rather than left as a stronger-signal trap. HA picks
+**`office`'s proxy is not used (2026-12-07).** Its radio is the onboard Intel AX201
+(`8087:0026`), not a dongle, and it hears Amaran's lamp at **-84 … -95 dBm**; every connect there
+aborted with `le-connection-abort-by-local` (0 completions over 70 attempts). `arch`'s Intel radio
+hears the same lamp at **-63 dBm** and completes the GATT connect, so the office entry is to be
+removed from HA rather than left as a scanner that can take the lamp back. This is a range
+failure, not a proxy bug: a direct `bluetoothctl connect` on office failed identically. HA picks
 the scanner per device by RSSI across every adapter that has seen the address
 (`habluetooth/auto_scheduler.py`); there is no per-device pinning, so an adapter left in place can
 always take a device back.
 
-**A device must not be held by another controller.** The amaran Halo stopped advertising while the
-phone's mesh app held it, and no proxy could see it. Unpair/close the app when HA should have it.
+**A connected lamp advertises beacons, not the proxy service.** The Halo emits the Mesh Proxy
+advertisement (`ADV_IND`, 16-bit service `0x1828`, service data `00` + the 8-byte network ID) only
+while it has no proxy client. With a client attached it emits only Secure Network Beacons
+(`ADV_NONCONN_IND`, AD type `0x2b`, the same network ID). "Beacons only, no connectable
+advertisement" is therefore the *healthy connected* state — do not read it as a fault, and do not
+expect a `btmon` capture to show the proxy advertisement while Home Assistant is holding the lamp.
+A lamp that is asleep, powered off, or held by the phone's mesh app can go silent or proxy-less;
+unpair/close the app when HA should have it.
+
+**A wedged Home Assistant looks like a range error.** After a run of failed connects HA's bluetooth
+manager can report `BleakOutOfConnectionSlotsError … no scanner is currently scanning` and stop
+attempting altogether — the amaran entry then needs a reload (`Settings → Devices & services →
+amaran → ⋮ → Reload`, or a HA restart) or it never retries. `le-connection-abort-by-local` and
+`GATT operation error: Interference/range` mean the chosen scanner cannot reach the lamp: check
+RSSI and which adapter won the device, not the integration.
 
 *Measured across the cut-over (2026-12-07): at 01:22 HA reported `connection_attempts 1`,
 `connections_made 0` for `arch` against `70` / `0` for `office` — the lamp was unreachable then, so
-that reading proved nothing. By 01:43:56 `arch` had logged `connecting → connected mtu=250`, and HA
-reports `connections_made 1` with `connection_success_rate 100 %` for `arch` against `0 %` over 70
-attempts for `office`. The lamp reached through the Intel radio on the first completed attempt;
-nothing has completed on office's dongle.*
+that reading proved nothing. By 06:44 UTC the recorder showed the lamp `unavailable → off → on`,
+`arch`'s adapter reported `Connected: yes` for `A4:C1:38:58:01:6F`, and 120 s of `btmon` on `hci1`
+held 42 advertisements from the lamp — all `ADV_NONCONN_IND`, the connected-state beacon traffic
+described above. Nothing has completed on office's AX201.*
 
 **Capacity.** `-connections` is 3 slots per adapter by default and they add up per adapter; passive
 advertisements cost nothing. Only devices that need a GATT connection (lamps, locks) occupy a slot.
