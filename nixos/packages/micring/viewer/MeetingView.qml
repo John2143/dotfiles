@@ -46,6 +46,7 @@ Item {
   property bool autoScrolling: false
   // The block whose segments are open for editing; -1 = none.
   property int editingIndex: -1
+  property bool notesOpen: false
 
   // Playback runs in voxtype's own player process (this Quickshell has no
   // QtMultimedia); the viewer starts and stops it through the CLI and polls
@@ -279,7 +280,30 @@ Item {
     transcript.positionViewAtIndex(matches[matchCursor], ListView.Center)
   }
 
-  onPayloadChanged: findMatches(false)
+  onPayloadChanged: {
+    findMatches(false)
+    if (payload) notesPanel.load(payload.notes || "")
+  }
+
+  function saveNotes(text) {
+    if (text.length > 100000) {
+      flashStatus("Notes too long to save here")
+      return
+    }
+    runActions([[bin, "notes", meetingId, "--text=" + text]])
+  }
+
+  function openTitle() {
+    titleField.text = payload && payload.title ? payload.title : ""
+    titlePopup.open()
+  }
+
+  function commitTitle() {
+    var title = titleField.text.trim()
+    titlePopup.close()
+    if (title === "" || !payload || title === payload.title) return
+    runActions([[bin, "title", meetingId, "--", title]])
+  }
 
   function lineWithTime(b) {
     return "[" + clockOf(b.start_ms) + "] " + b.speaker_id + ": " + b.text
@@ -570,6 +594,8 @@ Item {
     restoreMs = -1
     if (findOpen) closeFind()
     editingIndex = -1
+    // Unsaved notes belong to the recording being left; drop them.
+    notesPanel.clear()
     reload()
   }
   Component.onCompleted: reload()
@@ -689,6 +715,13 @@ Item {
         font.pixelSize: 18
         font.bold: true
         elide: Text.ElideRight
+
+        // Click the title to rename the recording.
+        MouseArea {
+          anchors.fill: parent
+          cursorShape: Qt.PointingHandCursor
+          onClicked: root.openTitle()
+        }
       }
 
       Row {
@@ -717,6 +750,13 @@ Item {
           normal: root.panelColour
           hovered: root.hoverColour
           onClicked: copyMenu.open()
+        }
+        FlatButton {
+          label: root.payload && root.payload.notes ? "Notes •" : "Notes"
+          textColour: root.fg
+          normal: root.notesOpen ? root.hoverColour : root.panelColour
+          hovered: root.hoverColour
+          onClicked: root.notesOpen = !root.notesOpen
         }
         FlatButton {
           label: "Stop audio"
@@ -917,6 +957,18 @@ Item {
       onNext: root.stepMatch(1)
       onPrev: root.stepMatch(-1)
       onDismissed: root.closeFind()
+    }
+
+    NotesPanel {
+      id: notesPanel
+      width: header.width
+      visible: root.notesOpen
+      fg: root.fg
+      dim: root.dim
+      normal: root.panelColour
+      hovered: root.hoverColour
+      onSave: function (text) { root.saveNotes(text) }
+      onDismissed: root.forceActiveFocus()
     }
   }
 
@@ -1413,6 +1465,46 @@ Item {
     }
 
     onOpened: renameField.forceActiveFocus()
+    onClosed: root.forceActiveFocus()
+  }
+
+  C.Popup {
+    id: titlePopup
+    parent: root
+    width: 420
+    height: 92
+    x: (root.width - width) / 2
+    y: (root.height - height) / 2
+    modal: true
+    focus: true
+    background: Rectangle {
+      color: root.background
+      radius: 8
+      border.color: root.faint
+    }
+
+    Column {
+      anchors.fill: parent
+      anchors.margins: 10
+      spacing: 6
+
+      Text {
+        text: "Recording title"
+        color: root.dim
+        font.pixelSize: 11
+      }
+
+      C.TextField {
+        id: titleField
+        width: parent.width
+        height: 28
+        color: root.fg
+        font.pixelSize: 13
+        onAccepted: root.commitTitle()
+      }
+    }
+
+    onOpened: titleField.forceActiveFocus()
     onClosed: root.forceActiveFocus()
   }
 
