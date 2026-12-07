@@ -21,6 +21,7 @@
     ./modules/teamspeak.nix
     ./modules/nut-ups.nix
     ./modules/blueferry.nix
+    ./modules/btproxy.nix
     ./modules/cpu-priority.nix
 
     # inputs.home-manager.nixosModules.default
@@ -239,6 +240,20 @@
 
   # iPhone messages/contacts/notifications over Bluetooth (MAP/PBAP/ANCS).
   services.blueferry.enable = true;
+
+  # Bluetooth proxy for the HA pod. BlueFerry keeps bluetoothd, so the backend
+  # auto-selects BlueZ and shares the adapter instead of taking it exclusively.
+  services.btproxy = {
+    enable = true;
+    adapter = "hci0";
+    area = "Office";
+    # The HA pod lives in another netns; its traffic can arrive masqueraded as
+    # the closet node address.
+    allowedSources = [
+      "10.42.0.0/16"
+      "192.168.5.36"
+    ];
+  };
 
   # Google Drive at ~/gdrive (see nixos/modules/rclone-gdrive.nix).
   services.rclone-gdrive.enable = true;

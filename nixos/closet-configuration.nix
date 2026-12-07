@@ -16,9 +16,23 @@
     ./modules/user-john.nix
     #./modules/ollama.nix
     ./modules/nut-ups.nix
+    ./modules/btproxy.nix
     # inputs.home-manager.nixosModules.default
   ];
   home-manager.users."john" = import ./home-cli.nix;
+
+  # Bluetooth proxy for the HA pod, which now reaches the radio over the
+  # network instead of through the host's Bluetooth stack. bluetoothd stays
+  # enabled, so the backend auto-selects BlueZ and shares the adapter.
+  services.btproxy = {
+    enable = true;
+    adapter = "hci0";
+    area = "Closet";
+    allowedSources = [
+      "10.42.0.0/16"
+      "192.168.5.36"
+    ];
+  };
 
   # Use the systemd-boot EFI boot loader.;
   boot.loader = {
