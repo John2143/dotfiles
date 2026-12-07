@@ -11,6 +11,9 @@ import Quickshell.Io
 // can be moved to another speaker from its context menu.
 Item {
   id: root
+  // Holds keyboard focus so the viewer's keys work without clicking first.
+  focus: true
+  Keys.onPressed: function (e) { root.handleKey(e) }
 
   property string meetingId: ""
   property var theme: null
@@ -21,6 +24,18 @@ Item {
   property string errorText: ""
   // Offset (ms) to select and centre once the next payload loads; -1 = none.
   property int jumpMs: -1
+  // Offset (ms) of the block at the top of the view, kept across a reload
+  // that an action triggered; -1 = none.
+  property real restoreMs: -1
+  property int restoreCount: -1
+  // Commands run one after another through actionProc.
+  property var actionQueue: []
+  // A short message at the end of the speaker-chip row ("Copied", errors).
+  property string status: ""
+  // Selected lines: from selAnchor to selEnd, either way round; empty when
+  // selEnd < 0.
+  property int selAnchor: -1
+  property int selEnd: -1
 
   // Playback runs in voxtype's own player process (this Quickshell has no
   // QtMultimedia); the viewer starts and stops it through the CLI and polls
@@ -54,17 +69,79 @@ Item {
   readonly property color hoverColour: theme ? theme.surface1 : "#45475a"
   readonly property color background: theme ? theme.mantle : "#181825"
 
-  function reload() {
+  function reload(keepPlace) {
     if (meetingId === "") return
+    if (keepPlace && payload && payload.blocks) {
+      var top = transcript.indexAt(10, transcript.contentY + 10)
+      if (top >= 0) {
+        restoreMs = payload.blocks[top].start_ms
+        restoreCount = payload.blocks.length
+      }
+    }
     dataProc.command = [bin, "view-data", meetingId]
     dataProc.running = false
     dataProc.running = true
   }
 
-  function runAction(command) {
-    actionProc.command = command
+  function runActions(commands) {
+    actionQueue = actionQueue.concat(commands)
+    if (!actionProc.running) nextAction()
+  }
+
+  function nextAction() {
+    if (actionQueue.length === 0) {
+      reload(true)
+      return
+    }
+    actionProc.err = ""
+    actionProc.command = actionQueue[0]
+    actionQueue = actionQueue.slice(1)
     actionProc.running = false
     actionProc.running = true
+  }
+
+  function flashStatus(text) {
+    status = text
+    statusClear.restart()
+  }
+
+  // Index of the last block starting at or before ms, else 0.
+  function blockAtMs(ms) {
+    var blocks = payload && payload.blocks ? payload.blocks : []
+    var found = 0
+    for (var i = 0; i < blocks.length; i++) {
+      if (blocks[i].start_ms <= ms) found = i
+      else break
+    }
+    return found
+  }
+
+  function applyPosition() {
+    var blocks = payload && payload.blocks ? payload.blocks : []
+    if (blocks.length === 0) {
+      jumpMs = -1
+      restoreMs = -1
+      return
+    }
+    if (jumpMs >= 0) {
+      var idx = blockAtMs(jumpMs)
+      selAnchor = idx
+      selEnd = idx
+      transcript.positionViewAtIndex(idx, ListView.Center)
+      jumpMs = -1
+    } else if (restoreMs >= 0) {
+      // Block indices shift when lines merge or split, so a selection only
+      // survives a reload that kept the same number of blocks.
+      if (blocks.length !== restoreCount) {
+        selAnchor = -1
+        selEnd = -1
+      }
+      transcript.positionViewAtIndex(blockAtMs(restoreMs), ListView.Beginning)
+      restoreMs = -1
+    }
+  }
+
+  function handleKey(e) {
   }
 
   function startedBase() {
@@ -104,7 +181,7 @@ Item {
     var name = renameField.text.trim()
     renamePopup.close()
     if (!speaker || name === "") return
-    runAction([bin, "label", meetingId, speaker.id, name])
+    runActions([[bin, "label", meetingId, speaker.id, name]])
   }
 
   function commitReassign(speakerId) {
@@ -113,7 +190,7 @@ Item {
     if (!block) return
     var command = [bin, "reassign", meetingId, speakerId]
     for (var i = 0; i < block.segment_ids.length; i++) command.push(String(block.segment_ids[i]))
-    runAction(command)
+    runActions([command])
   }
 
   function commitNewSpeaker() {
@@ -190,6 +267,7 @@ Item {
       try {
         root.payload = JSON.parse(dataProc.out)
         root.errorText = ""
+        Qt.callLater(root.applyPosition)
       } catch (e) {
         root.payload = null
         root.errorText = "micring view-data returned bad JSON"
@@ -201,9 +279,26 @@ Item {
     id: actionProc
     command: []
     running: false
-    onExited: function (code) {
-      if (code === 0) root.reload()
+    property string err: ""
+    stderr: StdioCollector {
+      waitForEnd: true
+      onStreamFinished: actionProc.err = String(text || "")
     }
+    onExited: function (code) {
+      if (code !== 0) {
+        root.flashStatus(actionProc.err.trim() || "Action failed")
+        root.actionQueue = []
+        root.reload(true)
+        return
+      }
+      root.nextAction()
+    }
+  }
+
+  Timer {
+    id: statusClear
+    interval: 2500
+    onTriggered: root.status = ""
   }
 
   Timer {
@@ -450,6 +545,17 @@ Item {
     }
   }
 
+  // At the right end of the speaker-chip row; outside the Row so it can
+  // sit flush right without measuring the chips.
+  Text {
+    id: statusText
+    x: header.x + header.width - width
+    y: header.y + chips.y + (chips.height - height) / 2
+    text: root.status
+    color: root.dim
+    font.pixelSize: 12
+  }
+
   Item {
     id: body
     x: 12
@@ -654,6 +760,7 @@ Item {
         onVisibleChanged: if (visible) forceActiveFocus()
       }
     }
+    onClosed: root.forceActiveFocus()
   }
 
   C.Popup {
@@ -694,5 +801,6 @@ Item {
     }
 
     onOpened: renameField.forceActiveFocus()
+    onClosed: root.forceActiveFocus()
   }
 }
