@@ -238,9 +238,10 @@
 
   # shared-configuration.nix powers off the Intel radio by address
   # (btmgmt-off, 04:D3:B0:87:47:8A) to keep blueman and iOS away from an unused
-  # second adapter. That adapter is btproxy's now, so drop the oneshot and the
-  # wants= that pulls it in after every bluetoothd start.
+  # second adapter. That adapter is btproxy's now, so drop the oneshot and both
+  # things that start it: bluetooth.service's wants= and its own wantedBy.
   systemd.services.bluetooth-hci1-off.enable = lib.mkForce false;
+  systemd.services.bluetooth-hci1-off.wantedBy = lib.mkForce [];
   systemd.services.bluetooth.wants = lib.mkForce [];
 
   # Bluetooth proxy for the HA pod. BlueFerry keeps bluetoothd, so the backend
