@@ -40,6 +40,10 @@ Item {
   property bool findOpen: false
   property var matches: []
   property int matchCursor: -1
+  // During playback the view follows the playing line until the user
+  // scrolls; autoScrolling marks the view's own moves so they don't count.
+  property bool follow: true
+  property bool autoScrolling: false
 
   // Playback runs in voxtype's own player process (this Quickshell has no
   // QtMultimedia); the viewer starts and stops it through the CLI and polls
@@ -357,6 +361,7 @@ Item {
     if (meetingId === "" || durationMs <= 0) return
     var ms = Math.max(0, Math.min(durationMs, atMs))
     playMeeting = meetingId
+    follow = true
     playState = "playing"
     playPosition = ms
     playStartedAt = Date.now()
@@ -386,8 +391,15 @@ Item {
     if (playing) playAt(playPosition)
   }
 
+  function centreOnPlaying() {
+    if (currentBlock < 0) return
+    autoScrolling = true
+    transcript.positionViewAtIndex(currentBlock, ListView.Center)
+    autoScrolling = false
+  }
+
   onCurrentBlockChanged: {
-    if (currentBlock >= 0) transcript.positionViewAtIndex(currentBlock, ListView.Center)
+    if (follow) centreOnPlaying()
   }
 
   onMeetingIdChanged: {
@@ -633,6 +645,18 @@ Item {
           onClicked: root.togglePlayback()
         }
 
+        FlatButton {
+          visible: root.playing && !root.follow
+          label: "Follow"
+          textColour: root.fg
+          normal: root.panelColour
+          hovered: root.hoverColour
+          onClicked: {
+            root.follow = true
+            root.centreOnPlaying()
+          }
+        }
+
         Repeater {
           model: [
             { track: "mixed", label: "Both" },
@@ -760,6 +784,11 @@ Item {
       model: root.payload ? root.payload.blocks : []
       visible: !!(root.payload && root.payload.blocks && root.payload.blocks.length > 0)
       boundsBehavior: Flickable.StopAtBounds
+      onContentYChanged: if (root.playing && !root.autoScrolling) root.follow = false
+
+      C.ScrollBar.vertical: C.ScrollBar {
+        policy: C.ScrollBar.AlwaysOn
+      }
 
       delegate: Item {
         id: rowItem
