@@ -97,9 +97,10 @@ local function sendDictation(entry)
   noctalia.runAsync({ "voxtype", "history", "paste", entry.id, "--delay-ms", "400" })
 end
 
+-- Spawn first: the close must not race the command.
 local function openRecording(meetingId)
+  noctalia.runAsync({ "micring", "view", tostring(meetingId) })
   panel.close()
-  noctalia.runAsync({ "micring", "view", meetingId })
 end
 
 local function dictationRows()
@@ -162,6 +163,11 @@ local function recordingRow(meetingId, title, meta)
     fill = "surface_container/0.5",
     radius = 8,
     padding = 8,
+    -- The whole row opens the transcript; the play button is only a hint. A
+    -- click on the button may fire both, which opens the same window twice.
+    onClick = function()
+      openRecording(meetingId)
+    end,
   }, {
     ui.label({ text = title, fontSize = 12, maxLines = 2 }),
     ui.row({ align = "center", gap = 6 }, {
@@ -343,6 +349,13 @@ function onOpen(_context)
   panel.setWantsSecondTicks(true)
   ticks = 0
   dirty = false
+  -- A search left over from the last time the panel was open would hide the
+  -- list; start the recordings tab fresh.
+  if mode == "recordings" then
+    filter = ""
+    hits = nil
+    recordings = nil
+  end
   fetch()
   render()
 end
