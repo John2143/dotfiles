@@ -320,6 +320,44 @@ lua << END
     })
 
     require('nvim-highlight-colors').setup({})
+
+    -- Local fill-in-the-middle completion from Ollama.
+    require('minuet').setup({
+      provider = 'openai_fim_compatible',
+      n_completions = 1,
+      context_window = 2048,
+      throttle = 500,
+      debounce = 250,
+      request_timeout = 10,
+      virtualtext = {
+        auto_trigger_ft = { '*' },
+        auto_trigger_ignore_ft = {
+          'gitcommit', 'help', 'markdown', 'NvimTree', 'qf',
+          'TelescopePrompt', 'text',
+        },
+        keymap = {
+          accept = '<C-J>',
+          accept_line = '<A-a>',
+          accept_word = '<A-w>',
+          accept_n_lines = '<A-z>',
+          prev = '<A-[>',
+          next = '<A-]>',
+          dismiss = '<A-e>',
+        },
+      },
+      provider_options = {
+        openai_fim_compatible = {
+          api_key = function() return 'ollama' end,
+          name = 'Ollama',
+          end_point = 'http://127.0.0.1:11434/v1/completions',
+          model = 'qwen2.5-coder:7b-base',
+          optional = {
+            max_tokens = 56,
+            top_p = 0.9,
+          },
+        },
+      },
+    })
 END
 
 filetype plugin indent on
@@ -536,8 +574,6 @@ nnoremap <Leader>qb :call vimspector#ListBreakpoints()<CR>
 nnoremap <Leader>qt :call vimspector#ToggleBreakpoint()<CR>
 nnoremap <Leader>qT :call vimspector#ClearBreakpoints()<CR>
 nnoremap <leader>qy <Plug>VimspectorToggleConditionalBreakpoint
-
-inoremap <silent><script><expr> <C-J> copilot#Accept("\<CR>")
 
 " pressing ctrl shift j will join without space
 vnoremap <C-J> gJ

@@ -235,10 +235,7 @@ in {
     vimAlias = true;
     withRuby = true;
     withPython3 = true;
-    # copilot.vim ships no bundled server and otherwise fetches one at runtime
-    # with npx (unpinned, needs network); use the nixpkgs build instead.
     extraConfig = ''
-      let g:copilot_command = '${pkgs.copilot-language-server}/bin/copilot-language-server'
       source ~/.vimrc
     '';
     plugins = with pkgs.vimPlugins; [
@@ -315,6 +312,18 @@ in {
       cmp-nvim-lsp
       cmp-path
       nvim-cmp
+      (pkgs.vimUtils.buildVimPlugin {
+        pname = "minuet-ai-nvim";
+        version = "HEAD";
+        src = builtins.fetchGit {
+          url = "https://github.com/milanglacier/minuet-ai.nvim.git";
+          ref = "HEAD";
+          rev = "77d93ae9a84246be5b368251952cd03278dc557d";
+        };
+        # The hook loads every module before setup(), so backend modules see a
+        # nil config and optional cmp/lualine need absent plugins.
+        doCheck = false;
+      })
       lsp_signature-nvim
       # " Only because nvim-cmp _requires_ snippets
       cmp-vsnip
@@ -336,8 +345,6 @@ in {
 
       plenary-nvim
       crates-nvim
-
-      copilot-vim
 
       refactoring-nvim
       rustaceanvim
