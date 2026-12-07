@@ -25,6 +25,7 @@
     ./modules/cpu-priority.nix
 
     # inputs.home-manager.nixosModules.default
+    ./modules/home-openbao-seal.nix
   ];
   home-manager.users."john" = import ./home.nix;
 

@@ -18,6 +18,7 @@
     ./modules/nut-ups.nix
     ./modules/btproxy.nix
     # inputs.home-manager.nixosModules.default
+    ./modules/home-openbao-seal.nix
   ];
   home-manager.users."john" = import ./home-cli.nix;
 

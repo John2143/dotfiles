@@ -34,6 +34,7 @@
     (modulesPath + "/profiles/qemu-guest.nix") # Proxmox VM virtio drivers
     ./big-hardware-configuration.nix
     ./modules/user-john.nix
+    ./modules/home-openbao-seal.nix
   ];
   home-manager.users."john" = import ./home-cli.nix;
 

@@ -129,6 +129,7 @@
     ./modules/disko_nas.nix
     ./modules/nut-ups.nix
     ./modules/nas-disk-health.nix
+    ./modules/home-openbao-seal.nix
   ];
   fileSystems."/".neededForBoot = lib.mkForce true;
   home-manager.users."john" = import ./home-cli.nix;
