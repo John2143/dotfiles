@@ -97,9 +97,15 @@ local function sendDictation(entry)
   noctalia.runAsync({ "voxtype", "history", "paste", entry.id, "--delay-ms", "400" })
 end
 
--- Spawn first: the close must not race the command.
-local function openRecording(meetingId)
-  noctalia.runAsync({ "micring", "view", tostring(meetingId) })
+-- Spawn first: the close must not race the command. A search hit passes its
+-- offset so the viewer opens at the matching line.
+local function openRecording(meetingId, startMs)
+  local argv = { "micring", "view", tostring(meetingId) }
+  if type(startMs) == "number" then
+    argv[#argv + 1] = "--at"
+    argv[#argv + 1] = tostring(math.floor(startMs))
+  end
+  noctalia.runAsync(argv)
   panel.close()
 end
 
@@ -156,7 +162,7 @@ local function dictationRows()
   return rows
 end
 
-local function recordingRow(meetingId, title, meta)
+local function recordingRow(meetingId, title, meta, startMs)
   return ui.column({
     key = "rec-" .. tostring(meetingId) .. tostring(meta),
     gap = 3,
@@ -166,7 +172,7 @@ local function recordingRow(meetingId, title, meta)
     -- The whole row opens the transcript; the play button is only a hint. A
     -- click on the button may fire both, which opens the same window twice.
     onClick = function()
-      openRecording(meetingId)
+      openRecording(meetingId, startMs)
     end,
   }, {
     ui.label({ text = title, fontSize = 12, maxLines = 2 }),
@@ -178,7 +184,7 @@ local function recordingRow(meetingId, title, meta)
         controlSize = "sm",
         tooltip = "Open the transcript",
         onClick = function()
-          openRecording(meetingId)
+          openRecording(meetingId, startMs)
         end,
       }),
     }),
@@ -204,7 +210,7 @@ local function searchRows()
     local title = type(hit.snippet_plain) == "string" and hit.snippet_plain or ""
     local speaker = type(hit.speaker) == "string" and hit.speaker or "?"
     local meta = tostring(hit.title or "") .. " · +" .. offsetLabel(hit.start_ms) .. " · " .. speaker
-    rows[#rows + 1] = recordingRow(hit.meeting_id, title, meta)
+    rows[#rows + 1] = recordingRow(hit.meeting_id, title, meta, hit.start_ms)
   end
   if #rows == 0 then
     rows[1] = ui.label({ text = "No matches.", fontSize = 11, color = "on_surface_variant" })
@@ -219,7 +225,7 @@ local function recordingRows()
   local rows = {}
   for _, row in ipairs(recordings or {}) do
     local meta = offsetLabel(row.duration_ms) .. " · " .. tostring(row.segments or 0) .. " lines"
-    rows[#rows + 1] = recordingRow(row.meeting_id, tostring(row.title or ""), meta)
+    rows[#rows + 1] = recordingRow(row.meeting_id, tostring(row.title or ""), meta, nil)
   end
   if #rows == 0 then
     rows[1] = ui.label({ text = "No micring transcripts yet.", fontSize = 11, color = "on_surface_variant" })
