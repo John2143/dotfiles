@@ -54,6 +54,7 @@ Item {
   readonly property string vox: "voxtype"
   property string playState: "stopped"   // "playing" | "stopped"
   property real playPosition: 0          // ms into the meeting
+  property real seekFloorMs: 0           // where the last seek asked to be
   property string playTrack: "mixed"     // mixed | mic | loopback
   property string playMeeting: ""        // the meeting this window's playback belongs to
   property real playStartedAt: 0         // Date.now() of the last start, to ignore stale polls
@@ -205,7 +206,7 @@ Item {
     } else if (e.key === Qt.Key_K || e.key === Qt.Key_Up) {
       moveSel(-1, shift)
     } else if (e.key === Qt.Key_Return || e.key === Qt.Key_Enter) {
-      if (selEnd >= 0 && selEnd <= last) playAt(payload.blocks[selEnd].start_ms)
+      if (selEnd >= 0 && selEnd <= last) playBlock(selEnd)
     } else if (e.key === Qt.Key_PageDown) {
       pageBy(1)
     } else if (e.key === Qt.Key_PageUp) {
@@ -295,7 +296,17 @@ Item {
 
   function openTitle() {
     titleField.text = payload && payload.title ? payload.title : ""
+    var p = titleLabel.mapToItem(root, 0, titleLabel.height + 4)
+    titlePopup.anchorX = p.x
+    titlePopup.anchorY = p.y
     titlePopup.open()
+  }
+
+  function openCopyMenu(button) {
+    var p = button.mapToItem(root, 0, button.height + 4)
+    copyMenu.anchorX = p.x + button.width - 260
+    copyMenu.anchorY = p.y
+    copyMenu.open()
   }
 
   function commitTitle() {
@@ -416,6 +427,12 @@ Item {
     if (!b) return
     notePopup.block = b
     noteField.text = b.annotation
+    var row = transcript.itemAtIndex(i)
+    if (row) {
+      var p = row.mapToItem(root, 20, row.height + 4)
+      notePopup.anchorX = p.x
+      notePopup.anchorY = p.y
+    }
     notePopup.open()
   }
 
@@ -459,7 +476,7 @@ Item {
     var b = blockAt(row)
     lineMenu.close()
     if (!b) return
-    if (key === "play") playAt(b.start_ms)
+    if (key === "play") playBlock(row)
     else if (key === "copy") copyText(b.text)
     else if (key === "copytime") copyText(lineWithTime(b))
     else if (key === "copyrest") copyRange(row, lastIndex())
@@ -471,6 +488,8 @@ Item {
     else if (key === "speaker") {
       speakerMenu.block = b
       speakerMenu.newField = ""
+      speakerMenu.anchorX = lineMenu.anchorX
+      speakerMenu.anchorY = lineMenu.anchorY
       speakerMenu.open()
     }
   }
@@ -507,9 +526,14 @@ Item {
     return faint
   }
 
-  function openRename(speaker) {
+  function openRename(speaker, item) {
     renamePopup.speaker = speaker
     renameField.text = speaker.name
+    if (item) {
+      var p = item.mapToItem(root, 0, item.height + 4)
+      renamePopup.anchorX = p.x
+      renamePopup.anchorY = p.y
+    }
     renamePopup.open()
   }
 
@@ -543,9 +567,26 @@ Item {
     follow = true
     playState = "playing"
     playPosition = ms
+    seekFloorMs = ms
     playStartedAt = Date.now()
     Quickshell.execDetached([vox, "meeting", "play", meetingId,
       "--at", (ms / 1000).toFixed(2), "--track", playTrack])
+    statusTimer.restart()
+  }
+
+  // Clicking a line seeks by its first segment id, so playback starts on that
+  // line rather than at the audio frame nearest its timestamp.
+  function playBlock(i) {
+    var b = blockAt(i)
+    if (!b || meetingId === "" || durationMs <= 0) return
+    playMeeting = meetingId
+    follow = true
+    playState = "playing"
+    playPosition = b.start_ms
+    seekFloorMs = b.start_ms
+    playStartedAt = Date.now()
+    Quickshell.execDetached([vox, "meeting", "play", meetingId,
+      "--segment", String(b.first_segment_id), "--track", playTrack])
     statusTimer.restart()
   }
 
@@ -691,7 +732,13 @@ Item {
         root.playState = "stopped"
         return
       }
-      if (typeof s.position_ms === "number") root.playPosition = Math.min(root.durationMs, s.position_ms)
+      if (typeof s.position_ms === "number") {
+        var pos = s.position_ms
+        // ffmpeg may land on a frame before the requested time; for the first
+        // seconds after a seek keep the line that was asked for tinted.
+        if (Date.now() - root.playStartedAt < 3000) pos = Math.max(pos, root.seekFloorMs)
+        root.playPosition = Math.min(root.durationMs, pos)
+      }
       if (s.track) root.playTrack = s.track
     }
   }
@@ -712,6 +759,7 @@ Item {
       spacing: 8
 
       Text {
+        id: titleLabel
         width: titleRow.width - actions.width - 8
         text: root.payload && root.payload.title ? root.payload.title : "micring"
         color: root.fg
@@ -756,11 +804,12 @@ Item {
           onClicked: root.openNeighbour(root.payload ? root.payload.next_id : null)
         }
         FlatButton {
+          id: copyButton
           label: "Copy ▾"
           textColour: root.fg
           normal: root.panelColour
           hovered: root.hoverColour
-          onClicked: copyMenu.open()
+          onClicked: root.openCopyMenu(copyButton)
         }
         FlatButton {
           label: root.payload && root.payload.notes ? "Notes •" : "Notes"
@@ -853,7 +902,7 @@ Item {
             anchors.fill: parent
             hoverEnabled: true
             cursorShape: Qt.PointingHandCursor
-            onClicked: root.openRename(modelData)
+            onClicked: root.openRename(modelData, chipPointer)
           }
         }
       }
@@ -1141,7 +1190,7 @@ Item {
               // the double-tap interval, so editing is not also a seek.
               TapHandler {
                 acceptedButtons: Qt.LeftButton
-                onSingleTapped: root.playAt(rowItem.modelData.start_ms)
+                onSingleTapped: root.playBlock(rowItem.index)
                 onDoubleTapped: root.startEdit(rowItem.index)
               }
             }
@@ -1250,7 +1299,7 @@ Item {
             MouseArea {
               anchors.fill: parent
               cursorShape: Qt.PointingHandCursor
-              onClicked: root.playAt(rowItem.modelData.start_ms)
+              onClicked: root.playBlock(rowItem.index)
             }
           }
 
@@ -1278,6 +1327,9 @@ Item {
             var i = rowItem.index
             if (mouse.button === Qt.RightButton) {
               lineMenu.row = i
+              var p = mapToItem(root, mouse.x, mouse.y)
+              lineMenu.anchorX = p.x + 4
+              lineMenu.anchorY = p.y + 4
               lineMenu.open()
             } else if (mouse.modifiers & Qt.ControlModifier) {
               if (root.selAnchor === i && root.selEnd === i) {
@@ -1304,8 +1356,12 @@ Item {
   C.Popup {
     id: lineMenu
     parent: root
-    x: (root.width - width) / 2
-    y: (root.height - height) / 2
+    // Opens next to whatever opened it, kept inside the window; centred
+    // only when nothing gave it a place.
+    property real anchorX: -1
+    property real anchorY: -1
+    x: anchorX < 0 ? (root.width - width) / 2 : Math.max(4, Math.min(root.width - width - 4, anchorX))
+    y: anchorY < 0 ? (root.height - height) / 2 : Math.max(4, Math.min(root.height - height - 4, anchorY))
     padding: 10
     modal: true
     focus: true
@@ -1349,8 +1405,12 @@ Item {
     parent: root
     width: 360
     height: 92
-    x: (root.width - width) / 2
-    y: (root.height - height) / 2
+    // Opens next to whatever opened it, kept inside the window; centred
+    // only when nothing gave it a place.
+    property real anchorX: -1
+    property real anchorY: -1
+    x: anchorX < 0 ? (root.width - width) / 2 : Math.max(4, Math.min(root.width - width - 4, anchorX))
+    y: anchorY < 0 ? (root.height - height) / 2 : Math.max(4, Math.min(root.height - height - 4, anchorY))
     modal: true
     focus: true
     background: Rectangle {
@@ -1390,8 +1450,12 @@ Item {
     parent: root
     width: 300
     height: 60 + (root.payload && root.payload.speakers ? (root.payload.speakers.length + 1) * 30 : 0)
-    x: (root.width - width) / 2
-    y: (root.height - height) / 2
+    // Opens next to whatever opened it, kept inside the window; centred
+    // only when nothing gave it a place.
+    property real anchorX: -1
+    property real anchorY: -1
+    x: anchorX < 0 ? (root.width - width) / 2 : Math.max(4, Math.min(root.width - width - 4, anchorX))
+    y: anchorY < 0 ? (root.height - height) / 2 : Math.max(4, Math.min(root.height - height - 4, anchorY))
     modal: true
     focus: true
     background: Rectangle {
@@ -1448,8 +1512,12 @@ Item {
     parent: root
     width: 320
     height: 92
-    x: (root.width - width) / 2
-    y: (root.height - height) / 2
+    // Opens next to whatever opened it, kept inside the window; centred
+    // only when nothing gave it a place.
+    property real anchorX: -1
+    property real anchorY: -1
+    x: anchorX < 0 ? (root.width - width) / 2 : Math.max(4, Math.min(root.width - width - 4, anchorX))
+    y: anchorY < 0 ? (root.height - height) / 2 : Math.max(4, Math.min(root.height - height - 4, anchorY))
     modal: true
     focus: true
     background: Rectangle {
@@ -1489,8 +1557,12 @@ Item {
     parent: root
     width: 420
     height: 92
-    x: (root.width - width) / 2
-    y: (root.height - height) / 2
+    // Opens next to whatever opened it, kept inside the window; centred
+    // only when nothing gave it a place.
+    property real anchorX: -1
+    property real anchorY: -1
+    x: anchorX < 0 ? (root.width - width) / 2 : Math.max(4, Math.min(root.width - width - 4, anchorX))
+    y: anchorY < 0 ? (root.height - height) / 2 : Math.max(4, Math.min(root.height - height - 4, anchorY))
     modal: true
     focus: true
     background: Rectangle {
@@ -1527,8 +1599,12 @@ Item {
   C.Popup {
     id: copyMenu
     parent: root
-    x: (root.width - width) / 2
-    y: (root.height - height) / 2
+    // Opens next to whatever opened it, kept inside the window; centred
+    // only when nothing gave it a place.
+    property real anchorX: -1
+    property real anchorY: -1
+    x: anchorX < 0 ? (root.width - width) / 2 : Math.max(4, Math.min(root.width - width - 4, anchorX))
+    y: anchorY < 0 ? (root.height - height) / 2 : Math.max(4, Math.min(root.height - height - 4, anchorY))
     padding: 10
     modal: true
     focus: true
