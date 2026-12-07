@@ -19,6 +19,8 @@ Item {
   // applies here too.
   readonly property string bin: Quickshell.env("MICRING_BIN") || "micring"
   property string errorText: ""
+  // Offset (ms) to select and centre once the next payload loads; -1 = none.
+  property int jumpMs: -1
 
   // Playback runs in voxtype's own player process (this Quickshell has no
   // QtMultimedia); the viewer starts and stops it through the CLI and polls
@@ -43,6 +45,7 @@ Item {
   }
 
   signal closeRequested()
+  signal openRequested(string id)
 
   readonly property color fg: theme ? theme.text : "#cdd6f4"
   readonly property color dim: theme ? theme.subtext0 : "#a6adc8"
