@@ -570,15 +570,17 @@ Item {
     if (playing) playAt(playPosition)
   }
 
-  function centreOnPlaying() {
+  // Scrolls only when the playing line is off screen, so a line clicked to
+  // play stays under the pointer instead of jumping to the centre.
+  function showPlaying() {
     if (currentBlock < 0) return
     autoScrolling = true
-    transcript.positionViewAtIndex(currentBlock, ListView.Center)
+    transcript.positionViewAtIndex(currentBlock, ListView.Contain)
     autoScrolling = false
   }
 
   onCurrentBlockChanged: {
-    if (follow) centreOnPlaying()
+    if (follow) showPlaying()
   }
 
   function openNeighbour(id) {
@@ -676,12 +678,13 @@ Item {
     }
     onExited: function () {
       if (!root.playing) return
+      // A poll that began before the new player registered still reports the
+      // old player — stopped, or playing from the place before a seek; give a
+      // fresh start a second before believing it.
+      if (Date.now() - root.playStartedAt < 1000) return
       var s = null
       try { s = JSON.parse(statusProc.out) } catch (e) { return }
       if (!s || s.state !== "playing" || s.meeting_id !== root.resolvedId) {
-        // A poll that began before the new player registered still reports
-        // the old state; give a fresh start a second before believing it.
-        if (Date.now() - root.playStartedAt < 1000) return
         // A playback that ended on its own leaves the position at the end;
         // rewind so the next Play starts from the top instead of stopping at once.
         if (root.playPosition >= root.durationMs - 1500) root.playPosition = 0
@@ -874,7 +877,7 @@ Item {
           hovered: root.hoverColour
           onClicked: {
             root.follow = true
-            root.centreOnPlaying()
+            root.showPlaying()
           }
         }
 
