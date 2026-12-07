@@ -416,6 +416,22 @@
         "type": "github"
       }
     },
+    "noctalia-community": {
+      "flake": false,
+      "locked": {
+        "lastModified": 1796651769,
+        "narHash": "sha256-6D5cKLJrwd8oAPSRdk3IULjGvxu/mQCwmSxmKH3fNB8=",
+        "owner": "noctalia-dev",
+        "repo": "community-plugins",
+        "rev": "679907dd265772148fbbfce54fe46a1052b8b185",
+        "type": "github"
+      },
+      "original": {
+        "owner": "noctalia-dev",
+        "repo": "community-plugins",
+        "type": "github"
+      }
+    },
     "node-rally-tools": {
       "inputs": {
         "flake-utils": "flake-utils",
@@ -448,6 +464,7 @@
         "nixpkgs": "nixpkgs_2",
         "nixpkgs-master": "nixpkgs-master",
         "nixpkgs-stable": "nixpkgs-stable",
+        "noctalia-community": "noctalia-community",
         "node-rally-tools": "node-rally-tools",
         "rots4": "rots4",
         "screen-control": "screen-control",

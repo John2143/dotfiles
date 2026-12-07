@@ -17,9 +17,82 @@
   lib,
   compName,
   osConfig,
+  inputs,
   ...
 }: let
   isDesk = builtins.elem compName ["arch" "office"];
+
+  # Hosts that receive the Home Assistant token (age.secrets.hass-credentials in
+  # nixos/shared-cli-configuration.nix). The HA plugin, its tiles and the camera pill
+  # exist only where that secret does.
+  hasHass = builtins.elem compName ["arch" "office"];
+  haUrl = "https://home.ts.2143.me";
+
+  # Writes the HA token to the noctalia unit's RuntimeDirectory (tmpfs, 0600) just
+  # before the shell starts, as a TOML fragment that ~/.config/noctalia/hassio-secret.toml
+  # includes by directory. The token never enters the Nix store, config.toml or
+  # settings.toml, and a failed write leaves the directory empty, which the include
+  # (a directory) still accepts.
+  hassio-token-include = pkgs.writeShellApplication {
+    name = "noctalia-hassio-token-include";
+    runtimeInputs = [pkgs.coreutils];
+    text = ''
+      umask 077
+      dir="''${XDG_RUNTIME_DIR:-/run/user/$(id -u)}/noctalia-hassio"
+      mkdir -p "$dir"
+      chmod 0700 "$dir"
+      out="$dir/token.toml"
+      tmp="$out.tmp"
+      if [ -r /run/agenix/hass-credentials ]; then
+        token=$(tr -d '[:space:]' < /run/agenix/hass-credentials)
+        printf '[plugin_settings."pozzoo/hassio"]\nha_token = "%s"\n' "$token" > "$tmp"
+      else
+        printf '# /run/agenix/hass-credentials unreadable: pozzoo/hassio stays unauthenticated\n' > "$tmp"
+      fi
+      mv -f "$tmp" "$out"
+    '';
+  };
+
+  # Prints the path of a fresh JPEG from one HA camera. Each call writes a new file and
+  # deletes that camera's older ones, because ui.image reloads only when its path changes.
+  # The bearer header goes through a process substitution so the token never sits in argv.
+  hass-camera-snapshot = pkgs.writeShellApplication {
+    name = "hass-camera-snapshot";
+    runtimeInputs = [pkgs.curl pkgs.coreutils pkgs.findutils];
+    text = ''
+      umask 077
+      entity="$1"
+      dir="''${XDG_RUNTIME_DIR:-/tmp}/hass-camera"
+      mkdir -p "$dir"
+      chmod 0700 "$dir"
+      out="$dir/$entity-$(date +%s%N).jpg"
+      if ! curl -sf --max-time 8 \
+        -H @<(printf 'Authorization: Bearer %s\n' "$(cat /run/agenix/hass-credentials)") \
+        -o "$out.part" "${haUrl}/api/camera_proxy/$entity"; then
+        rm -f "$out.part"
+        exit 1
+      fi
+      mv -f "$out.part" "$out"
+      find "$dir" -maxdepth 1 -name "$entity-*.jpg" ! -path "$out" -delete
+      printf '%s\n' "$out"
+    '';
+  };
+
+  # First-run pins for the hassio panel: every macropad entity plus both thermostats.
+  # Seeded only when the file is missing, so pins edited in the panel survive deploys.
+  hassioPins = pkgs.writeText "hassio-managed-entities.json" (builtins.toJSON [
+    "light.john_bedroom_amaran_halo_300x_1"
+    "light.john_bedroom_light"
+    "light.john_bedroom_lamp"
+    "light.plug_bedroom_superbright"
+    "light.plug_bedroom_ac_and_fan_switch"
+    "light.wiz_color_strip"
+    "fan.john_ac_combo_fans"
+    "fan.plug_upstairs_desktop_computer_switch"
+    "fan.k3b_us_pga0539a"
+    "climate.john_bedroom"
+    "climate.john_s_eight_sleep_side_climate"
+  ]);
 
   # Catppuccin hex without the leading '#': Mocha for dark, Latte for light.
   # Kept byte-identical with nixos/modules/theme.nix so the shell and the rest of
@@ -262,13 +335,23 @@
         "john/voxtype"
         "john/dotfiles-bar"
       ]
-      ++ lib.optionals isDesk ["john/micring"];
+      ++ lib.optionals isDesk ["john/micring"]
+      ++ lib.optionals hasHass ["pozzoo/hassio"];
       auto_update = "none";
       source = [
         {
           name = "dotfiles";
           kind = "path";
           location = "${../../noctalia-plugins}";
+          enabled = true;
+        }
+      ]
+      ++ lib.optionals hasHass [
+        {
+          # pozzoo/hassio comes from here; only plugins listed in `enabled` load.
+          name = "community";
+          kind = "path";
+          location = "${inputs.noctalia-community}";
           enabled = true;
         }
       ];
@@ -309,7 +392,8 @@
           "group:clock"
           "updates"
         ]
-        ++ (lib.optionals (compName == "arch") ["thermostat"])
+        ++ (lib.optionals (compName == "arch") ["thermostat" "bed_thermostat"])
+        ++ (lib.optionals hasHass ["hassio" "camera"])
         ++ [
           "vast"
           "weather"
@@ -341,10 +425,17 @@
       ];
     };
 
-    widget = (lib.optionalAttrs isDesk {
-      # The micring bar widget only exists where the plugin is enabled.
-      micring.type = "john/micring:bar";
-    }) // {
+    widget =
+      (lib.optionalAttrs isDesk {
+        # The micring bar widget only exists where the plugin is enabled.
+        micring.type = "john/micring:bar";
+      })
+      // (lib.optionalAttrs hasHass {
+        # Left: toggle the pozzoo/hassio:entity_manager panel. Right: open HA in the browser.
+        # Both come from the plugin's own widget script.
+        hassio.type = "pozzoo/hassio:status";
+      })
+      // {
       workspaces = {
         style = "regular";
         # Every workspace in nixos/home.nix carries a `default_name`, so the name
@@ -451,6 +542,10 @@
 
       thermostat.type = "john/dotfiles-bar:thermostat";
 
+      bed_thermostat.type = "john/dotfiles-bar:bed_thermostat";
+
+      camera.type = "john/dotfiles-bar:camera";
+
       vast.type = "john/dotfiles-bar:vast";
 
       weather = {
@@ -480,6 +575,24 @@
 
       notifications.hide_when_no_unread = false;
     };
+  }
+  // lib.optionalAttrs hasHass {
+    # ha_token is not here: it arrives at runtime through hassio-secret.toml's [include].
+    plugin_settings."pozzoo/hassio" = {
+      ha_url = haUrl;
+      shortcut_entity_1 = "light.john_bedroom_amaran_halo_300x_1";
+      shortcut_entity_2 = "light.john_bedroom_light";
+    };
+
+    # Home shows at most 6 shortcuts: two HA tiles replace wifi and caffeine.
+    control_center.shortcuts = [
+      {type = "pozzoo/hassio:ha_toggle_1";}
+      {type = "pozzoo/hassio:ha_toggle_2";}
+      {type = "bluetooth";}
+      {type = "nightlight";}
+      {type = "notification";}
+      {type = "power_profile";}
+    ];
   };
 in {
   programs.noctalia = {
@@ -490,14 +603,47 @@ in {
     inherit settings;
   };
 
+  home.packages = lib.optionals hasHass [hass-camera-snapshot];
+
+  # Autoloaded beside config.toml and not checked by checkConfig, so the include of a
+  # runtime-only path cannot fail the build.
+  xdg.configFile."noctalia/hassio-secret.toml" = lib.mkIf hasHass {
+    text = ''
+      # A directory include: every *.toml inside is merged, so the shell still loads
+      # even when the token was never written. noctalia-hassio-token-include
+      # (ExecStartPre) fills it at shell start; the unit's RuntimeDirectory makes the
+      # directory exist before that. A missing include would invalidate the whole
+      # merged config, an empty directory does not.
+      [include]
+      files = ["$XDG_RUNTIME_DIR/noctalia-hassio/"]
+    '';
+  };
+
+  home.activation.hassioPins = lib.mkIf hasHass (lib.hm.dag.entryAfter ["writeBoundary"] ''
+    pins="${config.xdg.stateHome}/noctalia/plugins/data/pozzoo/hassio/managed_entities.json"
+    if [ ! -e "$pins" ]; then
+      run install -d -m 0700 "$(dirname "$pins")"
+      run install -m 0600 ${hassioPins} "$pins"
+    fi
+  '');
+
   # Plugins resolve helper binaries (media-player, tailscale-status,
   # nix-update-status, ...) through `runAsync`/`runStream`, which inherit this
   # unit's environment; the default user-unit PATH can miss the system profile.
   systemd.user.services.noctalia = lib.mkIf config.programs.noctalia.systemd.enable {
-    Service = {
-      # sd-switch blocks home-manager activation on a wedged shell otherwise.
-      TimeoutStopSec = 10;
-      Environment = ["PATH=/run/current-system/sw/bin:/etc/profiles/per-user/john/bin"];
-    };
+    Service =
+      {
+        # sd-switch blocks home-manager activation on a wedged shell otherwise.
+        TimeoutStopSec = 10;
+        Environment = ["PATH=/run/current-system/sw/bin:/etc/profiles/per-user/john/bin"];
+      }
+      // lib.optionalAttrs hasHass {
+        # Exists before ExecStartPre, so the directory include always resolves even
+        # if the token write fails.
+        RuntimeDirectory = ["noctalia-hassio"];
+        RuntimeDirectoryMode = "0700";
+        # Leading "-": a failed token write must never stop the shell from starting.
+        ExecStartPre = "-${lib.getExe hassio-token-include}";
+      };
   };
 }

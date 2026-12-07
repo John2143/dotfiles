@@ -56,7 +56,7 @@ underneath the end section.
 
 ### 1.3 Right zone
 
-`end = ["privacy" "screenrec"] ++ optional ["ipad"] ++ ["tailscale"] ++ optional ["deskflow"] ++ ["voxtype" "group:hardware" "group:clock" "updates"] ++ optional arch ["thermostat"] ++ ["vast" "weather" "theme_toggle" "battery" "autoclicker" "tray" "volume" "notifications" "control-center"]`
+`end = ["privacy" "screenrec"] ++ optional ["ipad"] ++ ["tailscale"] ++ optional ["deskflow"] ++ ["voxtype" "group:hardware" "group:clock" "updates"] ++ optional arch ["thermostat" "bed_thermostat"] ++ optional arch/office ["hassio" "camera"] ++ ["vast" "weather" "theme_toggle" "battery" "autoclicker" "tray" "volume" "notifications" "control-center"]`
 
 | Old module (line) | Renders | New target | Config / entry | Behaviour delta |
 |---|---|---|---|---|
@@ -269,7 +269,7 @@ first-party widget/panel implements `onIpc(event)` with `refresh` (deskflow adds
 | `nix-update-status` | `john/dotfiles-bar:updates` |
 | `copy-date` | clock/date widget right-click |
 | `vast-waybar-status` (legacy path) | `john/dotfiles-bar:vast` (`/tmp/vast-waybar-status.json` cache) |
-| `hass-thermostat-status`, `hass-macro` | `john/dotfiles-bar:thermostat`, macropad binds |
+| `hass-thermostat-status`, `hass-macro` | `john/dotfiles-bar:thermostat`, `john/dotfiles-bar:bed_thermostat` (same helper, entity and label as arguments), macropad binds |
 | `voxtype` | `john/voxtype:bar` stream and click toggle |
 
 ---

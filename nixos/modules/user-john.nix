@@ -1,5 +1,6 @@
 {
   #config,
+  inputs,
   pkgs,
   pkgs-stable,
   compName,
@@ -41,6 +42,7 @@ in {
     backupFileExtension = "hm-backup";
     # home-manager uses extraSpecialArgs instead of specialArgs, but it does the same thing
     extraSpecialArgs = {
+      inherit inputs;
       pkgs-stable = pkgs-stable;
       compName = compName;
     };

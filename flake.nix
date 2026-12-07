@@ -47,6 +47,13 @@
       flake = false;
     };
 
+    # Noctalia community plugins (pozzoo/hassio). A pinned non-flake input rather than a
+    # git plugin source: the shell never clones at runtime and `nix flake update` moves it.
+    noctalia-community = {
+      url = "github:noctalia-dev/community-plugins";
+      flake = false;
+    };
+
     node-rally-tools = {
       url = "github:John2143/node-rally-tools";
     };

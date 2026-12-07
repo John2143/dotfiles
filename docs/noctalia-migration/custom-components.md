@@ -193,7 +193,7 @@ without a line the widget reconciles with a one-shot
 
 ### 4.3 `john/dotfiles-bar`
 
-Eight widgets and three panels, all thin adapters over a helper binary that
+Ten widgets and four panels, all thin adapters over a helper binary that
 already prints Waybar JSON.
 
 | Entry | Kind | Helper / stream | Left | Right | Middle | Scroll |
@@ -204,21 +204,61 @@ already prints Waybar JSON.
 | `tailscale` | widget | `tailscale-status` (poll) | open `tailscale-panel` | `tailscale-exit-node` | — | — |
 | `ipad` | widget | `ipad-display status --waybar` (poll) | `ipad-display recover` | `ipad-display create` | — | — |
 | `thermostat` | widget | `hass-thermostat-status` (poll) | — (no click) | `hass-macro ac-toggle` | `hass-macro thermostat-toggle` | vertical → setpoint up/down |
+| `bed_thermostat` | widget | `hass-thermostat-status climate.john_s_eight_sleep_side_climate Bed` (poll) | — | — | — | — |
+| `camera` | widget | — | open `camera-panel` | — | — | — |
 | `vast` | widget | `vast-waybar-status` (poll) | clear cache + re-poll | — | — | — |
 | `updates` | widget | `nix-update-status` (poll) | `nix flake update` in a terminal | — | — | — |
 | `media-panel` | panel | `media-picker-data players\|tabs` | per-player play/pause, pin, volume; per-tab mute/volume/focus | — | — | — |
 | `tailscale-panel` | panel | `tailscale-panel-data` (fallback `tailscale status --json`) | connect toggle, peer list, exit-node picker | — | — | — |
 | `autoclicker-panel` | panel | `autoclicker get/status` | mode, interval, button, target, live summary | — | — | — |
+| `camera-panel` | panel | `hass-camera-snapshot camera.front_door_fluent` (every 2 s while open) | snapshot of the Front Porch camera | — | — | — |
 
 Plugin-level settings (all `int` milliseconds, plus `terminal` string):
 `media_interval` 2000, `tailscale_interval` 20000, `ipad_interval` 5000,
 `thermostat_interval` 30000, `vast_interval` 60000,
 `updates_interval` 3600000, `terminal` `""`.
 
-Panels have no settings. `media-panel`, `tailscale-panel` and
-`autoclicker-panel` declare `width`, `height = "content"`, `max_height = 680`,
+Panels have no settings. `media-panel`, `tailscale-panel`, `autoclicker-panel`
+and `camera-panel` declare `width`, `height = "content"`, `max_height = 680`,
 `placement = "attached"`, `open_near_click = true`; the deskflow panel is
 `width = 420`, `height = "content"`, `max_height = 560` (centred, not attached).
+
+### 4.4 `pozzoo/hassio` (community plugin)
+
+Home Assistant, on `arch` and `office` only — the hosts that carry
+`age.secrets.hass-credentials`. The plugin is not vendored: `flake.nix` pins
+the `noctalia-community` input (`github:noctalia-dev/community-plugins`,
+`flake = false`) and `nixos/modules/noctalia.nix` adds it as a second `path`
+plugin source named `community`, so nothing is cloned at runtime and
+`nix flake update noctalia-community` is the only way it moves.
+
+Entries used: widget `pozzoo/hassio:status` (the `hassio` bar pill),
+panel `pozzoo/hassio:entity_manager`, shortcuts `ha_toggle_1`/`ha_toggle_2`.
+The Home tab of the control center shows those two tiles first, then
+`bluetooth`, `nightlight`, `notification`, `power_profile` — the six-shortcut
+limit means the default `wifi` and `caffeine` tiles are dropped.
+
+The token never enters the store, `config.toml` or `settings.toml`:
+
+1. The noctalia user unit declares `RuntimeDirectory = "noctalia-hassio"`, so
+   `$XDG_RUNTIME_DIR/noctalia-hassio/` exists before the shell starts.
+2. `ExecStartPre` (`noctalia-hassio-token-include`, prefixed `-` so a failure
+   never blocks the shell) copies `/run/agenix/hass-credentials` into
+   `$XDG_RUNTIME_DIR/noctalia-hassio/token.toml` with mode 0600.
+3. `~/.config/noctalia/hassio-secret.toml` includes that **directory**. A
+   directory include tolerates zero files, so a failed write leaves the rest of
+   the config valid; a missing *file* include would invalidate the whole merged
+   config.
+
+Do not enter `ha_token` in Settings → Plugins: the GUI writes it to
+`~/.local/state/noctalia/settings.toml` in plaintext, which then shadows the
+runtime file. `ha_url` and the two shortcut entities are static in
+`plugin_settings` and are safe to see there.
+
+First start seeds
+`~/.local/state/noctalia/plugins/data/pozzoo/hassio/managed_entities.json` with
+the nine macropad entities plus both climate entities. Seeding only happens when
+the file is absent; after that the panel owns it.
 
 ---
 
@@ -443,8 +483,10 @@ journalctl --user -u noctalia -f    # plugin load errors and getConfig warnings
 3. Enable once with `noctalia msg plugins enable john/dotfiles-bar`; the
    `[plugins].enabled` array in `nixos/modules/noctalia.nix` is the declarative
    form and a GUI/CLI enable writes `settings.toml`, which would then shadow it.
-   The module sets `auto_update = "none"` and a single `path` source named
-   `dotfiles`, so there is nothing to pull.
+   The module sets `auto_update = "none"`, a `path` source named `dotfiles`,
+   plus, on arch/office, a `path` source named `community` (the pinned
+   `noctalia-community` flake input that provides `pozzoo/hassio`), so there is
+   nothing to pull.
 4. `noctalia msg plugins disable <id>` keeps code and settings.
 
 ---
