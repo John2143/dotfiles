@@ -36,6 +36,10 @@ Item {
   // selEnd < 0.
   property int selAnchor: -1
   property int selEnd: -1
+  // Find in transcript: matching block indices and the one shown.
+  property bool findOpen: false
+  property var matches: []
+  property int matchCursor: -1
 
   // Playback runs in voxtype's own player process (this Quickshell has no
   // QtMultimedia); the viewer starts and stops it through the CLI and polls
@@ -177,7 +181,14 @@ Item {
     var handled = true
     if (ctrl) {
       if (e.key === Qt.Key_C) copySelection()
+      else if (e.key === Qt.Key_F) openFind()
       else handled = false
+    } else if (e.text === "/") {
+      openFind()
+    } else if (e.text === "n" && findBar.query.trim() !== "") {
+      stepMatch(1)
+    } else if (e.text === "N" && findBar.query.trim() !== "") {
+      stepMatch(-1)
     } else if (e.key === Qt.Key_Space) {
       togglePlayback()
     } else if (e.key === Qt.Key_J || e.key === Qt.Key_Down) {
@@ -203,7 +214,9 @@ Item {
     } else if (e.text === "c") {
       copySelection()
     } else if (e.key === Qt.Key_Escape) {
-      if (selEnd >= 0) {
+      if (findOpen) {
+        closeFind()
+      } else if (selEnd >= 0) {
         selAnchor = -1
         selEnd = -1
       } else {
@@ -215,6 +228,40 @@ Item {
     }
     if (handled) e.accepted = true
   }
+
+  function openFind() {
+    findOpen = true
+    Qt.callLater(findBar.focusField)
+  }
+
+  function closeFind() {
+    findBar.query = ""
+    findOpen = false
+    forceActiveFocus()
+  }
+
+  // jump: also show the first match (on a new query, not on a reload, which
+  // would yank the view away from an edit).
+  function findMatches(jump) {
+    var q = findBar.query.trim().toLowerCase()
+    var found = []
+    var blocks = payload && payload.blocks ? payload.blocks : []
+    if (q !== "") {
+      for (var i = 0; i < blocks.length; i++)
+        if (blocks[i].text.toLowerCase().indexOf(q) >= 0) found.push(i)
+    }
+    matches = found
+    if (jump || matchCursor >= found.length) matchCursor = found.length ? 0 : -1
+    if (jump && matchCursor >= 0) transcript.positionViewAtIndex(found[0], ListView.Center)
+  }
+
+  function stepMatch(delta) {
+    if (matches.length === 0) return
+    matchCursor = (matchCursor + delta + matches.length) % matches.length
+    transcript.positionViewAtIndex(matches[matchCursor], ListView.Center)
+  }
+
+  onPayloadChanged: findMatches(false)
 
   function lineWithTime(b) {
     return "[" + clockOf(b.start_ms) + "] " + b.speaker_id + ": " + b.text
@@ -650,6 +697,22 @@ Item {
         font.pixelSize: 12
       }
     }
+
+    FindBar {
+      id: findBar
+      visible: root.findOpen
+      count: root.matches.length
+      current: root.matchCursor
+      fg: root.fg
+      dim: root.dim
+      faint: root.faint
+      normal: root.panelColour
+      hovered: root.hoverColour
+      onQueryChanged: root.findMatches(true)
+      onNext: root.stepMatch(1)
+      onPrev: root.stepMatch(-1)
+      onDismissed: root.closeFind()
+    }
   }
 
   // At the right end of the speaker-chip row; outside the Row so it can
@@ -709,6 +772,21 @@ Item {
           anchors.fill: parent
           color: root.isSelected(rowItem.index) ? root.hoverColour
             : rowItem.index === root.currentBlock ? root.panelColour : "transparent"
+        }
+
+        // Find matches: a yellow wash, and a yellow outline on the current one.
+        Rectangle {
+          anchors.fill: parent
+          visible: root.matches.indexOf(rowItem.index) >= 0
+          color: root.theme ? root.theme.c("yellow") : "#f9e2af"
+          opacity: 0.18
+        }
+        Rectangle {
+          anchors.fill: parent
+          visible: root.matchCursor >= 0 && root.matches[root.matchCursor] === rowItem.index
+          color: "transparent"
+          border.width: 1
+          border.color: root.theme ? root.theme.c("yellow") : "#f9e2af"
         }
 
         Row {
