@@ -11,10 +11,11 @@ plugin_api  = 43
 author      = "john"
 license     = "MIT"
 icon        = "apps"
-description = "The dotfiles bar widgets and the media, Tailscale and autoclicker panels."
+description = "The dotfiles bar widgets and the media, Tailscale, autoclicker and camera panels."
 tags        = ["bar", "media", "tailscale", "autoclicker", "waybar"]
 dependencies = [
   "autoclicker",
+  "hass-camera-snapshot",
   "hass-macro",
   "hass-thermostat-status",
   "ipad-display",
@@ -144,6 +145,14 @@ entry = "thermostat.luau"
   middle = "none"
 
 [[widget]]
+id    = "bed_thermostat"
+entry = "bed_thermostat.luau"
+
+[[widget]]
+id    = "camera"
+entry = "camera.luau"
+
+[[widget]]
 id    = "vast"
 entry = "vast.luau"
 
@@ -175,6 +184,15 @@ open_near_click = true
 id              = "autoclicker-panel"
 entry           = "autoclicker_panel.luau"
 width           = 440
+height          = "content"
+max_height      = 680
+placement       = "attached"
+open_near_click = true
+
+[[panel]]
+id              = "camera-panel"
+entry           = "camera_panel.luau"
+width           = 640
 height          = "content"
 max_height      = 680
 placement       = "attached"

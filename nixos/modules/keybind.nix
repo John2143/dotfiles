@@ -138,7 +138,10 @@ let
     text = ''
       ${hass-lib}
 
-      response=$(hass_get climate.john_bedroom) || {
+      entity="''${1:-climate.john_bedroom}"
+      label="''${2:-Room}"
+
+      response=$(hass_get "$entity") || {
         echo '{"text": "⚠", "class": "error", "tooltip": "Failed to fetch thermostat"}'
         exit 0
       }
@@ -158,7 +161,7 @@ let
       if [ "$state" = "off" ]; then
         class="off"
         text="''${current_int}° (off)"
-        tooltip="Room: ''${current}° | Off (not regulating)"
+        tooltip="''${label}: ''${current}° | Off (not regulating)"
       else
         if [ -z "$target" ]; then
           echo '{"text": "⚠", "class": "error", "tooltip": "Missing target temperature"}'
@@ -167,7 +170,7 @@ let
         target_int=$(printf "%.0f" "$target")
         class="$action"
         text="''${current_int}° → ''${target_int}°"
-        tooltip="Room: ''${current}° | Target: ''${target}° | ''${action}"
+        tooltip="''${label}: ''${current}° | Target: ''${target}° | ''${action}"
       fi
 
       jq -nc --arg t "$text" --arg tt "$tooltip" --arg c "$class" \

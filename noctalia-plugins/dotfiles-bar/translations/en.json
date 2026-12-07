@@ -6,7 +6,7 @@
   "settings.ipad_interval.label": "iPad poll interval",
   "settings.ipad_interval.description": "How often the iPad widget asks ipad-display for its state, in milliseconds.",
   "settings.thermostat_interval.label": "Thermostat poll interval",
-  "settings.thermostat_interval.description": "How often the thermostat widget asks Home Assistant for the bedroom climate state, in milliseconds.",
+  "settings.thermostat_interval.description": "How often the thermostat widgets ask Home Assistant for the room and bed climate state, in milliseconds.",
   "settings.vast_interval.label": "VAST poll interval",
   "settings.vast_interval.description": "How often the VAST widget refreshes its instance, tunnel and vLLM state, in milliseconds.",
   "settings.updates_interval.label": "flake.lock poll interval",
