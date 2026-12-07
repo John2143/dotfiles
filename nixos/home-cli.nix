@@ -199,8 +199,26 @@ in {
       }
       # tmux-battery
       vim-tmux-navigator
-      #resurrect
-      continuum
+      {
+        plugin = resurrect;
+        extraConfig = ''
+          # Layout only: captured pane scrollback can hold secrets, so it never
+          # reaches the disk.
+          set -g @resurrect-capture-pane-contents 'off'
+          # No @resurrect-processes: the built-in list (vi vim nvim emacs man less
+          # more tail top htop irssi weechat mutt) comes back, which restores the
+          # nvim pane and nothing else here. omp and bun are deliberately absent —
+          # agents and dev servers are resumed by hand, not re-launched by a config.
+        '';
+      }
+      {
+        plugin = continuum;
+        extraConfig = ''
+          # Restore on server start (the default is off) and save every 5 minutes.
+          set -g @continuum-restore 'on'
+          set -g @continuum-save-interval '5'
+        '';
+      }
       # set -g @plugin 'tmux-plugins/tmux-sensible'
       # set -g @plugin 'seebi/tmux-colors-solarized'
       # #set -g @plugin 'janoamaral/tokyo-night-tmux'
