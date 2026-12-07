@@ -38,6 +38,26 @@
         then prev.btop.override {cudaSupport = true;}
         else prev.btop;
     })
+    # Discord 1.0.171 (and any newer host) refuses to boot without
+    # `disableUpdater` + `localModulesRoot` in resources/build_info.json: it
+    # never registers the bundled modules, then dies with "Cannot find module
+    # 'discord_desktop_core'". nixpkgs patches this in postInstall as of 6199c76
+    # (2026-12-02, NixOS/nixpkgs#587050), but nixos-unstable is still stuck on
+    # 2026-12-01, so carry the same patch here. Drop this overlay once the
+    # channel's discord build rewrites build_info.json on its own.
+    (final: prev: {
+      discord = prev.discord.override {
+        unwrappedDiscord = prev.discord.unwrappedDiscord.overrideAttrs (old: {
+          nativeBuildInputs = old.nativeBuildInputs ++ [ prev.jq ];
+          postInstall = (old.postInstall or "") + ''
+            jq --arg root "$out/opt/Discord/modules" \
+              '. + { disableUpdater: true, localModulesRoot: $root }' \
+              "$out/opt/Discord/resources/build_info.json" > build_info.json
+            install -m444 build_info.json "$out/opt/Discord/resources/build_info.json"
+          '';
+        });
+      };
+    })
   ];
 
   _module.args.pkgs-stable = import inputs.nixpkgs-stable {
