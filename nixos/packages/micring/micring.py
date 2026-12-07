@@ -18,6 +18,7 @@ import json
 import os
 import shutil
 import signal
+import sqlite3
 import subprocess
 import sys
 import threading
@@ -1272,15 +1273,27 @@ def cmd_search(args):
     return 0
 
 
-def open_viewer(meeting_id):
+def open_viewer(meeting_id, at_ms=-1):
     qs = shutil.which("qs") or shutil.which("quickshell")
     if not qs:
         die("quickshell not found on PATH")
     attempt = subprocess.run(
-        [qs, "-p", str(VIEWER_DIR), "ipc", "call", "micring", "open", meeting_id],
+        [
+            qs,
+            "-p",
+            str(VIEWER_DIR),
+            "ipc",
+            "call",
+            "micring",
+            "open",
+            meeting_id,
+            str(int(at_ms)),
+        ],
         capture_output=True,
+        text=True,
     )
-    if attempt.returncode == 0:
+    # Only a live viewer answers "ok"; anything else means start a fresh one.
+    if attempt.returncode == 0 and attempt.stdout.strip() == "ok":
         return
     RUN.mkdir(parents=True, exist_ok=True)
     # The viewer shells out to micring itself; hand it this exact binary rather
@@ -1292,7 +1305,12 @@ def open_viewer(meeting_id):
         with open(RUN / "viewer.log", "a") as log:
             subprocess.Popen(
                 [qs, "-n", "-p", str(VIEWER_DIR)],
-                env={**os.environ, "MICRING_OPEN": meeting_id, "MICRING_BIN": me},
+                env={
+                    **os.environ,
+                    "MICRING_OPEN": meeting_id,
+                    "MICRING_AT": str(int(at_ms)),
+                    "MICRING_BIN": me,
+                },
                 start_new_session=True,
                 stdout=log,
                 stderr=log,
@@ -1309,8 +1327,29 @@ def cmd_view(args):
         if not rows:
             die("No recordings yet")
         meeting_id = str(rows[-1]["meeting_id"])
-    open_viewer(meeting_id)
+    open_viewer(meeting_id, args.at)
     return 0
+
+
+def segment_marks(meeting_id):
+    """Which segments carry a text edit, read from voxtype's index.db.
+
+    The JSON export shows annotations ({"text", "highlight"} under
+    "annotation") but has no marker for edited text, so edits come from the
+    database, read-only. Any failure means "no edits known".
+    """
+    try:
+        db = sqlite3.connect("file:" + str(MEETINGS / "index.db") + "?mode=ro", uri=True)
+        try:
+            rows = db.execute(
+                "SELECT segment_id FROM segment_text_edits WHERE meeting_id=?",
+                (meeting_id,),
+            ).fetchall()
+        finally:
+            db.close()
+    except sqlite3.Error:
+        return set()
+    return {row[0] for row in rows}
 
 
 def cmd_view_data(args):
@@ -1328,6 +1367,8 @@ def cmd_view_data(args):
     except ValueError:
         die("export returned no JSON")
     meta = exported.get("metadata") or {}
+    resolved = meta.get("id") or meeting_id
+    edited_ids = segment_marks(resolved)
     transcript = exported.get("transcript") or {}
     segments = [
         seg for seg in transcript.get("segments") or [] if not seg.get("deleted")
@@ -1340,14 +1381,23 @@ def cmd_view_data(args):
         speaker = seg.get("speaker") or SOURCE_TITLE.get(source, "Unknown")
         start = int(seg.get("startMs") or 0)
         end = int(seg.get("endMs") or start)
+        note = seg.get("annotation") or {}
+        entry = {
+            "id": seg.get("id"),
+            "text": (seg.get("text") or "").strip(),
+            "edited": seg.get("id") in edited_ids,
+            "annotation": note.get("text") or "",
+            "highlight": bool(note.get("highlight")),
+        }
         if (
             blocks
             and blocks[-1]["speaker_id"] == speaker
             and start - blocks[-1]["end_ms"] < 10000
         ):
             blocks[-1]["end_ms"] = max(blocks[-1]["end_ms"], end)
-            blocks[-1]["text"] += " " + (seg.get("text") or "").strip()
+            blocks[-1]["text"] += " " + entry["text"]
             blocks[-1]["segment_ids"].append(seg.get("id"))
+            blocks[-1]["segments"].append(entry)
         else:
             blocks.append(
                 {
@@ -1356,10 +1406,21 @@ def cmd_view_data(args):
                     "end_ms": end,
                     "first_segment_id": seg.get("id"),
                     "segment_ids": [seg.get("id")],
+                    "segments": [entry],
                     "source": source,
-                    "text": (seg.get("text") or "").strip(),
+                    "text": entry["text"],
                 }
             )
+
+    for block in blocks:
+        segs = block["segments"]
+        block["edited"] = any(s["edited"] for s in segs)
+        block["highlight"] = any(s["highlight"] for s in segs)
+        noted = next((s for s in segs if s["annotation"]), None)
+        block["annotation"] = noted["annotation"] if noted else ""
+        block["annotation_segment"] = (
+            noted["id"] if noted else block["first_segment_id"]
+        )
 
     speakers = []
     mic_colour = None
@@ -1407,11 +1468,38 @@ def cmd_view_data(args):
     if folder and folder.is_dir():
         present = {p.stem for p in folder.iterdir() if p.suffix in (".opus", ".wav")}
     tracks = [t for t in ("mixed", "mic", "loopback") if t in present] or ["mixed"]
+
+    notes = ""
+    notes_result = subprocess.run(
+        [vox, "meeting", "notes", meeting_id, "--json"],
+        capture_output=True,
+        text=True,
+    )
+    if notes_result.returncode == 0:
+        try:
+            notes = json.loads(notes_result.stdout).get("notes") or ""
+        except (ValueError, AttributeError):
+            notes = ""
+
+    # Older and newer neighbours in micring's own (chronological) index.
+    prev_id = None
+    next_id = None
+    rows = index_rows()
+    ids = [str(row["meeting_id"]) for row in rows]
+    here = next(
+        (i for i, mid in enumerate(ids) if mid in (str(meeting_id), str(resolved))),
+        None,
+    )
+    if here is not None:
+        if here > 0:
+            prev_id = ids[here - 1]
+        if here + 1 < len(ids):
+            next_id = ids[here + 1]
     print(
         json.dumps(
             {
                 # The resolved id, as `voxtype meeting play --status` reports it.
-                "meeting_id": meta.get("id") or meeting_id,
+                "meeting_id": resolved,
                 "title": meta.get("title") or "",
                 "folder": str(folder) if folder else "",
                 "started_at": meta.get("startedAt") or "",
@@ -1420,6 +1508,9 @@ def cmd_view_data(args):
                 "blocks": blocks,
                 "waveform": waveform,
                 "tracks": tracks,
+                "notes": notes,
+                "prev_id": prev_id,
+                "next_id": next_id,
             }
         )
     )
@@ -1453,24 +1544,62 @@ def cmd_reassign(args):
     return 0
 
 
+COPY_FORMATS = {
+    "text": ["-f", "text", "--timestamps", "--speakers"],
+    "plain": ["-f", "text", "--speakers"],
+    "markdown": ["-f", "markdown", "--timestamps", "--speakers"],
+    "srt": ["-f", "srt"],
+    "vtt": ["-f", "vtt"],
+}
+
+
 def cmd_copy_text(args):
     vox = voxtype_bin()
     result = subprocess.run(
-        [
-            vox,
-            "meeting",
-            "export",
-            args.meeting_id,
-            "-f",
-            "text",
-            "--timestamps",
-            "--speakers",
-        ],
+        [vox, "meeting", "export", args.meeting_id, *COPY_FORMATS[args.format]],
         capture_output=True,
     )
     if result.returncode != 0:
         die("export failed")
     copy_to_clipboard(result.stdout)
+    return 0
+
+
+def cmd_notes(args):
+    # The viewer cannot feed stdin to a detached process, so the text comes in
+    # on argv and goes to voxtype on stdin.
+    vox = voxtype_bin()
+    result = subprocess.run(
+        [vox, "meeting", "notes", args.meeting_id, "--set-file", "-"],
+        input=args.text,
+        capture_output=True,
+        text=True,
+    )
+    if result.returncode != 0:
+        die(result.stderr.strip() or "notes failed")
+    return 0
+
+
+def cmd_title(args):
+    vox = voxtype_bin()
+    result = subprocess.run(
+        [vox, "meeting", "title", args.meeting_id, "--", args.title],
+        capture_output=True,
+        text=True,
+    )
+    if result.returncode != 0:
+        die(result.stderr.strip() or "title failed")
+    # Keep micring's own list in step; only rows for this meeting change.
+    rows = index_rows()
+    matched = False
+    for row in rows:
+        if str(row["meeting_id"]) == str(args.meeting_id):
+            row["title"] = args.title
+            matched = True
+    if matched:
+        tmp = INDEX.with_name(f"index.jsonl.tmp{os.getpid()}")
+        tmp.write_text("".join(json.dumps(row) + "\n" for row in rows))
+        os.replace(tmp, INDEX)
     return 0
 
 
@@ -1601,6 +1730,7 @@ def build_parser():
 
     view = sub.add_parser("view", help="open the transcript viewer")
     view.add_argument("meeting_id", nargs="?", default="latest")
+    view.add_argument("--at", type=int, default=-1, help="scroll to this offset in ms")
     view.set_defaults(func=cmd_view)
 
     view_data = sub.add_parser("view-data", help="emit the viewer's JSON")
@@ -1621,7 +1751,20 @@ def build_parser():
 
     copy_text = sub.add_parser("copy-text", help="copy a transcript as text")
     copy_text.add_argument("meeting_id")
+    copy_text.add_argument(
+        "--format", choices=list(COPY_FORMATS), default="text"
+    )
     copy_text.set_defaults(func=cmd_copy_text)
+
+    notes = sub.add_parser("notes", help="replace a recording's notes")
+    notes.add_argument("meeting_id")
+    notes.add_argument("--text", required=True)
+    notes.set_defaults(func=cmd_notes)
+
+    title = sub.add_parser("title", help="rename a recording")
+    title.add_argument("meeting_id")
+    title.add_argument("title")
+    title.set_defaults(func=cmd_title)
 
     prune = sub.add_parser("prune", help="delete old transcripts, clips and holds")
     prune.add_argument("--days", type=int, default=30)
