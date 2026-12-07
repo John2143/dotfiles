@@ -11,6 +11,7 @@
 {
   config,
   lib,
+  pkgs,
   ...
 }: let
   self = config.custom.platform;
@@ -40,6 +41,71 @@ in {
       '';
     };
 
-    networking.firewall.allowedTCPPorts = [80 443];
+    networking.firewall = {
+      allowedTCPPorts = [80 443 8443];
+      allowedUDPPorts = [3478 3479];
+      allowedUDPPortRanges = [{from = 45000; to = 45999;}];
+    };
+    # TURN allocations own 45000-45999; keep the kernel's ephemeral allocator
+    # out of that window so an outbound socket cannot collide with one.
+    boot.kernel.sysctl."net.ipv4.ip_local_reserved_ports" = "45000-45999";
+
+    # TURN + DERP for the tailnet and the call stack. Both bind the node's
+    # public IPv4 (it is on the NIC, so coturn needs no external-ip) and are
+    # reached directly, never through the 80/443 SNI listener. plat-home has
+    # custom.platform.edge = false, so none of this is defined there.
+    users.users.coturn = {isSystemUser = true; group = "coturn";};
+    users.groups.coturn = {};
+    users.users.derper = {isSystemUser = true; group = "derper";};
+    users.groups.derper = {};
+
+    # Realm + one static-auth-secret per consumer, written by hand because
+    # nix cannot read secrets at build time. Owned by coturn so the relay can
+    # read it: a config coturn cannot open makes it an open relay on 3478
+    # with default ports (observed on s1, 2026-11-13).
+    age.secrets.platform-edge-coturn = {
+      file = ../../secrets/platform-edge-coturn.age;
+      owner = "coturn";
+      group = "coturn";
+      mode = "0400";
+    };
+
+    systemd.services.coturn = {
+      description = "coturn TURN relay";
+      wantedBy = ["multi-user.target"];
+      after = ["network-online.target"];
+      wants = ["network-online.target"];
+      serviceConfig = {
+        User = "coturn";
+        Group = "coturn";
+        # coturn always writes a pidfile; give it one it owns rather than the
+        # non-root fallback /var/tmp/turnserver.pid.
+        RuntimeDirectory = ["turnserver"];
+        # Listen and relay on the public address only: the node also has the
+        # wg-plat mesh and k3s/CNI interfaces, and an unpinned relay address
+        # could advertise one of those to a client.
+        ExecStart = "${pkgs.coturn}/bin/turnserver -c ${config.age.secrets.platform-edge-coturn.path} --listening-ip=${self.publicIPv4} --relay-ip=${self.publicIPv4}";
+        Restart = "always";
+        RestartSec = 5;
+      };
+    };
+
+    # -hostname is this node's IP: derper then mints a self-signed cert for it
+    # on first start and skips SNI checks, so no per-node DNS record and no
+    # shared certificate. The pin is the sha256 of that cert (A3).
+    systemd.services.derper = {
+      description = "tailscale DERP relay and STUN";
+      wantedBy = ["multi-user.target"];
+      after = ["network-online.target"];
+      wants = ["network-online.target"];
+      serviceConfig = {
+        User = "derper";
+        Group = "derper";
+        StateDirectory = "derper";
+        ExecStart = "${pkgs.tailscale.derper}/bin/derper -a ${self.publicIPv4}:8443 -http-port -1 -stun-port 3479 -certmode manual -certdir /var/lib/derper -hostname ${self.publicIPv4} -verify-client-url https://net.2143.me/verify -c /var/lib/derper/derper.key";
+        Restart = "always";
+        RestartSec = 5;
+      };
+    };
   };
 }

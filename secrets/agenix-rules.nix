@@ -237,6 +237,10 @@ in {
   #   cd secrets && kubectl --context platform-admin -n headscale exec deploy/headscale -- headscale preauthkeys create --reusable --tags tag:kube-api -e 24h -o json | jq -r .key | agenix -e platform-tailscale-authkey.age -i ~/.ssh/age
   "platform-tailscale-authkey.age".publicKeys = [office arch plat-bos plat-nyc];
 
+  # coturn's relay config (realm + one static-auth-secret per consumer). Read
+  # only by the two public edges; plat-home never runs the relay.
+  "platform-edge-coturn.age".publicKeys = [office arch plat-bos plat-nyc];
+
   "home-openbao-seal-v1.age".publicKeys = [office arch plat-bos plat-nyc plat-home];
   "home-openbao-seal-v2.age".publicKeys = [office arch plat-bos plat-nyc plat-home];
 }
