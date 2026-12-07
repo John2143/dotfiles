@@ -141,7 +141,114 @@ Item {
     }
   }
 
+  function selFrom() { return Math.min(selAnchor, selEnd) }
+  function selTo() { return Math.max(selAnchor, selEnd) }
+  function isSelected(i) { return selEnd >= 0 && i >= selFrom() && i <= selTo() }
+
+  function lastIndex() {
+    return payload && payload.blocks ? payload.blocks.length - 1 : -1
+  }
+
+  // Moves the selection's end by delta; extend keeps the anchor.
+  function moveSel(delta, extend) {
+    var last = lastIndex()
+    if (last < 0) return
+    var next = selEnd < 0 ? 0 : Math.max(0, Math.min(last, selEnd + delta))
+    selEnd = next
+    if (!extend || selAnchor < 0) selAnchor = next
+    transcript.positionViewAtIndex(next, ListView.Contain)
+  }
+
+  function pageBy(direction) {
+    var top = transcript.originY
+    var bottom = Math.max(top, transcript.originY + transcript.contentHeight - transcript.height)
+    transcript.contentY = Math.max(top, Math.min(bottom, transcript.contentY + direction * 0.9 * transcript.height))
+  }
+
+  function nudgePlayback(deltaMs) {
+    if (playing) playAt(playPosition + deltaMs)
+    else playPosition = Math.max(0, Math.min(durationMs, playPosition + deltaMs))
+  }
+
   function handleKey(e) {
+    var ctrl = (e.modifiers & Qt.ControlModifier) !== 0
+    var shift = (e.modifiers & Qt.ShiftModifier) !== 0
+    var last = lastIndex()
+    var handled = true
+    if (ctrl) {
+      if (e.key === Qt.Key_C) copySelection()
+      else handled = false
+    } else if (e.key === Qt.Key_Space) {
+      togglePlayback()
+    } else if (e.key === Qt.Key_J || e.key === Qt.Key_Down) {
+      moveSel(1, shift)
+    } else if (e.key === Qt.Key_K || e.key === Qt.Key_Up) {
+      moveSel(-1, shift)
+    } else if (e.key === Qt.Key_Return || e.key === Qt.Key_Enter) {
+      if (selEnd >= 0 && selEnd <= last) playAt(payload.blocks[selEnd].start_ms)
+    } else if (e.key === Qt.Key_PageDown) {
+      pageBy(1)
+    } else if (e.key === Qt.Key_PageUp) {
+      pageBy(-1)
+    } else if (e.key === Qt.Key_Home || e.text === "g") {
+      transcript.positionViewAtBeginning()
+      if (last >= 0) { selAnchor = 0; selEnd = 0 }
+    } else if (e.key === Qt.Key_End || e.text === "G") {
+      transcript.positionViewAtEnd()
+      if (last >= 0) { selAnchor = last; selEnd = last }
+    } else if (e.key === Qt.Key_Left) {
+      nudgePlayback(-5000)
+    } else if (e.key === Qt.Key_Right) {
+      nudgePlayback(5000)
+    } else if (e.text === "c") {
+      copySelection()
+    } else if (e.key === Qt.Key_Escape) {
+      if (selEnd >= 0) {
+        selAnchor = -1
+        selEnd = -1
+      } else {
+        stopPlayback()
+        closeRequested()
+      }
+    } else {
+      handled = false
+    }
+    if (handled) e.accepted = true
+  }
+
+  function lineWithTime(b) {
+    return "[" + clockOf(b.start_ms) + "] " + b.speaker_id + ": " + b.text
+  }
+
+  // One argv string is capped at 128 KiB (MAX_ARG_STRLEN); longer copies go
+  // through `micring copy-text` from the Copy menu instead.
+  function copyText(s) {
+    if (s.length > 100000) {
+      flashStatus("Too long to copy here; use Copy ▾")
+      return
+    }
+    Quickshell.execDetached(["wl-copy", "--", s])
+    flashStatus("Copied")
+  }
+
+  function copyRange(from, to) {
+    var lines = []
+    for (var i = from; i <= to; i++) lines.push(lineWithTime(payload.blocks[i]))
+    copyText(lines.join("\n"))
+  }
+
+  function copySelection() {
+    if (selEnd < 0 || !payload) {
+      flashStatus("Nothing selected")
+      return
+    }
+    copyRange(selFrom(), selTo())
+  }
+
+  function copyAs(format) {
+    copyMenu.close()
+    Quickshell.execDetached([bin, "copy-text", meetingId, "--format", format])
+    flashStatus("Copied")
   }
 
   function startedBase() {
@@ -365,11 +472,11 @@ Item {
         spacing: 6
 
         FlatButton {
-          label: "Copy all"
+          label: "Copy ▾"
           textColour: root.fg
           normal: root.panelColour
           hovered: root.hoverColour
-          onClicked: Quickshell.execDetached([root.bin, "copy-text", root.meetingId])
+          onClicked: copyMenu.open()
         }
         FlatButton {
           label: "Stop audio"
@@ -600,7 +707,8 @@ Item {
 
         Rectangle {
           anchors.fill: parent
-          color: rowItem.index === root.currentBlock ? root.panelColour : "transparent"
+          color: root.isSelected(rowItem.index) ? root.hoverColour
+            : rowItem.index === root.currentBlock ? root.panelColour : "transparent"
         }
 
         Row {
@@ -641,9 +749,17 @@ Item {
               font.pixelSize: 14
 
               Keys.onPressed: function (event) {
-                if ((event.modifiers & Qt.ControlModifier) && event.key === Qt.Key_C) {
-                  lineText.copy()
+                var ctrl = (event.modifiers & Qt.ControlModifier) !== 0
+                if (ctrl && event.key === Qt.Key_C) {
+                  if (lineText.selectedText !== "") lineText.copy()
+                  else root.copySelection()
                   event.accepted = true
+                } else if (ctrl && event.key === Qt.Key_A) {
+                  root.selAnchor = 0
+                  root.selEnd = root.lastIndex()
+                  event.accepted = true
+                } else {
+                  root.handleKey(event)
                 }
               }
             }
@@ -690,15 +806,34 @@ Item {
           }
         }
 
-        // Only the right button: a left press is ignored here and reaches the
-        // TextEdit below, so drag-to-select still works.
+        // Right press opens the menu; Ctrl/Shift+left select lines. A plain
+        // left press is passed on, so drag-to-select in the text, the time
+        // column and the waveform still get it.
         MouseArea {
           anchors.fill: parent
-          acceptedButtons: Qt.RightButton
-          onClicked: {
-            speakerMenu.block = rowItem.modelData
-            speakerMenu.newField = ""
-            speakerMenu.open()
+          acceptedButtons: Qt.LeftButton | Qt.RightButton
+          onPressed: function (mouse) {
+            var i = rowItem.index
+            if (mouse.button === Qt.RightButton) {
+              speakerMenu.block = rowItem.modelData
+              speakerMenu.newField = ""
+              speakerMenu.open()
+            } else if (mouse.modifiers & Qt.ControlModifier) {
+              if (root.selAnchor === i && root.selEnd === i) {
+                root.selAnchor = -1
+                root.selEnd = -1
+              } else {
+                root.selAnchor = i
+                root.selEnd = i
+              }
+              root.forceActiveFocus()
+            } else if (mouse.modifiers & Qt.ShiftModifier) {
+              if (root.selAnchor < 0) root.selAnchor = i
+              root.selEnd = i
+              root.forceActiveFocus()
+            } else {
+              mouse.accepted = false
+            }
           }
         }
       }
@@ -801,6 +936,53 @@ Item {
     }
 
     onOpened: renameField.forceActiveFocus()
+    onClosed: root.forceActiveFocus()
+  }
+
+  C.Popup {
+    id: copyMenu
+    parent: root
+    x: (root.width - width) / 2
+    y: (root.height - height) / 2
+    padding: 10
+    modal: true
+    focus: true
+    background: Rectangle {
+      color: root.background
+      radius: 8
+      border.color: root.faint
+    }
+
+    Column {
+      width: 240
+      spacing: 4
+
+      Text {
+        text: "Copy the whole transcript as"
+        color: root.dim
+        font.pixelSize: 11
+      }
+
+      Repeater {
+        model: [
+          { format: "text", label: "Text (times + speakers)" },
+          { format: "plain", label: "Plain" },
+          { format: "markdown", label: "Markdown" },
+          { format: "srt", label: "SRT" },
+          { format: "vtt", label: "VTT" }
+        ]
+
+        FlatButton {
+          required property var modelData
+          width: 240
+          label: modelData.label
+          textColour: root.fg
+          normal: root.panelColour
+          hovered: root.hoverColour
+          onClicked: root.copyAs(modelData.format)
+        }
+      }
+    }
     onClosed: root.forceActiveFocus()
   }
 }
