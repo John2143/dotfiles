@@ -1135,11 +1135,45 @@
   # high count — a kernel-level dentry hang outlives the process and the old one
   # leaves zombie threads holding its DB handle (2026-11-19: restart produced a
   # defunct atticd and `database is locked` for the new one). Only a reboot clears it.
+  # Sustained blocked threads (>= 40 on two consecutive samples) send one ntfy
+  # alert instead, because a restart cannot clear this wedge.
   systemd.services.atticd-watchdog = {
-    description = "Restart atticd if narinfo stops answering";
+    description = "Publish atticd health and alert when the cache wedges";
     path = [pkgs.gawk];
-    serviceConfig.Type = "oneshot";
+    serviceConfig = {
+      Type = "oneshot";
+      StateDirectory = "atticd-watchdog";
+    };
     script = ''
+      state="''${STATE_DIRECTORY:-/var/lib/atticd-watchdog}"
+      # GC bursts reach ~20 blocked delete threads; the two real wedges crossed 40
+      # and stayed there. The env override exists only for the verification steps.
+      threshold="''${ATTICD_WEDGE_THRESHOLD:-40}"
+
+      alert() {
+        if [ "''${DRY_RUN:-0}" = 1 ]; then
+          echo "ALERT: $1"
+          return 0
+        fi
+        if [ ! -r /run/agenix/ntfy-topic-url ]; then
+          echo "atticd-watchdog: no ntfy-topic-url secret" >&2
+          return 0
+        fi
+        set -a
+        # Runtime secret, not a build input.
+        # shellcheck disable=SC1091
+        . /run/agenix/ntfy-topic-url
+        set +a
+        if [ -z "''${NTFY_TOPIC_URL:-}" ]; then
+          echo "atticd-watchdog: NTFY_TOPIC_URL empty" >&2
+          return 0
+        fi
+        ${lib.getExe pkgs.curl} -fsS -m 20 \
+          -H "Title: nas: atticd cache wedged" \
+          -H "Priority: high" -H "Tags: warning" \
+          -d "$1" "$NTFY_TOPIC_URL" || echo "atticd-watchdog: ntfy push failed" >&2
+      }
+
       pid=$(systemctl show atticd -p MainPID --value)
       blocked=$(cat /proc/"$pid"/task/*/stat 2>/dev/null | awk '$3 == "D" {n++} END {print n+0}')
       [ -n "$blocked" ] || blocked=0
@@ -1149,6 +1183,18 @@
       chmod 0644 "$out"
       mv "$out" /var/lib/node_exporter/textfile/attic.prom
       trap - EXIT
+
+      if [ "$blocked" -ge "$threshold" ]; then
+        streak=$(( $(cat "$state/streak" 2>/dev/null || echo 0) + 1 ))
+        echo "$streak" > "$state/streak"
+        if [ "$streak" -ge 2 ] && [ ! -e "$state/alerted" ]; then
+          : > "$state/alerted"
+          alert "atticd on nas: $blocked threads blocked in I/O for $streak consecutive samples (threshold $threshold). The Nix cache answers narinfo but stalls NAR bodies, and a restart will not clear it - reboot nas."
+        fi
+      else
+        echo 0 > "$state/streak"
+        rm -f "$state/alerted"
+      fi
 
       systemctl is-active --quiet atticd || exit 0
       code=$(${lib.getExe pkgs.curl} -s -o /dev/null -m 15 -w '%{http_code}' \
