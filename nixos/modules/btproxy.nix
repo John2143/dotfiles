@@ -24,8 +24,14 @@ let
       ":${toString cfg.port}"
       "-backend"
       cfg.backend
+    ]
+    # Left out when the adapter is pinned by address: the wrapper supplies the
+    # resolved index.
+    ++ lib.optionals (cfg.adapterMac == "") [
       "-adapter"
       cfg.adapter
+    ]
+    ++ [
       "-name"
       cfg.name
     ]
@@ -40,6 +46,38 @@ let
       "-bluetoothd-restart"
       "systemctl restart bluetooth"
     ];
+
+  # btproxy takes an hciN index, not an address, and the index shifts when a
+  # second radio is present, so resolve the configured address at start. Same
+  # btmgmt lookup shared-configuration.nix uses to power a controller off.
+  resolveAdapter = pkgs.writeShellApplication {
+    name = "btproxy-adapter";
+    runtimeInputs = [
+      pkgs.bluez
+      pkgs.gawk
+    ];
+    text = ''
+      want="$1"
+      shift
+      idx=$(btmgmt info | awk -v want="$want" '
+        /^hci[0-9]+:/ { i = $1; sub(/^hci/, "", i); sub(/:$/, "", i); next }
+        /^[ \t]+addr / { if (toupper($2) == toupper(want)) { print i; exit } }
+      ')
+      if [ -z "$idx" ]; then
+        echo "btproxy: no Bluetooth adapter with address $want" >&2
+        exit 1
+      fi
+      exec ${cfg.package}/bin/btproxy -adapter "hci$idx" "$@"
+    '';
+  };
+
+  # The wrapper takes the address, resolves it, and forwards the rest.
+  execStart =
+    if cfg.adapterMac == ""
+    then "${cfg.package}/bin/btproxy ${lib.escapeShellArgs args}"
+    else "${resolveAdapter}/bin/btproxy-adapter ${
+      lib.escapeShellArgs ([ cfg.adapterMac ] ++ args)
+    }";
 
   # Same shape as matter-server on big: allow only cluster sources, so the
   # proxy API is not reachable from the LAN.
@@ -70,7 +108,22 @@ in {
     adapter = lib.mkOption {
       type = lib.types.str;
       default = "hci0";
-      description = "Adapter to serve, or a comma-separated list.";
+      description = ''
+        Adapter to serve, or a comma-separated list. Ignored when `adapterMac`
+        is set.
+      '';
+    };
+
+    adapterMac = lib.mkOption {
+      type = lib.types.str;
+      default = "";
+      example = "04:D3:B0:87:47:8A";
+      description = ''
+        Pin the adapter by Bluetooth address instead of by `hciN`. btproxy
+        takes an index, and the index shifts when a second radio is present,
+        so the address is resolved to an index with `btmgmt` at start. When
+        set, this replaces `adapter`.
+      '';
     };
 
     port = lib.mkOption {
@@ -135,9 +188,7 @@ in {
         "bluetooth.service"
       ];
       serviceConfig = {
-        ExecStart = "${cfg.package}/bin/btproxy ${
-          lib.escapeShellArgs args
-        }";
+        ExecStart = execStart;
         Restart = "always";
         RestartSec = 5;
 

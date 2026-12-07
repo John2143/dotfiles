@@ -95,19 +95,14 @@
   ];
 
   services.udev.extraRules = ''
+    # The Realtek dongle (0b05:190e) keeps the paired devices: the MacBook, the
+    # iPhone and the iPad are bonded to its controller, and BlueFerry pins it.
+    # It stays powered and autosuspend-off (see boot.kernelParams above).
+    #
+    # The onboard Intel radio (8087:0aa7) is left authorized rather than
+    # deauthorized as it used to be: it is no longer idle, it is btproxy's
+    # adapter, pinned by address in services.btproxy below.
     ACTION=="add|change", SUBSYSTEM=="usb", ATTR{idVendor}=="0b05", ATTR{idProduct}=="190e", TEST=="power/control", ATTR{power/control}="on"
-
-    # The onboard Intel radio (8087:0aa7, the "arch(in" controller) is never
-    # used: it has no bonded devices, every device lives on the USB dongle, and
-    # only the dongle reports the "Arch" alias. Powering it off after the fact
-    # does not hold — blueman's PowerManager iterates every adapter and
-    # re-powers them (2026-11-20 21:13:10, two minutes after btmgmt-off ran).
-    # While it is up, paired phones page it, BlueZ spawns transient
-    # /org/bluez/hci1/dev_* objects, blueman throws KeyError on each Connected
-    # change, and iOS raises a pairing prompt over and over. Deauthorize the
-    # USB device instead, so no hci1 ever exists. The same card's Wi-Fi is PCIe
-    # (0000:06:00.0), so this touches Bluetooth only.
-    ACTION=="add|change", SUBSYSTEM=="usb", ATTR{idVendor}=="8087", ATTR{idProduct}=="0aa7", ATTR{authorized}="0"
   '';
 
   # Panic dumps in reserved RAM: efivarfs is 192K with ~136K free here, too
@@ -241,11 +236,21 @@
   # iPhone messages/contacts/notifications over Bluetooth (MAP/PBAP/ANCS).
   services.blueferry.enable = true;
 
+  # shared-configuration.nix powers off the Intel radio by address
+  # (btmgmt-off, 04:D3:B0:87:47:8A) to keep blueman and iOS away from an unused
+  # second adapter. That adapter is btproxy's now, so drop the oneshot and the
+  # wants= that pulls it in after every bluetoothd start.
+  systemd.services.bluetooth-hci1-off.enable = lib.mkForce false;
+  systemd.services.bluetooth.wants = lib.mkForce [];
+
   # Bluetooth proxy for the HA pod. BlueFerry keeps bluetoothd, so the backend
   # auto-selects BlueZ and shares the adapter instead of taking it exclusively.
   services.btproxy = {
     enable = true;
-    adapter = "hci0";
+    # The onboard Intel radio (the AC 3168's Bluetooth). Pinned by address:
+    # the dongle keeps the paired devices, and the index this radio gets
+    # depends on which USB bus probes first.
+    adapterMac = "04:D3:B0:87:47:8A";
     area = "Office";
     # The HA pod lives in another netns; its traffic can arrive masqueraded as
     # the closet node address.
