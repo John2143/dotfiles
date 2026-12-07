@@ -101,6 +101,11 @@ let
           signal_bar
           hass_notify bedroom-light "Bedroom Light" "Toggled"
           ;;
+        light-amaran)
+          hass_post light/toggle '{"entity_id":"light.john_bedroom_amaran_halo_300x_1"}'
+          signal_bar
+          hass_notify amaran "amaran Halo 300x" "Toggled"
+          ;;
         dyson-fan)
           hass_post fan/toggle '{"entity_id":"fan.k3b_us_pga0539a"}'
           signal_bar
@@ -112,7 +117,7 @@ let
           hass_notify desk-light "Desk Light" "Toggled"
           ;;
         *)
-          echo "Usage: hass-macro {thermostat-down|thermostat-up|thermostat-toggle|ac-toggle|fan-toggle|light-lamp|light-dresser|light-ac|light-bedroom|dyson-fan|desk-light}" >&2
+          echo "Usage: hass-macro {thermostat-down|thermostat-up|thermostat-toggle|ac-toggle|fan-toggle|light-lamp|light-dresser|light-ac|light-bedroom|light-amaran|dyson-fan|desk-light}" >&2
           exit 1
           ;;
       esac
@@ -202,6 +207,7 @@ in {
         f   = "f19";      # thermostat toggle (thermostat-toggle)
         g   = "C-A-f19";  # fan toggle (fan-toggle)
         "5" = "M-f18";    # light: bedroom overhead (light-bedroom)
+        "2" = "A-f21";    # light: amaran Halo 300x (light-amaran)
         "3" = "f21";      # Dyson fan toggle (dyson-fan)
         "4" = "C-f21";    # desk light toggle (desk-light)
         #
@@ -244,6 +250,7 @@ in {
     # Macro pad F21 group — Home Assistant toggles
     { _args = ["F21" (mkLua ''hl.dsp.exec_cmd("hass-macro dyson-fan")'')]; }
     { _args = ["CTRL + F21" (mkLua ''hl.dsp.exec_cmd("hass-macro desk-light")'')]; }
+    { _args = ["ALT + F21" (mkLua ''hl.dsp.exec_cmd("hass-macro light-amaran")'')]; }
     #
     # ── Adding a new macropad bind? ──────────────────────────────────
     # 1. Add the keyd mapping above (physical key → F-key + modifier).
