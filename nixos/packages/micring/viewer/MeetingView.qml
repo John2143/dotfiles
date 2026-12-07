@@ -44,6 +44,8 @@ Item {
   // scrolls; autoScrolling marks the view's own moves so they don't count.
   property bool follow: true
   property bool autoScrolling: false
+  // The block whose segments are open for editing; -1 = none.
+  property int editingIndex: -1
 
   // Playback runs in voxtype's own player process (this Quickshell has no
   // QtMultimedia); the viewer starts and stops it through the CLI and polls
@@ -179,6 +181,8 @@ Item {
   }
 
   function handleKey(e) {
+    // The editor's text areas own the keys while it is open.
+    if (editingIndex >= 0) return
     var ctrl = (e.modifiers & Qt.ControlModifier) !== 0
     var shift = (e.modifiers & Qt.ShiftModifier) !== 0
     var last = lastIndex()
@@ -219,6 +223,12 @@ Item {
       openNeighbour(payload ? payload.prev_id : null)
     } else if (e.text === "]") {
       openNeighbour(payload ? payload.next_id : null)
+    } else if (e.text === "e") {
+      startEdit(selEnd)
+    } else if (e.text === "h") {
+      toggleHighlight(blockAt(selEnd))
+    } else if (e.text === "a") {
+      openNote(selEnd)
     } else if (e.text === "c") {
       copySelection()
     } else if (e.key === Qt.Key_Escape) {
@@ -298,6 +308,147 @@ Item {
       return
     }
     copyRange(selFrom(), selTo())
+  }
+
+  function blockAt(i) {
+    return payload && payload.blocks && i >= 0 && i < payload.blocks.length ? payload.blocks[i] : null
+  }
+
+  function segmentOf(b, id) {
+    for (var i = 0; i < b.segments.length; i++)
+      if (b.segments[i].id === id) return b.segments[i]
+    return null
+  }
+
+  // User text always follows "--", so a line or note starting with "-" is
+  // not taken for an option.
+  function annotateCommand(segId, text, highlight) {
+    var command = [vox, "meeting", "annotate", resolvedId, String(segId)]
+    if (highlight) command.push("--highlight")
+    if (text !== "") command.push("--", text)
+    return command
+  }
+
+  function removeAnnotationCommand(segId) {
+    return [vox, "meeting", "annotate", resolvedId, String(segId), "--remove"]
+  }
+
+  function startEdit(i) {
+    if (!blockAt(i)) return
+    editingIndex = i
+  }
+
+  function finishEdit() {
+    editingIndex = -1
+    forceActiveFocus()
+  }
+
+  // texts lines up with b.segments; only changed, non-empty ones are saved.
+  function saveEdit(b, texts) {
+    var commands = []
+    var skipped = false
+    for (var i = 0; i < b.segments.length; i++) {
+      var t = String(texts[i]).trim()
+      if (t === "") {
+        skipped = true
+        continue
+      }
+      if (t !== b.segments[i].text)
+        commands.push([vox, "meeting", "edit", resolvedId, String(b.segments[i].id), "--", t])
+    }
+    finishEdit()
+    if (skipped) flashStatus("Empty lines are not saved")
+    if (commands.length) runActions(commands)
+  }
+
+  function resetEdits(b) {
+    var commands = []
+    for (var i = 0; i < b.segments.length; i++) {
+      if (b.segments[i].edited)
+        commands.push([vox, "meeting", "edit", resolvedId, String(b.segments[i].id), "--reset"])
+    }
+    if (commands.length) runActions(commands)
+  }
+
+  function toggleHighlight(b) {
+    if (!b) return
+    var commands = []
+    if (b.highlight) {
+      // Clear every highlighted segment, keeping any note it carries.
+      for (var i = 0; i < b.segments.length; i++) {
+        var s = b.segments[i]
+        if (!s.highlight) continue
+        commands.push(s.annotation !== "" ? annotateCommand(s.id, s.annotation, false)
+          : removeAnnotationCommand(s.id))
+      }
+    } else {
+      commands.push(annotateCommand(b.annotation_segment, b.annotation, true))
+    }
+    runActions(commands)
+  }
+
+  function openNote(i) {
+    var b = blockAt(i)
+    if (!b) return
+    notePopup.block = b
+    noteField.text = b.annotation
+    notePopup.open()
+  }
+
+  function commitNote() {
+    var b = notePopup.block
+    var text = noteField.text.trim()
+    notePopup.close()
+    if (!b) return
+    if (text === "") {
+      if (b.annotation !== "") removeNote(b)
+      return
+    }
+    if (text === b.annotation) return
+    var s = segmentOf(b, b.annotation_segment)
+    runActions([annotateCommand(b.annotation_segment, text, !!(s && s.highlight))])
+  }
+
+  function removeNote(b) {
+    var s = segmentOf(b, b.annotation_segment)
+    if (s && s.highlight) runActions([annotateCommand(b.annotation_segment, "", true)])
+    else runActions([removeAnnotationCommand(b.annotation_segment)])
+  }
+
+  function lineMenuItems(b) {
+    var items = [
+      { key: "play", label: "Play from here" },
+      { key: "copy", label: "Copy line" },
+      { key: "copytime", label: "Copy line with time" },
+      { key: "copyrest", label: "Copy from here to end" },
+      { key: "edit", label: "Edit text…" }
+    ]
+    if (b.edited) items.push({ key: "reset", label: "Reset edits" })
+    items.push({ key: "highlight", label: b.highlight ? "Remove highlight" : "Highlight" })
+    items.push({ key: "note", label: b.annotation !== "" ? "Edit note…" : "Add note…" })
+    if (b.annotation !== "") items.push({ key: "unnote", label: "Remove note" })
+    items.push({ key: "speaker", label: "Move to speaker…" })
+    return items
+  }
+
+  function lineAction(key, row) {
+    var b = blockAt(row)
+    lineMenu.close()
+    if (!b) return
+    if (key === "play") playAt(b.start_ms)
+    else if (key === "copy") copyText(b.text)
+    else if (key === "copytime") copyText(lineWithTime(b))
+    else if (key === "copyrest") copyRange(row, lastIndex())
+    else if (key === "edit") startEdit(row)
+    else if (key === "reset") resetEdits(b)
+    else if (key === "highlight") toggleHighlight(b)
+    else if (key === "note") openNote(row)
+    else if (key === "unnote") removeNote(b)
+    else if (key === "speaker") {
+      speakerMenu.block = b
+      speakerMenu.newField = ""
+      speakerMenu.open()
+    }
   }
 
   function copyAs(format) {
@@ -418,6 +569,7 @@ Item {
     selEnd = -1
     restoreMs = -1
     if (findOpen) closeFind()
+    editingIndex = -1
     reload()
   }
   Component.onCompleted: reload()
@@ -847,6 +999,14 @@ Item {
           border.color: root.theme ? root.theme.c("yellow") : "#f9e2af"
         }
 
+        // A highlighted line gets a yellow bar down its left edge.
+        Rectangle {
+          width: 3
+          height: parent.height
+          visible: rowItem.modelData.highlight
+          color: root.theme ? root.theme.c("yellow") : "#f9e2af"
+        }
+
         Row {
           id: columns
           anchors.top: parent.top
@@ -862,17 +1022,30 @@ Item {
             width: columns.width * 0.62
             spacing: 3
 
-            Text {
-              text: rowItem.modelData.speaker_id
-              color: root.colourOf(rowItem.modelData.speaker_id)
-              font.pixelSize: 12
-              font.bold: true
+            Row {
+              spacing: 0
+
+              Text {
+                text: rowItem.modelData.speaker_id
+                color: root.colourOf(rowItem.modelData.speaker_id)
+                font.pixelSize: 12
+                font.bold: true
+              }
+
+              Text {
+                anchors.verticalCenter: parent.verticalCenter
+                visible: rowItem.modelData.edited
+                text: " · edited"
+                color: root.faint
+                font.pixelSize: 11
+              }
             }
 
             TextEdit {
               id: lineText
               width: leftColumn.width
               height: contentHeight
+              visible: rowItem.index !== root.editingIndex
               text: rowItem.modelData.text
               readOnly: true
               selectByMouse: true
@@ -898,6 +1071,91 @@ Item {
                   root.handleKey(event)
                 }
               }
+
+              // Double-click opens the editor.
+              TapHandler {
+                onDoubleTapped: root.startEdit(rowItem.index)
+              }
+            }
+
+            // One text box per transcript segment of this line.
+            Loader {
+              width: leftColumn.width
+              active: rowItem.index === root.editingIndex
+              visible: active
+              onLoaded: item.focusFirst()
+
+              sourceComponent: Column {
+                id: editColumn
+                spacing: 4
+
+                function texts() {
+                  var out = []
+                  for (var i = 0; i < areas.count; i++) out.push(areas.itemAt(i).text)
+                  return out
+                }
+                function save() { root.saveEdit(rowItem.modelData, texts()) }
+                function focusFirst() { if (areas.count > 0) areas.itemAt(0).forceActiveFocus() }
+
+                Repeater {
+                  id: areas
+                  model: rowItem.modelData.segments
+
+                  C.TextArea {
+                    required property var modelData
+                    width: editColumn.width
+                    text: modelData.text
+                    wrapMode: TextEdit.Wrap
+                    selectByMouse: true
+                    color: root.fg
+                    font.pixelSize: 14
+                    background: Rectangle {
+                      color: root.panelColour
+                      radius: 4
+                    }
+
+                    Keys.onPressed: function (event) {
+                      var enter = event.key === Qt.Key_Return || event.key === Qt.Key_Enter
+                      if (enter && (event.modifiers & Qt.ControlModifier)) {
+                        editColumn.save()
+                        event.accepted = true
+                      } else if (event.key === Qt.Key_Escape) {
+                        root.finishEdit()
+                        event.accepted = true
+                      }
+                    }
+                  }
+                }
+
+                Row {
+                  spacing: 6
+
+                  FlatButton {
+                    label: "Save (Ctrl+Enter)"
+                    textColour: root.fg
+                    normal: root.panelColour
+                    hovered: root.hoverColour
+                    onClicked: editColumn.save()
+                  }
+                  FlatButton {
+                    label: "Cancel (Esc)"
+                    textColour: root.fg
+                    normal: root.panelColour
+                    hovered: root.hoverColour
+                    onClicked: root.finishEdit()
+                  }
+                }
+              }
+            }
+
+            Text {
+              width: leftColumn.width
+              visible: rowItem.modelData.annotation !== ""
+              text: "Note: " + rowItem.modelData.annotation
+              color: root.dim
+              font.italic: true
+              font.pixelSize: 12
+              wrapMode: Text.Wrap
             }
           }
 
@@ -951,9 +1209,8 @@ Item {
           onPressed: function (mouse) {
             var i = rowItem.index
             if (mouse.button === Qt.RightButton) {
-              speakerMenu.block = rowItem.modelData
-              speakerMenu.newField = ""
-              speakerMenu.open()
+              lineMenu.row = i
+              lineMenu.open()
             } else if (mouse.modifiers & Qt.ControlModifier) {
               if (root.selAnchor === i && root.selEnd === i) {
                 root.selAnchor = -1
@@ -974,6 +1231,90 @@ Item {
         }
       }
     }
+  }
+
+  C.Popup {
+    id: lineMenu
+    parent: root
+    x: (root.width - width) / 2
+    y: (root.height - height) / 2
+    padding: 10
+    modal: true
+    focus: true
+    background: Rectangle {
+      color: root.background
+      radius: 8
+      border.color: root.faint
+    }
+    property int row: -1
+    readonly property var block: root.blockAt(row)
+
+    Column {
+      width: 240
+      spacing: 4
+
+      Text {
+        text: lineMenu.block ? root.clockOf(lineMenu.block.start_ms) + " · " + lineMenu.block.speaker_id : ""
+        color: root.dim
+        font.pixelSize: 11
+      }
+
+      Repeater {
+        model: lineMenu.block ? root.lineMenuItems(lineMenu.block) : []
+
+        FlatButton {
+          required property var modelData
+          width: 240
+          label: modelData.label
+          textColour: root.fg
+          normal: root.panelColour
+          hovered: root.hoverColour
+          onClicked: root.lineAction(modelData.key, lineMenu.row)
+        }
+      }
+    }
+    onClosed: root.forceActiveFocus()
+  }
+
+  C.Popup {
+    id: notePopup
+    parent: root
+    width: 360
+    height: 92
+    x: (root.width - width) / 2
+    y: (root.height - height) / 2
+    modal: true
+    focus: true
+    background: Rectangle {
+      color: root.background
+      radius: 8
+      border.color: root.faint
+    }
+    property var block: null
+
+    Column {
+      anchors.fill: parent
+      anchors.margins: 10
+      spacing: 6
+
+      Text {
+        text: "Note on this line"
+        color: root.dim
+        font.pixelSize: 11
+      }
+
+      C.TextField {
+        id: noteField
+        width: parent.width
+        height: 28
+        color: root.fg
+        font.pixelSize: 13
+        onAccepted: root.commitNote()
+      }
+    }
+
+    onOpened: noteField.forceActiveFocus()
+    onClosed: root.forceActiveFocus()
   }
 
   C.Popup {
