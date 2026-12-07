@@ -1135,8 +1135,13 @@ Item {
                 }
               }
 
-              // Double-click opens the editor.
+              // A click on the text plays from the start of the line, like a
+              // click on its timestamp; a drag still selects text. The
+              // double-click opens the editor and delays the single tap past
+              // the double-tap interval, so editing is not also a seek.
               TapHandler {
+                acceptedButtons: Qt.LeftButton
+                onSingleTapped: root.playAt(rowItem.modelData.start_ms)
                 onDoubleTapped: root.startEdit(rowItem.index)
               }
             }
