@@ -150,6 +150,11 @@ spec:
   valuesContent: |
     # Pinned above the k3s-bundled 3.7.15 for 3.7.16-3.7.18's 7 advisories (board #228).
     # Remove once k3s ships Traefik >= 3.7.19.
+    # 3.7.19 is built with Go 1.24, which refuses the GODEBUG=tlskyber=0 environment
+    # the Deployment had carried since 3.7.4 (the binary panics at startup). It was
+    # never chart-rendered, so it was removed directly with
+    #   kubectl -n kube-system set env deploy/traefik -c traefik GODEBUG-
+    # Nothing in this file or the chart re-adds it; do not put it back.
     image:
       tag: "3.7.19"
     logs:
