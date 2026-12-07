@@ -712,7 +712,7 @@ Item {
       spacing: 8
 
       Text {
-        width: Math.max(120, titleRow.width - actions.width - 8)
+        width: titleRow.width - actions.width - 8
         text: root.payload && root.payload.title ? root.payload.title : "micring"
         color: root.fg
         font.pixelSize: 18
@@ -727,9 +727,17 @@ Item {
         }
       }
 
-      Row {
+      // Wraps onto a second line in a narrow window instead of running past
+      // the right edge; the title keeps at least 200 px.
+      Flow {
         id: actions
         spacing: 6
+        width: Math.min(fullWidth, titleRow.width - 208)
+        readonly property real fullWidth: {
+          var w = 0
+          for (var i = 0; i < children.length; i++) w += children[i].implicitWidth
+          return w + spacing * Math.max(0, children.length - 1)
+        }
 
         FlatButton {
           label: "‹ Older"
