@@ -77,12 +77,41 @@ has a transport bar under the speaker chips:
   timestamp, or a point in a line's waveform, plays from there too.
 
 While audio plays, the current line is tinted and scrolled into view, and its waveform shows
-a playhead. The viewer drives `voxtype meeting play <id> --at <s> --track <t>` and polls
+a playhead. Scrolling while it plays stops the view following; **Follow** brings it back. The
+viewer drives `voxtype meeting play <id> --at <s> --track <t>` and polls
 `voxtype meeting play --status --json` twice a second; the position is wall clock since the
 player started, so it can drift slightly if the player stalls.
 
-**Close** stops the audio. Closing the window from the compositor does not — the viewer gets
-no signal — so run `voxtype meeting play --stop` (see Recovery).
+Closing the viewer in any way (**Close**, Esc, or the compositor's close) stops the audio and
+ends the viewer process; the next `micring view` starts a fresh one.
+
+### Viewer keys
+
+| Key | Action |
+|---|---|
+| Space | play / pause |
+| `j` / `k`, Down / Up | select the next / previous line (Shift extends the selection) |
+| Return | play from the selected line |
+| PageDown / PageUp | scroll a page |
+| Home / `g`, End / `G` | first / last line |
+| Left / Right | 5 s back / forward |
+| Ctrl+F or `/` | find in the transcript; `n` / `N` step through matches |
+| `[` / `]` | older / newer recording |
+| `c` or Ctrl+C | copy the selected lines as `[hh:mm:ss] Speaker: text` |
+| `e` | edit the selected line |
+| `h` | highlight / unhighlight the selected line |
+| `a` | add or edit a note on the selected line |
+| Esc | close find, else clear the selection, else close the viewer |
+
+Right-click a line for its menu: play, copy (the line, with its time, or from there to the
+end), edit, reset edits, highlight, note, and move to another speaker. Ctrl+click selects one
+line and Shift+click extends; dragging inside a line still selects text. **Copy ▾** copies the
+whole transcript as text with times and speakers, plain text, Markdown, SRT or VTT. Editing
+(`e`, double-click, or the menu) shows one box per transcript segment; Ctrl+Enter saves through
+`voxtype meeting edit`, Esc cancels, and **Reset edits** brings back the transcribed text.
+Highlights and line notes are voxtype annotations; **Notes** edits the recording's notes
+(Ctrl+S saves), and clicking the title renames the recording. A search hit in the history
+panel opens at the matching line (`micring view <id> --at <ms>`).
 
 ## Invariants
 
@@ -208,12 +237,6 @@ micring hold transcribe 20261201-201500
 A transcription that died leaves a stale lock, which the next run replaces by itself; if
 `micring transcribe` says `Already transcribing` and nothing is running, delete
 `$XDG_RUNTIME_DIR/micring/transcribing`.
-
-Audio still playing after the viewer window was closed by the compositor:
-
-```
-voxtype meeting play --stop
-```
 
 Full rollback, without the switch: `sudo nixos-rebuild switch --rollback` returns to voxtype
 1.1.1 and drops the service, the widget and the keybinds at once, or revert the micring
