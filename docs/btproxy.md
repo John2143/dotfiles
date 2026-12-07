@@ -47,11 +47,12 @@ always take a device back.
 **A device must not be held by another controller.** The amaran Halo stopped advertising while the
 phone's mesh app held it, and no proxy could see it. Unpair/close the app when HA should have it.
 
-*Measured 2026-12-07 01:22, after the proxy moved to `arch`: HA reported `connection_attempts 1`,
-`connections_made 0` for `arch` and `70` / `0` for `office`, so the lamp was refusing both at that
-moment. The RSSI argument above still decides which adapter HA prefers, but "`arch` connects to it"
-has not been observed yet — check `connection_success_rate` on both proxies before removing the
-office entry.*
+*Measured across the cut-over (2026-12-07): at 01:22 HA reported `connection_attempts 1`,
+`connections_made 0` for `arch` against `70` / `0` for `office` — the lamp was unreachable then, so
+that reading proved nothing. By 01:43:56 `arch` had logged `connecting → connected mtu=250`, and HA
+reports `connections_made 1` with `connection_success_rate 100 %` for `arch` against `0 %` over 70
+attempts for `office`. The lamp reached through the Intel radio on the first completed attempt;
+nothing has completed on office's dongle.*
 
 **Capacity.** `-connections` is 3 slots per adapter by default and they add up per adapter; passive
 advertisements cost nothing. Only devices that need a GATT connection (lamps, locks) occupy a slot.
