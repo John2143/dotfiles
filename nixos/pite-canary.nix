@@ -104,6 +104,28 @@ in {
     };
   };
 
+  # ── wg-edge — the s1 edge slot's host metrics ─────────────────
+  # pite is s1's WireGuard peer 10.61.0.12 (s1's cloud-config is rendered with
+  # --peer <pite pubkey>@10.61.0.12). The slot never dials: its peers carry no
+  # Endpoint. pite dials the slot by name and re-resolves it, because a
+  # recreate usually changes the address.
+  networking.wireguard.interfaces.wg-edge = {
+    ips = ["10.61.0.12/24"];
+    privateKeyFile = "/var/lib/wireguard/wg-edge.key";
+    generatePrivateKeyFile = true;
+    allowedIPsAsRoutes = false;
+    peers = [
+      {
+        name = "s1";
+        publicKey = "TMoqc8XDaIOzmUL2rcy2rEY50yRn8JT8/8r/YvXXBl8=";
+        allowedIPs = ["10.61.0.1/32"];
+        endpoint = "s1.edge.2143.me:51820";
+        persistentKeepalive = 25;
+        dynamicEndpointRefreshSeconds = 300;
+      }
+    ];
+  };
+
   # ── Firewall — Prometheus + Alertmanager + Blackbox ────────────
   networking.firewall.allowedTCPPorts = [
     9090 # Prometheus
@@ -144,6 +166,30 @@ in {
               "vpin.local:9100" # vpin (Mullvad exit)
               "mirror.local:9100" # mirror
             ];
+          }
+        ];
+      }
+      # The s1 edge slot over wg-edge. cluster/node are what the status producer
+      # keys on (estate_snapshot.py CLOUD_NODES). The slot's hostname comes from
+      # cloud-init, so nodename is pinned to the slot name the pages show.
+      {
+        job_name = "edge-nodes";
+        static_configs = [
+          {
+            targets = ["10.61.0.1:9100"];
+            labels = {
+              cluster = "edge";
+              node = "s1";
+              site = "newark";
+            };
+          }
+        ];
+        metric_relabel_configs = [
+          {
+            source_labels = ["__name__"];
+            regex = "node_uname_info";
+            target_label = "nodename";
+            replacement = "s1";
           }
         ];
       }
@@ -415,7 +461,7 @@ in {
           - name: infrastructure
             rules:
               - alert: NodeDown
-                expr: 'up{job!="router-snmp"} == 0'
+                expr: 'up{job!~"router-snmp|edge-nodes"} == 0'
                 for: 5m
                 labels: { severity: critical }
                 annotations: { summary: "Node {{ $labels.instance }} is down" }
@@ -434,6 +480,11 @@ in {
                 for: 15m
                 labels: { severity: warning }
                 annotations: { summary: "platform wg-home / node-exporter probe failing on {{ $labels.instance }}" }
+              - alert: EdgeNodeDown
+                expr: 'up{job="edge-nodes"} == 0'
+                for: 30m
+                labels: { severity: warning }
+                annotations: { summary: "edge slot {{ $labels.node }} not scraped over wg-edge for 30m" }
               - alert: CertExpiring
                 expr: probe_ssl_earliest_cert_expiry - time() < 604800
                 labels: { severity: critical }
