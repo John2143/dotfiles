@@ -68,8 +68,9 @@ in {
   };
 
   # ── wg-home — platform node metrics to the home Mimir ──────────
-  # pite dials the two cloud voters; plat-home dials pite (it is behind the
-  # home NAT). Only node-exporter and the Mimir push proxy use this link.
+  # pite dials all three voters. The cloud voters use their public addresses;
+  # plat-home is reached on the home LAN because the router allows pite -> LAN
+  # new connections but not the reverse.
   networking.wireguard.useNetworkd = false;
   networking.wireguard.interfaces.wg-home = {
     ips = ["10.97.0.1/24"];
@@ -85,6 +86,9 @@ in {
       }
       // lib.optionalAttrs (n.publicIPv4 != null) {
         endpoint = "${n.publicIPv4}:51821";
+      }
+      // lib.optionalAttrs (name == "plat-home") {
+        endpoint = "192.168.5.50:51821";
       })
     wgHomePeers;
   };
