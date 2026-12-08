@@ -87,6 +87,17 @@ in {
         # family with no CIDR would listen on every address.
         "--kube-proxy-arg=nodeport-addresses=100.64.0.0/10,fd7a:115c:a1e0::/48"
         "--secrets-encryption"
+        # The built-in DenyServiceExternalIPs plugin closes the externalIPs
+        # Service surface (finding C3). k3s passes
+        # enable-admission-plugins=NodeRestriction by default and a bare flag
+        # REPLACES that default rather than appending, so NodeRestriction is
+        # re-listed. PodSecurity is listed explicitly for the same reason.
+        "--kube-apiserver-arg=enable-admission-plugins=NodeRestriction,PodSecurity,DenyServiceExternalIPs"
+        "--kube-apiserver-arg=audit-policy-file=/etc/rancher/k3s/audit-policy.yaml"
+        "--kube-apiserver-arg=audit-log-path=/var/lib/rancher/k3s/server/logs/audit.log"
+        "--kube-apiserver-arg=audit-log-maxage=30"
+        "--kube-apiserver-arg=audit-log-maxbackup=10"
+        "--kube-apiserver-arg=audit-log-maxsize=100"
         "--etcd-s3"
         "--etcd-s3-endpoint=${s3.endpoint}"
         "--etcd-s3-region=${s3.region}"
@@ -110,16 +121,63 @@ in {
     "net.ipv6.conf.all.forwarding" = 1;
   };
 
+  # Finding M4. Object-level audit stays inside the existing
+  # /var/lib/rancher/k3s/server/logs directory (max ~1.1 GB with the flags
+  # above). PolicyRule.Users/UserGroups use exact string equality, so the
+  # routine high-volume readers are silenced by group, not by glob.
+  environment.etc."rancher/k3s/audit-policy.yaml".text = ''
+    apiVersion: audit.k8s.io/v1
+    kind: Policy
+    omitStages: [RequestReceived]
+    rules:
+      - level: None
+        userGroups: ["system:nodes", "system:serviceaccounts:kube-system"]
+        verbs: [get, list, watch]
+      - level: None
+        userGroups: ["system:serviceaccounts:kube-system"]
+        resources:
+          - group: coordination.k8s.io
+            resources: [leases]
+          - group: ""
+            resources: [events]
+      - level: Metadata
+        resources:
+          - group: ""
+            resources: [secrets, configmaps]
+          - group: authentication.k8s.io
+            resources: [tokenreviews]
+      - level: RequestResponse
+        verbs: [create, update, patch, delete, deletecollection]
+        resources:
+          - group: rbac.authorization.k8s.io
+          - group: admissionregistration.k8s.io
+      - level: Request
+        verbs: [create, update, patch, delete, deletecollection]
+        resources:
+          - group: argoproj.io
+      - level: Metadata
+  '';
+
   networking.firewall.interfaces.wg-plat = {
     allowedTCPPorts = [2379 2380 6443 10250];
     allowedUDPPorts = [8472];
   };
   # A pod calling the API service or its own node's kubelet is DNATed to the
-  # node address and arrives on cni0, not on wg-plat.
-  networking.firewall.interfaces.cni0.allowedTCPPorts = [6443 10250];
-  # The owner's kubectl reaches plat-home over the LAN. Matched by source, not
-  # by interface name, which is not stable.
-  networking.firewall.extraCommands = lib.mkIf isHome ''
-    iptables -A nixos-fw -p tcp -s 192.168.5.0/24 --dport 6443 -j nixos-fw-accept
-  '';
+  # node address and arrives on cni0, not on wg-plat. Open 6443/10250 on
+  # nothing else: a flat `interfaces.cni0.allowedTCPPorts` would let a tenant
+  # pod reach the public kubelet and API ports through a pod-network source
+  # (finding M1). `-w` avoids the xtables lock collision with kube-proxy and
+  # kube-router: the firewall reloader runs under `set -e` and would otherwise
+  # run its stop script, dropping `-j nixos-fw` entirely.
+  networking.firewall.extraCommands = lib.mkMerge [
+    ''
+      iptables -w -A nixos-fw -i cni0 -d ${self.wgAddress} -p tcp -m multiport --dports 6443,10250 -j nixos-fw-accept
+      ip6tables -w -A nixos-fw -i cni0 -d ${self.wgAddress6} -p tcp -m multiport --dports 6443,10250 -j nixos-fw-accept
+    ''
+    # The owner's kubectl reaches plat-home over the LAN. Matched by source,
+    # not by interface name, which is not stable.
+    (lib.mkIf isHome ''
+      iptables -w -A nixos-fw -p tcp -s 192.168.5.0/24 --dport 6443 -j nixos-fw-accept
+    '')
+  ];
 }

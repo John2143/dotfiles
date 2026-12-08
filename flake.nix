@@ -173,7 +173,11 @@
         specialArgs = {
           inherit inputs;
           compName = name;
-          sshKeys = my-keys;
+          # Finding M6: the retired fleet-patch-ci key and the iPhone key stay
+          # out of the platform hosts. Everything else is unchanged.
+          sshKeys = builtins.filter
+            (k: !(nixpkgs.lib.hasSuffix "iphone" k || nixpkgs.lib.hasInfix "fleet-patch-ci" k))
+            my-keys;
         };
         modules = [
           agenix.nixosModules.default
