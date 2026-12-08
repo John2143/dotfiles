@@ -279,14 +279,14 @@ in {
           # cloud-argo stack, so these fail until then; PlatformTunnelDown
           # has the longer `for` and BlackboxProbeFailed excludes them.
           {
-            targets = ["10.97.0.11:9100"];
+            targets = ["10.97.0.11:9101"];
             labels = {
               cluster = "platform";
               site = "bos";
             };
           }
           {
-            targets = ["10.97.0.12:9100"];
+            targets = ["10.97.0.12:9101"];
             labels = {
               cluster = "platform";
               site = "contabo-use";

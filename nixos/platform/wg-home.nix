@@ -33,13 +33,13 @@ in {
       # Alloy pod -> node-exporter on the same node; cross-node scrapes arrive
       # on wg-plat (the k3s node identity), and KSM reaches the API VIP. The
       # wg-plat opening carries plat-home's node-exporter to the cloud Alloy.
-      interfaces.cni0.allowedTCPPorts = [6443 9100 10250];
-      interfaces.wg-plat.allowedTCPPorts = [2379 2380 6443 9100 10250];
+      interfaces.cni0.allowedTCPPorts = [6443 9101 10250];
+      interfaces.wg-plat.allowedTCPPorts = [2379 2380 6443 9101 10250];
     }
     // lib.optionalAttrs (self.wgHomeAddress != null) {
       # The cloud voter's provider firewall must forward this to the node.
       allowedUDPPorts = [51821];
       # Pite scrapes node-exporter across the tunnel.
-      interfaces.wg-home.allowedTCPPorts = [9100];
+      interfaces.wg-home.allowedTCPPorts = [9101];
     };
 }
