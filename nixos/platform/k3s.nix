@@ -11,7 +11,7 @@
   nodes = import ./nodes.nix;
   self = config.custom.platform;
   init = "plat-bos";
-  isHome = self.site == "bigp";
+  isHome = self.atHome;
   s3 = {
     endpoint = "s3.us-east-005.backblazeb2.com";
     region = "us-east-005";
@@ -59,12 +59,14 @@ in {
     disable = ["traefik" "servicelb"];
     nodeLabel =
       [
-        "2143.me/provider=${lib.head (lib.splitString "-" self.site)}"
+        "2143.me/provider=${self.provider}"
         "2143.me/site=${
           if isHome
           then "home"
           else "cloud"
         }"
+        "topology.kubernetes.io/region=${self.topologyRegion}"
+        "topology.kubernetes.io/zone=${self.topologyZone}"
       ]
       ++ lib.optional self.edge "2143.me/edge=true";
     nodeTaint = lib.optional isHome "2143.me/home=true:NoSchedule";
