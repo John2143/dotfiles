@@ -6,6 +6,15 @@
 # read wgAddress. Addresses are static; none of the three uses DHCP for its
 # real configuration (the installers do, briefly).
 #
+#   provider    Hosting provider, rendered as the 2143.me/provider label.
+#   atHome      Runs on the home hypervisor (bigp): labelled 2143.me/site=home,
+#               tainted so cloud workloads stay off it, and its API reachable
+#               from the LAN.
+#   qemuGuest   Enable the QEMU guest agent. Only plat-home, whose hypervisor
+#               is ours, is verified from outside.
+#   topologyRegion/topologyZone  Standard topology.kubernetes.io labels: the
+#               coarse group all three share, and each node's failure domain.
+#
 #   publicIPv4  null unless the node is a public edge (the two cloud voters).
 #   wgAddress   wg-plat mesh address: k3s --node-ip/--advertise-address and
 #               the flannel VXLAN interface live here, so this is the node's
@@ -32,7 +41,7 @@
 #               link-local to the home LAN only.
 {
   plat-bos = {
-    site = "hostinger-bos";
+    provider = "hostinger";
     topologyRegion = "us-east";
     topologyZone = "bos";
     publicIPv4 = "2.25.220.79";
@@ -58,7 +67,9 @@
   };
 
   plat-home = {
-    site = "bigp";
+    provider = "proxmox";
+    atHome = true;
+    qemuGuest = true;
     topologyRegion = "us-east";
     topologyZone = "dc";
     publicIPv4 = null;
@@ -83,7 +94,7 @@
   # fe80::1 comes from the cloud-init netplan captured at install, not a live
   # probe, so N2's dead-man timer is what proves it.
   plat-nyc = {
-    site = "contabo-us-east";
+    provider = "contabo";
     topologyRegion = "us-east";
     topologyZone = "nyc";
     publicIPv4 = "31.132.60.154";

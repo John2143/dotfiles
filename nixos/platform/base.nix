@@ -15,9 +15,19 @@
   cfg = config.custom.platform;
 in {
   options.custom.platform = {
-    site = lib.mkOption {
+    provider = lib.mkOption {
       type = lib.types.str;
-      description = "Where the node actually runs (provider and region, or bigp).";
+      description = "Hosting provider, rendered verbatim as the 2143.me/provider label.";
+    };
+    atHome = lib.mkOption {
+      type = lib.types.bool;
+      default = false;
+      description = "Runs on the home hypervisor: labelled 2143.me/site=home, tainted so cloud workloads stay off it, and its API reachable from the LAN.";
+    };
+    qemuGuest = lib.mkOption {
+      type = lib.types.bool;
+      default = false;
+      description = "Enable the QEMU guest agent. Only the node whose hypervisor is ours wants it.";
     };
     topologyRegion = lib.mkOption {
       type = lib.types.str;
@@ -193,7 +203,7 @@ in {
     };
     # Only plat-home is a guest of bigp, where H6 verifies the agent from
     # outside; on the cloud voters it is just another root-level socket.
-    services.qemuGuest.enable = cfg.site == "bigp";
+    services.qemuGuest.enable = cfg.qemuGuest;
 
     # No link-local name resolution on a public host: nothing on the platform
     # uses LLMNR or mDNS, and both listeners otherwise answer on 5355/5353.
