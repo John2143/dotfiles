@@ -26,9 +26,14 @@
         profile = "${pkgs.firejail}/etc/firejail/chromium.profile";
       };
 
+      # Discord renders on Wayland, so screen sharing captures through the
+      # XDG ScreenCast portal. The stock profile filters the sandboxed session
+      # bus down to org.freedesktop.Notifications, which leaves the portal
+      # invisible and screen share silently returns no sources.
       discord = {
         executable = "${pkgs.discord}/bin/discord";
         profile = "${pkgs.firejail}/etc/firejail/discord.profile";
+        extraArgs = ["--dbus-user.talk=org.freedesktop.portal.Desktop"];
       };
     };
   };
