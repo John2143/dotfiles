@@ -19,6 +19,14 @@ in {
       type = lib.types.str;
       description = "Where the node actually runs (provider and region, or bigp).";
     };
+    topologyRegion = lib.mkOption {
+      type = lib.types.str;
+      description = "topology.kubernetes.io/region — the coarse geographic group; all three nodes are us-east.";
+    };
+    topologyZone = lib.mkOption {
+      type = lib.types.str;
+      description = "topology.kubernetes.io/zone — this node's failure domain; unique within the region.";
+    };
     publicIPv4 = lib.mkOption {
       type = lib.types.nullOr lib.types.str;
       default = null;
