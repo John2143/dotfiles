@@ -95,6 +95,23 @@ in {
         # Twice a day for two weeks, locally and in the bucket.
         "--etcd-s3-retention=28"
         "--etcd-snapshot-retention=28"
+
+        # C3: DenyServiceExternalIPs closes the last path by which a Service can
+        # make every node answer for an arbitrary address (the VAP guards only
+        # tenant namespaces). k3s sets enable-admission-plugins=NodeRestriction
+        # by default and a kube-apiserver flag REPLACES that default rather than
+        # appending to it, so NodeRestriction is re-listed; upstream's built-ins
+        # already include PodSecurity, which is named for the same reason.
+        "--kube-apiserver-arg=enable-admission-plugins=NodeRestriction,PodSecurity,DenyServiceExternalIPs"
+
+        # M4: the audit policy is a file on the node, so the apiserver needs a
+        # path and rotation bounds. /var/lib/rancher/k3s/server/logs is created
+        # by the apiserver itself.
+        "--kube-apiserver-arg=audit-policy-file=/etc/rancher/k3s/audit-policy.yaml"
+        "--kube-apiserver-arg=audit-log-path=/var/lib/rancher/k3s/server/logs/audit.log"
+        "--kube-apiserver-arg=audit-log-maxage=30"
+        "--kube-apiserver-arg=audit-log-maxbackup=10"
+        "--kube-apiserver-arg=audit-log-maxsize=100"
       ]
       ++ map (s: "--tls-san=${s}") sans;
   };
@@ -104,6 +121,42 @@ in {
     after = ["wireguard-wg-plat.service"];
     wants = ["wireguard-wg-plat.service"];
   };
+
+  # M4: what the apiserver records. userGroups is used instead of users
+  # because PolicyRule.Users matches exact strings, not globs, and every
+  # component here authenticates as a group.
+  environment.etc."rancher/k3s/audit-policy.yaml".text = ''
+    apiVersion: audit.k8s.io/v1
+    kind: Policy
+    omitStages: [RequestReceived]
+    rules:
+      - level: None
+        userGroups: ["system:nodes", "system:serviceaccounts:kube-system"]
+        verbs: [get, list, watch]
+      - level: None
+        userGroups: ["system:serviceaccounts:kube-system"]
+        resources:
+          - group: coordination.k8s.io
+            resources: [leases]
+          - group: ""
+            resources: [events]
+      - level: Metadata
+        resources:
+          - group: ""
+            resources: [secrets, configmaps]
+          - group: authentication.k8s.io
+            resources: [tokenreviews]
+      - level: RequestResponse
+        verbs: [create, update, patch, delete, deletecollection]
+        resources:
+          - group: rbac.authorization.k8s.io
+          - group: admissionregistration.k8s.io
+      - level: Request
+        verbs: [create, update, patch, delete, deletecollection]
+        resources:
+          - group: argoproj.io
+      - level: Metadata
+  '';
 
   boot.kernel.sysctl = {
     "net.ipv4.ip_forward" = 1;
@@ -115,11 +168,24 @@ in {
     allowedUDPPorts = [8472];
   };
   # A pod calling the API service or its own node's kubelet is DNATed to the
-  # node address and arrives on cni0, not on wg-plat.
-  networking.firewall.interfaces.cni0.allowedTCPPorts = [6443 10250];
-  # The owner's kubectl reaches plat-home over the LAN. Matched by source, not
-  # by interface name, which is not stable.
-  networking.firewall.extraCommands = lib.mkIf isHome ''
-    iptables -A nixos-fw -p tcp -s 192.168.5.0/24 --dport 6443 -j nixos-fw-accept
-  '';
+  # node address and arrives on cni0, not on wg-plat. M1: this used to open
+  # 6443/10250 to every source on cni0, so any pod could reach any node's
+  # kubelet. The rule now names the node's own mesh address, which is what a
+  # DNATed API or kubelet call resolves to. -w keeps a firewall reload from
+  # dying on the xtables lock that kube-proxy and kube-router take.
+  #
+  # The operative fix for *tenant* pods is the egress NetworkPolicy in the
+  # tenant chart (charts/tenant/templates/baseline.yaml): kube-router ACCEPTs
+  # networkpolicy-permitted pod traffic in INPUT before nixos-fw runs.
+  networking.firewall.extraCommands = lib.mkMerge [
+    ''
+      iptables -w -A nixos-fw -i cni0 -d ${self.wgAddress} -p tcp -m multiport --dports 6443,10250 -j nixos-fw-accept
+      ip6tables -w -A nixos-fw -i cni0 -d ${self.wgAddress6} -p tcp -m multiport --dports 6443,10250 -j nixos-fw-accept
+    ''
+    # The owner's kubectl reaches plat-home over the LAN. Matched by source, not
+    # by interface name, which is not stable.
+    (lib.mkIf isHome ''
+      iptables -w -A nixos-fw -p tcp -s 192.168.5.0/24 --dport 6443 -j nixos-fw-accept
+    '')
+  ];
 }

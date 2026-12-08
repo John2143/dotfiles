@@ -173,7 +173,11 @@
         specialArgs = {
           inherit inputs;
           compName = name;
-          sshKeys = my-keys;
+          # M6: the platform nodes get only the interactive keys. The
+          # fleet-patch-ci and iphone keys stay in the workstation's list.
+          sshKeys = builtins.filter
+            (k: !(nixpkgs.lib.hasSuffix "iphone" k || nixpkgs.lib.hasInfix "fleet-patch-ci" k))
+            my-keys;
         };
         modules = [
           agenix.nixosModules.default

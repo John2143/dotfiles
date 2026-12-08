@@ -42,8 +42,10 @@ in {
     };
 
     networking.firewall = {
-      allowedTCPPorts = [80 443 8443];
-      allowedUDPPorts = [3478 3479];
+      # 53 is for cloud-dns (dnsdist); 80/443 are the public web entrypoint,
+      # 8443 derper, 3478/3479 coturn and DERP.
+      allowedTCPPorts = [80 443 8443 53];
+      allowedUDPPorts = [3478 3479 53];
       allowedUDPPortRanges = [{from = 45000; to = 45999;}];
     };
     # TURN allocations own 45000-45999; keep the kernel's ephemeral allocator
