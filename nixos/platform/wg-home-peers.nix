@@ -9,6 +9,6 @@
   homePeer = {
     name = "pite";
     wgAddress = "10.97.0.1";
-    wgPublicKey = null;
+    wgPublicKey = "GMxTSk0fbnFX6KqgxHJvatIkS86i74jw09+7f0+1oTo=";
   };
 }

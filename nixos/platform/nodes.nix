@@ -36,7 +36,7 @@
     wgAddress6 = "fd00:98::11";
     wgPublicKey = "Kfe6vAY6ypBtYDj4GjceIZt6B69LNs0eDKhy+R9smCk=";
     wgHomeAddress = "10.97.0.11";
-    wgHomePublicKey = null;
+    wgHomePublicKey = "FrJZVzXw2aN6NvZs2cyatvXfNkzQjem++SsvdNx+zzU=";
     voter = true;
     edge = true;
     diskDevice = "/dev/sda";
@@ -60,7 +60,7 @@
     wgAddress6 = "fd00:98::13";
     wgPublicKey = "ZCQPELIDE26ESiiIMsipXqgXrjHilxG9I/TbDEAa71Q=";
     wgHomeAddress = "10.97.0.13";
-    wgHomePublicKey = null;
+    wgHomePublicKey = "J7M94tEMkyKVBDbgtzrQBFDVFXj2a+0N5elAJJfo/QE=";
     voter = true;
     edge = false;
     diskDevice = "/dev/sda";
@@ -85,7 +85,7 @@
     wgAddress6 = "fd00:98::12";
     wgPublicKey = "ledWE/cBJzBtW0tpJnjUC8IC77/zEsnBBF8N9bciRSA=";
     wgHomeAddress = "10.97.0.12";
-    wgHomePublicKey = null;
+    wgHomePublicKey = "PmdpJU7YIwiEc9A82Tex5YagFJ7Hwv2bXHcw6PcTfw8=";
     voter = true;
     edge = true;
     diskDevice = "/dev/sda";
