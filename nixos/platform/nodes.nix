@@ -33,6 +33,8 @@
 {
   plat-bos = {
     site = "hostinger-bos";
+    topologyRegion = "us-east";
+    topologyZone = "bos";
     publicIPv4 = "2.25.220.79";
     wgAddress = "10.98.1.11";
     wgAddress6 = "fd00:98::11";
@@ -57,6 +59,8 @@
 
   plat-home = {
     site = "bigp";
+    topologyRegion = "us-east";
+    topologyZone = "dc";
     publicIPv4 = null;
     wgAddress = "10.98.1.13";
     wgAddress6 = "fd00:98::13";
@@ -80,6 +84,8 @@
   # probe, so N2's dead-man timer is what proves it.
   plat-nyc = {
     site = "contabo-us-east";
+    topologyRegion = "us-east";
+    topologyZone = "nyc";
     publicIPv4 = "31.132.60.154";
     wgAddress = "10.98.1.12";
     wgAddress6 = "fd00:98::12";

@@ -65,6 +65,8 @@ in {
           then "home"
           else "cloud"
         }"
+        "topology.kubernetes.io/region=${self.topologyRegion}"
+        "topology.kubernetes.io/zone=${self.topologyZone}"
       ]
       ++ lib.optional self.edge "2143.me/edge=true";
     nodeTaint = lib.optional isHome "2143.me/home=true:NoSchedule";
