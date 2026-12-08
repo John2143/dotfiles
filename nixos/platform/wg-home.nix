@@ -33,7 +33,12 @@ in {
   # wg-plat opening carries plat-home's node-exporter to the cloud Alloy.
   # Keep these as separate option paths: an `interfaces = ... // ...` merge
   # would shallow-replace the interface set and drop the wg-plat rules.
-  networking.firewall.interfaces.cni0.allowedTCPPorts = [6443 9101 10250];
+  # 6443 and 10250 are NOT opened flat on cni0: k3s.nix opens them there only
+  # for packets destined to this node's own wg address, which is where the
+  # Service-VIP and own-kubelet DNATs land. A flat entry would also admit a
+  # tenant pod reaching an edge node's public API/kubelet port through a
+  # pod-network source (finding M1).
+  networking.firewall.interfaces.cni0.allowedTCPPorts = [9101];
   networking.firewall.interfaces.wg-plat.allowedTCPPorts = [2379 2380 6443 9101 10250];
   # The cloud voter's provider firewall must forward this to the node.
   networking.firewall.allowedUDPPorts = lib.optional (self.wgHomeAddress != null) 51821;
