@@ -445,6 +445,13 @@ in {
         { match = { class = "^xwaylandvideobridge$"; }; opacity = "0.0 override 0.0 override"; no_anim = true; no_focus = true; no_initial_focus = true; }
         # awakened-poe-trade (hide)
         { match = { class = "^awakened-poe-trade$"; }; no_anim = true; no_focus = true; no_blur = true; no_initial_focus = true; }
+        # Screen-share privacy: Hyprland paints black rectangles over these windows in
+        # every capture (wlr-screencopy -- what xdg-desktop-portal-luminous uses -- and
+        # ext-image-capture), while the local compositor keeps drawing them normally.
+        # Captures taken with wlr-screencopy, hyprcap among them, are filtered too.
+        # Add an app by class here to keep it out of every screen share.
+        { match = { class = "TeamSpeak 3"; }; no_screen_share = true; }
+        { match = { class = "^[Oo]bsidian$"; }; no_screen_share = true; }
         # polkit auth dialogs
         { match = { title = "^(Authentication required|Authentication Required).*"; }; float = true; center = true; }
       ];
