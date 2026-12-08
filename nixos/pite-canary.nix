@@ -11,7 +11,7 @@
   ...
 }: let
   platformNodes = import ./platform/nodes.nix;
-  wgHomePeers = lib.filterAttrs (_: n: n.wgHomePublicKey != null) platformNodes;
+  wgHomePeers = lib.filterAttrs (_: n: (n.wgHomeAddress or null) != null) platformNodes;
 in {
   # k3s/flannel forwards pod traffic; this was previously enabled indirectly
   # by the Mullvad module's Tailscale routing mode.
@@ -68,9 +68,9 @@ in {
   };
 
   # ── wg-home — platform node metrics to the home Mimir ──────────
-  # pite dials all three voters. The cloud voters use their public addresses;
-  # plat-home is reached on the home LAN because the router allows pite -> LAN
-  # new connections but not the reverse.
+  # pite dials the two cloud voters on their public addresses. plat-home has
+  # no wg-home interface; the single cloud Alloy scrapes its node-exporter
+  # over wg-plat.
   networking.wireguard.useNetworkd = false;
   networking.wireguard.interfaces.wg-home = {
     ips = ["10.97.0.1/24"];
@@ -78,19 +78,14 @@ in {
     privateKeyFile = "/var/lib/wireguard/wg-home.key";
     generatePrivateKeyFile = true;
     allowedIPsAsRoutes = false;
-    peers = lib.mapAttrsToList (name: n:
-      {
+    peers =
+      lib.mapAttrsToList (_: n: {
         publicKey = n.wgHomePublicKey;
         allowedIPs = ["${n.wgHomeAddress}/32"];
         persistentKeepalive = 25;
-      }
-      // lib.optionalAttrs (n.publicIPv4 != null) {
         endpoint = "${n.publicIPv4}:51821";
-      }
-      // lib.optionalAttrs (name == "plat-home") {
-        endpoint = "192.168.5.50:51821";
       })
-    wgHomePeers;
+      wgHomePeers;
   };
 
   # Alloy remote-writes to 10.97.0.1:8080; forward to the Mimir VIP. The
@@ -295,13 +290,6 @@ in {
             labels = {
               cluster = "platform";
               site = "contabo-use";
-            };
-          }
-          {
-            targets = ["10.97.0.13:9100"];
-            labels = {
-              cluster = "platform";
-              site = "house";
             };
           }
         ];

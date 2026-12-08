@@ -16,7 +16,9 @@
 #   wgPublicKey wg-plat public key. The private key is generated on the node
 #               (/var/lib/wireguard/wg-plat.key) and never leaves it; a
 #               reinstalled node gets a new key and this value must be updated.
-#   wgHomeAddress  wg-home address on the pite link (10.97.0.11-13).
+#   wgHomeAddress  wg-home address on the pite link (10.97.0.11/.12). Only the
+#               two cloud voters have this interface; plat-home is scraped by
+#               the single Alloy over wg-plat instead.
 #   wgHomePublicKey wg-home public key. Same rule as wgPublicKey: generated on
 #               the node (/var/lib/wireguard/wg-home.key); null until the first
 #               deploy prints it.
@@ -59,8 +61,6 @@
     wgAddress = "10.98.1.13";
     wgAddress6 = "fd00:98::13";
     wgPublicKey = "ZCQPELIDE26ESiiIMsipXqgXrjHilxG9I/TbDEAa71Q=";
-    wgHomeAddress = "10.97.0.13";
-    wgHomePublicKey = "J7M94tEMkyKVBDbgtzrQBFDVFXj2a+0N5elAJJfo/QE=";
     voter = true;
     edge = false;
     diskDevice = "/dev/sda";
