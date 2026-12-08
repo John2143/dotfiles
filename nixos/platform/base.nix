@@ -37,6 +37,15 @@ in {
       default = null;
       description = "wg-plat public key, read from the node after its first deploy; null until then, and peers skip a null key.";
     };
+    wgHomeAddress = lib.mkOption {
+      type = lib.types.str;
+      description = "wg-home address on the pite link (10.97.0.0/24).";
+    };
+    wgHomePublicKey = lib.mkOption {
+      type = lib.types.nullOr lib.types.str;
+      default = null;
+      description = "wg-home public key, read from the node after its first deploy; null until then.";
+    };
     voter = lib.mkOption {
       type = lib.types.bool;
       default = true;

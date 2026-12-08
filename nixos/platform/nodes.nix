@@ -16,6 +16,10 @@
 #   wgPublicKey wg-plat public key. The private key is generated on the node
 #               (/var/lib/wireguard/wg-plat.key) and never leaves it; a
 #               reinstalled node gets a new key and this value must be updated.
+#   wgHomeAddress  wg-home address on the pite link (10.97.0.11-13).
+#   wgHomePublicKey wg-home public key. Same rule as wgPublicKey: generated on
+#               the node (/var/lib/wireguard/wg-home.key); null until the first
+#               deploy prints it.
 #   mac         must match the NIC exactly; the network config matches on the
 #               MAC, never on the interface name (it is not stable across
 #               kernels or providers).
@@ -31,6 +35,8 @@
     wgAddress = "10.98.1.11";
     wgAddress6 = "fd00:98::11";
     wgPublicKey = "Kfe6vAY6ypBtYDj4GjceIZt6B69LNs0eDKhy+R9smCk=";
+    wgHomeAddress = "10.97.0.11";
+    wgHomePublicKey = null;
     voter = true;
     edge = true;
     diskDevice = "/dev/sda";
@@ -53,6 +59,8 @@
     wgAddress = "10.98.1.13";
     wgAddress6 = "fd00:98::13";
     wgPublicKey = "ZCQPELIDE26ESiiIMsipXqgXrjHilxG9I/TbDEAa71Q=";
+    wgHomeAddress = "10.97.0.13";
+    wgHomePublicKey = null;
     voter = true;
     edge = false;
     diskDevice = "/dev/sda";
@@ -76,6 +84,8 @@
     wgAddress = "10.98.1.12";
     wgAddress6 = "fd00:98::12";
     wgPublicKey = "ledWE/cBJzBtW0tpJnjUC8IC77/zEsnBBF8N9bciRSA=";
+    wgHomeAddress = "10.97.0.12";
+    wgHomePublicKey = null;
     voter = true;
     edge = true;
     diskDevice = "/dev/sda";

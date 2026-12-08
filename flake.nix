@@ -181,6 +181,7 @@
           ./nixos/platform/base.nix
           ./nixos/platform/wg-plat.nix
           ./nixos/platform/k3s.nix
+          ./nixos/platform/wg-home.nix
           ./nixos/platform/gvisor.nix
           ./nixos/platform/edge.nix
           ./nixos/platform/openbao-seal.nix

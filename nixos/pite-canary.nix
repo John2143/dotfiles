@@ -9,8 +9,10 @@
   pkgs,
   lib,
   ...
-}: {
-
+}: let
+  platformNodes = import ./platform/nodes.nix;
+  wgHomePeers = lib.filterAttrs (_: n: n.wgHomePublicKey != null) platformNodes;
+in {
   # k3s/flannel forwards pod traffic; this was previously enabled indirectly
   # by the Mullvad module's Tailscale routing mode.
   boot.kernel.sysctl = {
@@ -65,6 +67,44 @@
     group = "root";
   };
 
+  # ── wg-home — platform node metrics to the home Mimir ──────────
+  # pite dials the two cloud voters; plat-home dials pite (it is behind the
+  # home NAT). Only node-exporter and the Mimir push proxy use this link.
+  networking.wireguard.useNetworkd = false;
+  networking.wireguard.interfaces.wg-home = {
+    ips = ["10.97.0.1/24"];
+    listenPort = 51821;
+    privateKeyFile = "/var/lib/wireguard/wg-home.key";
+    generatePrivateKeyFile = true;
+    allowedIPsAsRoutes = false;
+    peers = lib.mapAttrsToList (name: n:
+      {
+        publicKey = n.wgHomePublicKey;
+        allowedIPs = ["${n.wgHomeAddress}/32"];
+        persistentKeepalive = 25;
+      }
+      // lib.optionalAttrs (n.publicIPv4 != null) {
+        endpoint = "${n.publicIPv4}:51821";
+      })
+    wgHomePeers;
+  };
+
+  # Alloy remote-writes to 10.97.0.1:8080; forward to the Mimir VIP. The
+  # source seen by Mimir is pite (192.168.5.9), which the Mimir policy admits.
+  systemd.services.wg-home-mimir-proxy = {
+    wantedBy = ["multi-user.target"];
+    after = ["network-online.target" "wireguard-wg-home.service"];
+    wants = ["network-online.target" "wireguard-wg-home.service"];
+    serviceConfig = {
+      DynamicUser = true;
+      ExecStart = "${pkgs.socat}/bin/socat -d -d TCP-LISTEN:8080,bind=10.97.0.1,fork,reuseaddr TCP:192.168.6.23:8080";
+      Restart = "always";
+      RestartSec = 5;
+      NoNewPrivileges = true;
+      PrivateTmp = true;
+    };
+  };
+
   # ── Firewall — Prometheus + Alertmanager + Blackbox ────────────
   networking.firewall.allowedTCPPorts = [
     9090 # Prometheus
@@ -74,7 +114,9 @@
   ];
   networking.firewall.allowedUDPPorts = [
     5540 # matter-server (hostNetwork pod)
+    51821 # wg-home (home-internal path; no WAN forward)
   ];
+  networking.firewall.interfaces.wg-home.allowedTCPPorts = [8080];
 
   # ── Prometheus — SERVER mode, 2d retention ─────────────────────
   services.prometheus = {
@@ -234,6 +276,30 @@
               "192.168.6.24:3100" # loki-push-lb
             ];
           }
+          # Platform nodes over wg-home. node-exporter arrives with the
+          # cloud-argo stack, so these fail until then; PlatformTunnelDown
+          # has the longer `for` and BlackboxProbeFailed excludes them.
+          {
+            targets = ["10.97.0.11:9100"];
+            labels = {
+              cluster = "platform";
+              site = "bos";
+            };
+          }
+          {
+            targets = ["10.97.0.12:9100"];
+            labels = {
+              cluster = "platform";
+              site = "contabo-use";
+            };
+          }
+          {
+            targets = ["10.97.0.13:9100"];
+            labels = {
+              cluster = "platform";
+              site = "house";
+            };
+          }
         ];
         relabel_configs = [
           {
@@ -367,10 +433,15 @@
                 labels: { severity: critical }
                 annotations: { summary: "Disk on {{ $labels.instance }} is >90% full" }
               - alert: BlackboxProbeFailed
-                expr: 'probe_success{job!="blackbox-internet"} == 0'
+                expr: 'probe_success{job!="blackbox-internet",cluster!="platform"} == 0'
                 for: 2m
                 labels: { severity: warning }
                 annotations: { summary: "Probe {{ $labels.instance }} failed" }
+              - alert: PlatformTunnelDown
+                expr: 'probe_success{job="blackbox-tcp",cluster="platform"} == 0'
+                for: 15m
+                labels: { severity: warning }
+                annotations: { summary: "platform wg-home / node-exporter probe failing on {{ $labels.instance }}" }
               - alert: CertExpiring
                 expr: probe_ssl_earliest_cert_expiry - time() < 604800
                 labels: { severity: critical }
@@ -554,11 +625,12 @@
       RuntimeDirectory = "alertmanager";
       # The secret is mode 0400 root:root and this unit is a DynamicUser, so it
       # cannot read the file itself — systemd copies it in as a credential.
-      LoadCredential = [ "ntfy-topic-url:${config.age.secrets.ntfy-topic-url.path}" ];
+      LoadCredential = ["ntfy-topic-url:${config.age.secrets.ntfy-topic-url.path}"];
       # storage.path must match this unit's StateDirectory (/var/lib/alertmanager).
       # /var/lib/prometheus/alertmanager does not exist — that was the second
       # failure waiting behind the config-write problem.
-      ExecStart = lib.mkForce
+      ExecStart =
+        lib.mkForce
         "${pkgs.prometheus-alertmanager}/bin/alertmanager --config.file=/run/alertmanager/config.yml --storage.path=/var/lib/alertmanager --web.listen-address=127.0.0.1:9093";
     };
   };
