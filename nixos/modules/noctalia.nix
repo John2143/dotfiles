@@ -117,6 +117,12 @@
         echo "hass-camera-feed: /run/agenix/hass-credentials is unreadable" >&2
         exit 3
       fi
+      # Earlier attempts for this camera leave sockets, logs and markers behind;
+      # the still (<entity>.jpg) is the preload cache and stays.
+      dir=$(dirname "$sock")
+      for stale in "$dir/''${entity}"-*; do
+        rm -f "$stale"
+      done
       NOCTALIA_HA_TOKEN="$(tr -d '[:space:]' < /run/agenix/hass-credentials)"
       NOCTALIA_HA_WS="${haWsUrl}"
       export NOCTALIA_HA_TOKEN NOCTALIA_HA_WS

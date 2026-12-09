@@ -62,6 +62,7 @@ class FrameServer:
         self.version = 0
         self.client = None
         self.started = time.monotonic()
+        self.last_client = time.monotonic()
 
         self.path.parent.mkdir(parents=True, exist_ok=True)
         self.server = socket.socket(socket.AF_UNIX, socket.SOCK_SEQPACKET)
@@ -103,6 +104,10 @@ class FrameServer:
             self.latest = (pixels, width, height)
             self.version += 1
             self.condition.notify_all()
+
+    def idle_seconds(self):
+        """Seconds since a viewer was attached, so a warm feed can retire."""
+        return time.monotonic() - self.last_client
 
     def receive(self, client):
         while not self.stopped.is_set():
@@ -200,6 +205,7 @@ class FrameServer:
                     pass
                 finally:
                     self.client = None
+                    self.last_client = time.monotonic()
 
     def stop(self):
         self.stopped.set()
@@ -227,12 +233,33 @@ class FrameServer:
 class Feed:
     """Publishes the frames of one camera WebRTC session into the pixel stream."""
 
-    def __init__(self, server, fps):
+    def __init__(self, server, fps, still):
         self.server = server
         self.fps = max(1, fps)
+        self.still = Path(still)
         self.stopped = asyncio.Event()
         self.first_frame_logged = False
         self.last_frame = time.monotonic()
+        self.last_still = 0.0
+
+    def save_still(self, pixels):
+        """Write the newest frame beside the socket so a cold open can paint it."""
+        import av
+        from fractions import Fraction
+
+        frame = av.VideoFrame.from_ndarray(pixels, format="rgba")
+        context = av.CodecContext.create("mjpeg", "w")
+        # libavcodec refuses to open the encoder without these four.
+        context.width = pixels.shape[1]
+        context.height = pixels.shape[0]
+        context.pix_fmt = "yuvj420p"
+        context.time_base = Fraction(1, 25)
+        packets = context.encode(frame.reformat(format="yuvj420p")) + context.encode(None)
+        if not packets:
+            return
+        temporary = self.still.parent / (self.still.name + ".tmp")
+        temporary.write_bytes(bytes(packets[0]))
+        temporary.replace(self.still)
 
     async def read(self, track):
         interval = 1.0 / self.fps
@@ -247,6 +274,16 @@ class Feed:
                 last_sent = now
                 pixels = frame.to_ndarray(format="rgba")
                 self.server.publish(pixels.tobytes(), pixels.shape[1], pixels.shape[0])
+                if self.last_still == 0.0 or now - self.last_still >= 5.0:
+                    self.last_still = now
+                    try:
+                        self.save_still(pixels)
+                    except Exception as error:  # noqa: BLE001 - the still is best effort
+                        log(f"still not written: {error}")
+                if self.server.idle_seconds() > 600:
+                    log("no viewer for 10 minutes, stopping")
+                    self.stopped.set()
+                    return
                 if not self.first_frame_logged:
                     self.first_frame_logged = True
                     log(f"first frame {pixels.shape[1]}x{pixels.shape[0]}")
@@ -312,7 +349,7 @@ async def amain(args):
         return 2
 
     server = FrameServer(args.path, args.fps, args.log)
-    feed = Feed(server, args.fps)
+    feed = Feed(server, args.fps, Path(args.path).parent / f"{args.entity}.jpg")
     call = CameraCall(
         args.entity,
         ws_url,
