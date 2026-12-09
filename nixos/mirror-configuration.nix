@@ -52,9 +52,14 @@
   # gives both BCM2711 PWM channels to GPIO40/41 (the analogue audio jack), so
   # they have to be reassigned. The analogue audio output is lost as a result.
   #
-  # This DTB carries no __symbols__ (strings on bcm2711-rpi-4-b.dtb finds none),
-  # so the overlay cannot use &label targets and has to address nodes by path.
-  # fdtoverlay applies it at build time, so a bad overlay fails
+  # The overlay addresses nodes by path rather than by label, because the
+  # labels here are traps: this DTB's __symbols__ resolves `pwm` to
+  # /soc/pwm@7e20c000, which is status = "disabled", while the live BCM2711
+  # controller is the one labelled `pwm1` (/soc/pwm@7e20c800). The upstream
+  # pwm-2chan overlay targets &pwm, so copying it verbatim would enable the
+  # dead node and drive nothing.
+  #
+  # fdtoverlay applies this at build time, so a bad overlay fails
   # `nixos-rebuild build` instead of failing the boot — which matters on a
   # wall-mounted box whose only recovery is the UART header or the SD card.
   hardware.deviceTree.overlays = [
