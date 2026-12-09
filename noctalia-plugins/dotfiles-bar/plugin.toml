@@ -19,7 +19,6 @@ dependencies = [
   "hass-camera-listen",
   "hass-camera-ptz",
   "hass-camera-snapshot",
-  "hass-camera-url",
   "hass-macro",
   "hass-thermostat-status",
   "ipad-display",

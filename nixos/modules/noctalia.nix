@@ -39,7 +39,10 @@
   # copied side by side into one store path instead of being passed as single files.
   hass-camera-python = pkgs.runCommand "hass-camera-python" {} ''
     mkdir -p $out
-    install -m 0644 ${./hass_webrtc.py} ${./hass-camera-feed.py} ${./hass-camera-listen.py} $out/
+    # Store paths carry a hash prefix; name the copies so the imports resolve.
+    install -m 0644 ${./hass_webrtc.py} $out/hass_webrtc.py
+    install -m 0644 ${./hass-camera-feed.py} $out/hass-camera-feed.py
+    install -m 0644 ${./hass-camera-listen.py} $out/hass-camera-listen.py
   '';
 
   # Writes the HA token to the noctalia unit's RuntimeDirectory (tmpfs, 0600) just
@@ -92,50 +95,6 @@
     '';
   };
 
-  # Prints the HLS playlist URL Home Assistant serves for one camera. The long-lived
-  # token goes to websocat over a pipe, never argv; coproc keeps the round trip at
-  # ~100 ms instead of a fixed sleep.
-  hass-camera-url = pkgs.writeShellApplication {
-    name = "hass-camera-url";
-    runtimeInputs = [pkgs.coreutils pkgs.jq pkgs.websocat];
-    text = ''
-      entity="''${1:?usage: hass-camera-url camera.<entity>}"
-      case "$entity" in
-        camera.*) ;;
-        *)
-          echo "hass-camera-url: expected a camera.<entity> id" >&2
-          exit 2
-          ;;
-      esac
-      token=$(tr -d '[:space:]' < /run/agenix/hass-credentials)
-      coproc WS { websocat -t "${haWsUrl}" 2>/dev/null; }
-      in_fd="''${WS[1]}"
-      out_fd="''${WS[0]}"
-      printf '{"type":"auth","access_token":"%s"}\n' "$token" >&"$in_fd"
-      authed=0
-      while IFS= read -r -t 5 line <&"$out_fd"; do
-        case "$line" in
-          *'"type":"auth_ok"'*) authed=1; break ;;
-          *'"type":"auth_invalid"'*) break ;;
-        esac
-      done
-      if [ "$authed" = 1 ]; then
-        printf '{"id":1,"type":"camera/stream","entity_id":"%s","format":"hls"}\n' "$entity" >&"$in_fd"
-        while IFS= read -r -t 5 line <&"$out_fd"; do
-          case "$line" in
-            *'"id":1'*)
-              path=$(printf '%s' "$line" | jq -er '.result.url') || break
-              printf '%s%s\n' "${haUrl}" "$path"
-              exit 0
-              ;;
-          esac
-        done
-      fi
-      echo "hass-camera-url: no stream URL for $entity" >&2
-      exit 1
-    '';
-  };
-
   # Pixel-stream companion for the camera panel: ask Home Assistant for a WebRTC
   # session on the camera, then publish decoded frames from the Python producer
   # beside this module. `--stop` kills the companion that wrote <socket>.pid.
@@ -165,19 +124,20 @@
     '';
   };
 
-  # One-way audio: ffplay on the camera's HLS stream (which carries AAC). Only one
-  # listener exists at a time, so a start first stops whatever was playing. The
-  # player runs in its own process group and its pid is what the pid file holds,
-  # so `--stop` (or killing this script) really ends the sound; a previous version
-  # recorded the wrapper shell's pid, which left ffplay playing in the background.
+  # One-way audio over WebRTC: the companion opens an audio-only session with the
+  # camera and pipes the decoded PCM into paplay. The companion is the player (it
+  # calls setsid), so `--stop` killing its process group really ends the sound; a
+  # previous version recorded a wrapper pid and left ffplay playing. Only one
+  # listener exists at a time. The token goes in the environment, not argv.
   hass-camera-listen = pkgs.writeShellApplication {
     name = "hass-camera-listen";
-    runtimeInputs = [pkgs.coreutils pkgs.ffmpeg pkgs.util-linux hass-camera-url];
+    runtimeInputs = [pkgs.coreutils pkgs.util-linux pkgs.pulseaudio hass-camera-python-env];
     text = ''
       dir="''${XDG_RUNTIME_DIR:-/tmp}/noctalia-camera"
       mkdir -p "$dir"
       chmod 0700 "$dir"
       pidfile="$dir/audio.pid"
+      playing="$dir/audio.playing"
       lock="$dir/audio.lock"
 
       stop_audio() {
@@ -191,6 +151,7 @@
           esac
           rm -f "$pidfile"
         fi
+        rm -f "$playing"
       }
 
       if [ "''${1:-}" = "--stop" ]; then
@@ -201,17 +162,22 @@
       fi
 
       entity="''${1:?usage: hass-camera-listen <entity>}"
+      if [ ! -r /run/agenix/hass-credentials ]; then
+        echo "hass-camera-listen: /run/agenix/hass-credentials is unreadable" >&2
+        exit 3
+      fi
       exec 9>"$lock"
       flock 9
       stop_audio
-      url=$(hass-camera-url "$entity")
+      NOCTALIA_HA_TOKEN="$(tr -d '[:space:]' < /run/agenix/hass-credentials)"
+      NOCTALIA_HA_WS="${haWsUrl}"
+      export NOCTALIA_HA_TOKEN NOCTALIA_HA_WS
+      # The companion becomes the player in this process group.
+      printf '%s\n' "$$" >"$pidfile"
       # 9>&- keeps the lock out of the player's descriptors.
-      setsid ffplay -nodisp -vn -autoexit -loglevel error -i "$url" >/dev/null 2>&1 9>&- &
-      pid=$!
-      printf '%s\n' "$pid" >"$pidfile"
       exec 9>&-
-      trap 'kill -TERM -- "-'"$pid"'" 2>/dev/null || true; rm -f "$pidfile"' EXIT
-      wait "$pid" || true
+      exec python3 ${hass-camera-python}/hass-camera-listen.py \
+        --entity "$entity" --pidfile "$pidfile" --playing "$playing"
     '';
   };
 
@@ -794,7 +760,6 @@ in {
     hass-camera-listen
     hass-camera-ptz
     hass-camera-snapshot
-    hass-camera-url
   ];
 
   # Autoloaded beside config.toml and not checked by checkConfig, so the include of a
