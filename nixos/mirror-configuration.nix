@@ -164,33 +164,39 @@
   # (its whole option set is -d/-D/-h/-m/-s/-v), so it is applied by kanshi —
   # see services.smart-mirror.transform above.
   #
-  # The mode is FORCED to 1920x1080@60 on purpose. Without a mode the panel
-  # only gets what the EDID advertises, and this monitor's EDID is frequently
-  # unreadable (it reports 0 bytes while the screen is off, and the kernel then
-  # falls back to its generic no-EDID VESA list — 1024x768, 800x600, 848x480,
-  # 640x480 — so the mirror comes up at 1024x768 on a 1080p panel, and stays
-  # there). Forcing the mode makes the signal correct whether or not the
-  # display answers EDID probing. 1920x1080 is this panel's native mode; when
-  # the EDID does read it reports exactly that, preferred, at a 148.5 MHz
-  # pixel clock.
+  # Both the mode and the output are forced. The reason recorded here for a
+  # long time was wrong, and it is worth saying so plainly rather than
+  # repeating it:
   #
-  # Note the forced mode is built by the kernel's GTF maths
-  # (drm_mode_create_from_cmdline_mode), not copied from the EDID, so the
-  # blanking is a hair different from the native CEA timing — same resolution,
-  # same ~60 Hz, hsync within ~0.5% of native. That is the price of "always
-  # correct".
+  #   The old comment claimed this panel's EDID is unreliable ("0 bytes while
+  #   the screen is off") and that the `e` flag existed to survive a dropped
+  #   hot-plug line. Neither was true. The connector read `disconnected` with
+  #   0-byte EDID because the controller board was UNPOWERED at the time — the
+  #   board that converts HDMI to LVDS has its own 12 V and the mirror's
+  #   original mainboard was most likely feeding it. HDMI's EDID EEPROM is
+  #   powered by the SOURCE's +5 V on pin 18, so a dead board still answers
+  #   DDC: "EDID reads 256 bytes" proves the cable is attached, not that the
+  #   scaler is alive. Once the board had power, EDID reported 1920x1080@60,
+  #   preferred, at a 148.5 MHz pixel clock, every time.
   #
-  # The output is ALSO forced on via the `e` flag. A mode on its own only
-  # decides the timings; it still applies to a connector the kernel believes
-  # is connected. This board's hot-plug line is not reliable — its EDID reads
-  # 0 bytes whenever it feels like it, and when HPD drops the kernel sees a
-  # disconnected connector, logs "Cannot find any crtc or sizes", and drives
-  # nothing at all. The panel is then lit by the backlight but black, which
-  # looks exactly like a dead cable. `e` overrides the detection (per
-  # Documentation/fb/modedb.rst: "override the detection if a display is
-  # connected"), so the Pi emits a signal whether or not the board admits to
-  # being there. This display is permanently wired to this box; there is
-  # nothing to detect.
+  # So the forced mode and the `e` flag are belt-and-braces here, not a fix
+  # for a known fault:
+  #   * 1920x1080@60 is this panel's native mode, and pinning it means a boot
+  #     never lands on the kernel's no-EDID VESA fallback (1024x768, 800x600,
+  #     848x480, 640x480) even if the board is slow to wake.
+  #   * `e` keeps the output alive if hot-plug ever does drop, and this
+  #     display is permanently wired to this box, so there is nothing worth
+  #     detecting.
+  #
+  # Two costs to keep in mind. The forced mode is built by the kernel's GTF
+  # maths (drm_mode_create_from_cmdline_mode), not copied from the EDID, so
+  # the blanking is a hair off the native CEA timing — same resolution, same
+  # ~60 Hz, hsync within ~0.5% of native. And because `e` drives a connector
+  # with nothing attached, pointing this at a port the cable is NOT in leaves
+  # a CRTC feeding a phantom sink, which trips a WARN in
+  # __vc4_hvs_stop_channel() on teardown. Keep this name and
+  # services.smart-mirror.output on the same port as the cable; the panel is
+  # currently on HDMI-A-1.
   #
   # Neither rotate= nor panel_orientation= is used here:
   #   rotate=             rejected unless a mode string is given too, and it
