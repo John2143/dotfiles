@@ -350,6 +350,13 @@ guard position also get a **Monitor point** button, which presses
 to its watching spot after being moved. Automatic return is separate:
 `switch.<camera>_guard_return` and `number.<camera>_guard_return_time`.
 
+**Controls wait for the picture.** Presets, the floodlight toggle, Monitor point
+and Listen are disabled while the selected camera has not produced a frame
+(`<socket>.ready` absent), and the camera controls also while the heartbeat has
+stalled: acting on a camera nobody can see is a guess, and the
+stall/connecting label already says why. The camera chips, Snapshot and
+Reconnect stay available, as does Stop audio.
+
 **Stall feedback.** Three unchanged reads of `<socket>.beat` make the panel
 print "Signal lost — reconnecting…". The companion exits after 10 s without a
 frame, and the panel's watchdog restarts it a tick later.

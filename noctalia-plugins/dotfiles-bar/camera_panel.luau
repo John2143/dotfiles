@@ -384,6 +384,7 @@ render = function()
         variant = "ghost",
         controlSize = "sm",
         fontSize = 10,
+        disabled = not ready or stalled,
         onClick = function()
           noctalia.runAsync({ "hass-camera-preset", cam.preset, option })
         end,
@@ -406,6 +407,7 @@ render = function()
       variant = "ghost",
       controlSize = "sm",
       fontSize = 10,
+      disabled = not ready or stalled,
       tooltip = "Return the camera to its guard position",
       onClick = function()
         noctalia.runAsync({ "hass-camera-ptz", "press", cam.guard })
@@ -421,6 +423,7 @@ render = function()
       variant = on and "primary" or "ghost",
       controlSize = "sm",
       fontSize = 10,
+      disabled = not ready or stalled,
       tooltip = "Switch this camera's floodlight",
       onClick = function()
         -- Optimistic, then the helper's answer replaces it.
@@ -447,6 +450,7 @@ render = function()
       variant = listening and "primary" or "ghost",
       controlSize = "sm",
       fontSize = 11,
+      disabled = not ready and not listening,
       tooltip = "Live audio from the camera. Two-way talk still needs the Reolink app.",
       onClick = function()
         if listening then
