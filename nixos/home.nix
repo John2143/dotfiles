@@ -56,11 +56,15 @@
   # (no_screen_share window rules) filters every wlr-screencopy client and Noctalia
   # captures with wlr-screencopy. Lift the blackout for the run of one capture and
   # put it back when Noctalia's overlay closes; if the overlay never opens (IPC
-  # error) the blackout is restored after ~5 s. Window props only: notification
-  # toasts are layer surfaces and cannot be un-blackened at runtime.
+  # error) the blackout is restored after ~5 s.
+  #
+  # While a share or a recording is running the blackout stays on: un-blackening then
+  # would feed the private windows into the live stream for as long as the overlay is
+  # open. Window props only: notification toasts are layer surfaces and cannot be
+  # un-blackened at runtime.
   screenshot-visible = pkgs.writeShellApplication {
     name = "screenshot-visible";
-    runtimeInputs = [ pkgs.coreutils pkgs.hyprland pkgs.jq pkgs.noctalia ];
+    runtimeInputs = [ pkgs.coreutils pkgs.hyprland pkgs.jq pkgs.noctalia pkgs.pipewire pkgs.libnotify ];
     text = ''
       private='^(TeamSpeak 3|[Dd]iscord|[Vv]esktop|[Oo]bsidian)$'
 
@@ -79,21 +83,40 @@
         hyprctl -j layers | jq -e '[.. | .namespace? // empty | select(test("^noctalia-(screenshot-region|annotate)$"))] | any' >/dev/null
       }
 
-      blackout 0
-      trap 'blackout 1' EXIT
+      # A live capture is either a portal screencast (luminous publishes a Video/Source
+      # node named wayshot-screenshot, pipewirethread.rs) or a local wf-recorder run
+      # (screenrec). This script's own capture has not started yet.
+      capturing() {
+        pw-dump 2>/dev/null | jq -e 'any(.[]; (.info?.props?["node.name"]? // "") == "wayshot-screenshot")' >/dev/null && return 0
+        pgrep -x wf-recorder >/dev/null 2>&1 && return 0
+        return 1
+      }
+
+      lifted=0
+      if capturing; then
+        notify-send -u low "Screenshot keeps the share blackout" "a screen capture is running, so private windows stay black in this screenshot" || true
+      else
+        blackout 0
+        lifted=1
+        trap 'blackout 1' EXIT
+      fi
 
       status=0
       noctalia msg "$@" || status=$?
 
       # The IPC replies as soon as the overlay is scheduled; the frame is captured
-      # while it is open, so wait for it to appear and then for it to close.
-      for _ in $(seq 1 50); do
-        overlay_open && break
-        sleep 0.1
-      done
-      while overlay_open; do
-        sleep 0.1
-      done
+      # while it is open, so wait for it to appear and then for it to close. The
+      # deadline stops an abandoned overlay from leaving the blackout off.
+      if [ "$lifted" = 1 ]; then
+        for _ in $(seq 1 50); do
+          overlay_open && break
+          sleep 0.1
+        done
+        deadline=$((SECONDS + 900))
+        while overlay_open && [ "$SECONDS" -lt "$deadline" ]; do
+          sleep 0.1
+        done
+      fi
 
       exit "$status"
     '';
@@ -469,9 +492,11 @@ in {
       layer_rule = [
         { name = "noctalia-no-anim"; match = { namespace = "^noctalia-(bar-.+|notification|dock|panel|attached-panel|osd|window-switcher)$"; }; no_anim = true; }
         { name = "noctalia-blur"; match = { namespace = "^noctalia-(bar-.+|notification|dock|panel|attached-panel|osd|window-switcher)$"; }; ignore_alpha = 0.5; blur = true; blur_popups = true; }
-        # Notification toasts are layer surfaces, so window rules cannot reach them;
-        # black them out in captures the same way (Noctalia namespace, notification_toast.cpp).
-        { name = "noctalia-share-privacy"; match = { namespace = "^noctalia-notification$"; }; no_screen_share = true; }
+        # Shell surfaces that carry content a share must not leak: notification toasts
+        # (message text), the panel and attached panel (notification centre, clipboard,
+        # media) and the window switcher/overview launcher (window titles and previews).
+        # Window rules cannot reach layer surfaces; the bar stays visible.
+        { name = "noctalia-share-privacy"; match = { namespace = "^noctalia-(notification|panel|attached-panel|window-switcher|overview-launcher)$"; }; no_screen_share = true; }
       ];
       # ---- Window rules ----
       window_rule = [
