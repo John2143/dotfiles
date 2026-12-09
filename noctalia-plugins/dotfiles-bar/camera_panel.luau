@@ -1,6 +1,6 @@
 --!nonstrict
 -- Camera wall: a live view of every Home Assistant camera, PTZ by dragging on
--- the picture, and one-way audio.
+-- the picture, one-way audio and named preset positions.
 --
 -- The picture is a pixel stream produced by `hass-camera-feed`
 -- (nixos/modules/hass-camera-feed.py): it opens a WebRTC session on the camera
@@ -10,10 +10,18 @@
 -- HLS was tried first and dropped: Home Assistant serves 8 s segments, which
 -- leaves the picture 10-15 s behind live and makes pan/tilt unusable.
 --
--- PTZ goes through `hass-camera-ptz`, which calls reolink's `ptz_move` service
--- for cameras that accept a speed and presses the plain direction button
--- otherwise. Two-way talk is not exposed by the Home Assistant Reolink
--- integration; the Reolink app remains the only way to speak.
+-- Opening the panel must feel instant, but go2rtc needs several seconds to dial
+-- a camera. Two things hide that: the feed for the selected camera keeps
+-- running after the panel closes, so reopening the same camera finds live
+-- frames already flowing; and the feed writes its latest frame to
+-- `<runtime>/<entity>.jpg` every few seconds, so any camera that has been
+-- watched paints its last scene immediately while its session connects.
+--
+-- Audio arrives over its own WebRTC session (`hass-camera-listen`) and is played
+-- by `paplay`; the panel reads the player's marker file to keep the button
+-- truthful. PTZ goes through `hass-camera-ptz`, presets through
+-- `hass-camera-preset`. Two-way talk is not exposed by the Home Assistant
+-- Reolink integration; the Reolink app remains the only way to speak.
 
 local CAMERAS = {
   {
@@ -23,6 +31,7 @@ local CAMERAS = {
   {
     id = "camera.front_gate_fluent",
     label = "Front Gate",
+    preset = "select.front_gate_ptz_preset",
     ptz = {
       left = "button.front_gate_ptz_left",
       right = "button.front_gate_ptz_right",
@@ -43,6 +52,7 @@ local CAMERAS = {
   {
     id = "camera.garage_fluent_2",
     label = "Garage",
+    preset = "select.garage_ptz_preset_2",
     ptz = {
       left = "button.garage_ptz_left_2",
       right = "button.garage_ptz_right_2",
@@ -64,17 +74,25 @@ local REFRESH_LIMIT = 64
 local DRAG_THRESHOLD = 0.02
 local REPEAT_MS = 200
 local WATCHDOG_TICKS = 3
+local STALL_TICKS = 3
 local MAX_RESTARTS = 5
 
 local selected = 1
 local socket = nil
 local sequence = 0
 local listening = false
+local listenPendingUntil = 0
 local drag = nil
 local restarts = 0
 local missingTicks = 0
 local errorText = ""
 local wasReady = false
+local presets = {}
+local presetToken = 0
+local lastBeat = nil
+local stallTicks = 0
+local stalled = false
+local render
 
 local function camera()
   return CAMERAS[selected]
@@ -89,8 +107,53 @@ local function runtimeDir()
   return dir .. "/noctalia-camera"
 end
 
+local function stillPath(cam)
+  -- Written by the feed every few seconds; the panel paints it until frames flow.
+  return runtimeDir() .. "/" .. cam.id .. ".jpg"
+end
+
 local function logPath()
   return (socket or "") .. ".log"
+end
+
+local function selectionPath()
+  local dir = noctalia.pluginDataDir()
+  if type(dir) ~= "string" then
+    return nil
+  end
+  return dir .. "/camera-panel.json"
+end
+
+local function loadSelection()
+  local path = selectionPath()
+  if path == nil or not noctalia.fileExists(path) then
+    return 1
+  end
+  local ok, decoded = pcall(noctalia.json.decode, noctalia.readFile(path) or "")
+  if not ok or type(decoded) ~= "table" then
+    return 1
+  end
+  local id = decoded.camera
+  for index, entry in ipairs(CAMERAS) do
+    if entry.id == id then
+      return index
+    end
+  end
+  return 1
+end
+
+local function saveSelection()
+  local path = selectionPath()
+  if path ~= nil then
+    noctalia.writeFile(path, noctalia.json.encode({ camera = camera().id }))
+  end
+end
+
+selected = loadSelection()
+
+local function socketFor(cam)
+  -- The feed's socket name starts with the entity id; the suffix is the attempt.
+  return socket ~= nil and string.find(socket, "/" .. cam.id .. "-", 1, true) ~= nil and noctalia.fileExists(socket)
 end
 
 local function startFeed()
@@ -98,6 +161,9 @@ local function startFeed()
   socket = string.format("%s/%s-%d.sock", runtimeDir(), camera().id, sequence)
   missingTicks = 0
   wasReady = false
+  lastBeat = nil
+  stallTicks = 0
+  stalled = false
   noctalia.runAsync({ "hass-camera-feed", camera().id, socket })
 end
 
@@ -111,8 +177,9 @@ end
 local function stopAudio()
   -- Unconditional: the player lives outside this panel's state, so a stale one
   -- (panel closed while the sound was still running) must be stoppable too.
-  noctalia.runAsync({ "hass-camera-listen", "--stop", camera().id })
+  noctalia.runAsync({ "hass-camera-listen", "--stop" })
   listening = false
+  listenPendingUntil = 0
 end
 
 local function ptzStop()
@@ -136,7 +203,45 @@ local function ptzMove(direction, speed)
   end
 end
 
-local function render()
+local function fetchPresets(cam)
+  if cam.preset == nil then
+    return
+  end
+  presetToken = presetToken + 1
+  local token = presetToken
+  noctalia.runAsync({ "hass-camera-preset", cam.preset }, function(result)
+    if token ~= presetToken then
+      return
+    end
+    local decoded = nil
+    if result.exitCode == 0 then
+      local ok, value = pcall(noctalia.json.decode, noctalia.string.trim(result.stdout or ""))
+      if ok and type(value) == "table" then
+        decoded = value
+      end
+    end
+    presets[cam.id] = decoded
+    render()
+  end)
+end
+
+local function switchTo(index)
+  if index == selected then
+    return
+  end
+  stopAudio()
+  stopFeed()
+  selected = index
+  restarts = 0
+  errorText = ""
+  drag = nil
+  saveSelection()
+  startFeed()
+  fetchPresets(camera())
+  render()
+end
+
+render = function()
   local cam = camera()
 
   local chips = {}
@@ -148,21 +253,13 @@ local function render()
       controlSize = "sm",
       fontSize = 11,
       onClick = function()
-        if index == selected then
-          return
-        end
-        stopAudio()
-        stopFeed()
-        selected = index
-        restarts = 0
-        errorText = ""
-        startFeed()
-        render()
+        switchTo(index)
       end,
     })
   end
 
   local ready = socket ~= nil and noctalia.fileExists(socket .. ".ready")
+  local still = stillPath(cam)
 
   local body
   if socket ~= nil and ready then
@@ -220,9 +317,42 @@ local function render()
         end
       end,
     })
+  elseif noctalia.fileExists(still) then
+    -- The feed's last frame: a live session takes seconds, a stale still does not.
+    body = ui.column({ gap = 4 }, {
+      ui.image({ key = cam.id .. ":still", path = still, width = WIDTH, height = HEIGHT, radius = 8, fit = "contain" }),
+      ui.label({ text = "Last frame — connecting…", fontSize = 10, color = "on_surface_variant" }),
+    })
   else
-    -- WebRTC start-up (go2rtc dialing the camera) takes several seconds.
+    -- First sight of this camera: WebRTC start-up (go2rtc dialing the camera)
+    -- takes several seconds, and there is nothing cached to show yet.
     body = ui.label({ text = socket ~= nil and "Connecting to the camera…" or "Starting…", color = "on_surface_variant" })
+  end
+
+  local presetRows = {}
+  local entry = presets[cam.id]
+  if entry ~= nil and entry.state ~= "unavailable" and type(entry.options) == "table" and #entry.options > 0 then
+    presetRows[#presetRows + 1] = ui.label({ text = "Presets", fontSize = 11, color = "on_surface_variant" })
+    local group = {}
+    for _, option in ipairs(entry.options) do
+      group[#group + 1] = ui.button({
+        key = cam.id .. ":" .. option,
+        text = option,
+        variant = "ghost",
+        controlSize = "sm",
+        fontSize = 10,
+        onClick = function()
+          noctalia.runAsync({ "hass-camera-preset", cam.preset, option })
+        end,
+      })
+      if #group == 3 then
+        presetRows[#presetRows + 1] = ui.row({ gap = 6 }, group)
+        group = {}
+      end
+    end
+    if #group > 0 then
+      presetRows[#presetRows + 1] = ui.row({ gap = 6 }, group)
+    end
   end
 
   local footer = {
@@ -238,13 +368,16 @@ local function render()
       variant = listening and "primary" or "ghost",
       controlSize = "sm",
       fontSize = 11,
-      tooltip = "One-way audio from the camera. Two-way talk still needs the Reolink app.",
+      tooltip = "Live audio from the camera. Two-way talk still needs the Reolink app.",
       onClick = function()
         if listening then
           stopAudio()
         else
           noctalia.runAsync({ "hass-camera-listen", cam.id })
           listening = true
+          -- The player writes its marker on the first frame; until then the
+          -- button stays optimistic instead of flickering back to "Listen".
+          listenPendingUntil = noctalia.nowMs() + 20000
         end
         render()
       end,
@@ -304,12 +437,18 @@ local function render()
         end,
       }),
     }),
-    body,
-    ui.row({ align = "center", gap = 8 }, footer),
   }
-  -- Chips go under the header, above the picture.
-  for index = #chipRows, 1, -1 do
-    table.insert(rows, 2, chipRows[index])
+  -- Chips go under the header, above the picture; presets below the picture.
+  for _, row in ipairs(chipRows) do
+    rows[#rows + 1] = row
+  end
+  rows[#rows + 1] = body
+  for _, row in ipairs(presetRows) do
+    rows[#rows + 1] = row
+  end
+  rows[#rows + 1] = ui.row({ align = "center", gap = 8 }, footer)
+  if stalled then
+    rows[#rows + 1] = ui.label({ text = "Signal lost — reconnecting…", fontSize = 10, color = "error" })
   end
   if errorText ~= "" then
     rows[#rows + 1] = ui.label({ text = errorText, fontSize = 10, color = "error", maxLines = 3 })
@@ -320,30 +459,69 @@ end
 
 function onOpen(_context)
   panel.setWantsSecondTicks(true)
-  selected = selected or 1
   drag = nil
   restarts = 0
   -- A player left over from a previous open (or a crashed panel) would
   -- otherwise keep playing with nothing on screen showing it.
   stopAudio()
-  startFeed()
+  -- A feed kept warm since the last open already streams frames; starting a
+  -- second one would pay the go2rtc dial-in again for nothing.
+  if not socketFor(camera()) then
+    startFeed()
+  end
+  fetchPresets(camera())
   render()
 end
 
 function onClose()
   drag = nil
   stopAudio()
-  stopFeed()
+  -- The feed keeps running: reopening this camera then paints live frames at
+  -- once. It exits by itself after ten minutes without a viewer, and the next
+  -- open (or a camera switch) replaces it.
 end
 
 function update()
+  -- The player writes audio.playing on its first frame and removes it on exit,
+  -- so the button follows the process rather than the last click.
+  local playing = noctalia.fileExists(runtimeDir() .. "/audio.playing")
+  if playing then
+    listenPendingUntil = 0
+    if not listening then
+      listening = true
+      render()
+    end
+  elseif listening and noctalia.nowMs() >= listenPendingUntil then
+    listening = false
+    render()
+  end
+
   if socket == nil then
     return
   end
   local ready = noctalia.fileExists(socket .. ".ready")
   if ready ~= wasReady then
     wasReady = ready
+    stallTicks = 0
+    stalled = false
     render()
+  end
+  if ready then
+    local beat = tonumber(noctalia.string.trim(noctalia.readFile(socket .. ".beat") or ""))
+    if beat ~= nil and beat ~= lastBeat then
+      lastBeat = beat
+      stallTicks = 0
+      if stalled then
+        stalled = false
+        render()
+      end
+    elseif beat ~= nil then
+      stallTicks = stallTicks + 1
+      if stallTicks >= STALL_TICKS and not stalled then
+        stalled = true
+        render()
+      end
+    end
   end
   if noctalia.fileExists(socket) then
     missingTicks = 0
