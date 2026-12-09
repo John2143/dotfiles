@@ -107,9 +107,19 @@ local function runtimeDir()
   return dir .. "/noctalia-camera"
 end
 
+local function stateDir()
+  -- Persistent, unlike XDG_RUNTIME_DIR: the still must survive a reboot.
+  local dir = noctalia.getenv("XDG_STATE_HOME")
+  if type(dir) ~= "string" or dir == "" then
+    local home = noctalia.getenv("HOME")
+    dir = (type(home) == "string" and home ~= "" and home or "/tmp") .. "/.local/state"
+  end
+  return dir .. "/noctalia-camera"
+end
+
 local function stillPath(cam)
   -- Written by the feed every few seconds; the panel paints it until frames flow.
-  return runtimeDir() .. "/" .. cam.id .. ".jpg"
+  return stateDir() .. "/" .. cam.id .. ".jpg"
 end
 
 local function logPath()

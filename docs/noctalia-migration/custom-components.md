@@ -290,7 +290,8 @@ answers the WebRTC offer: `camera.front_gate_clear` refuses it and
    companion writes `<socket>.ready`, and the panel swaps "Connecting to the
    camera…" for the picture. While frames flow it also rewrites
    `<socket>.beat` once a second and saves the newest frame as
-   `$XDG_RUNTIME_DIR/noctalia-camera/<entity>.jpg` every five seconds.
+   `${XDG_STATE_HOME:-$HOME/.local/state}/noctalia-camera/<entity>.jpg` every
+   five seconds, so the preload still survives a reboot.
 4. The panel renders it with `ui.pixelStream` and `fit = "contain"`, so each
    camera's aspect ratio is preserved instead of being stretched into one box.
    Pointer coordinates are the reason for this whole path: `ui.image` reports
@@ -317,7 +318,7 @@ undo the fast open, so the session uses host candidates and no STUN.
 - Because the feed keeps writing `<entity>.jpg` while it runs, selecting that
   camera paints its last frame immediately ("Last frame — connecting…") and the
   live picture replaces it when frames arrive. A stale still beats an empty
-  box, and the file survives `--stop` on purpose.
+  box, and the file survives `--stop` (and a reboot) on purpose.
 
 **PTZ.** `hass-camera-ptz` wraps two Home Assistant calls:
 

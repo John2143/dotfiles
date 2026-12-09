@@ -243,7 +243,7 @@ class Feed:
         self.last_still = 0.0
 
     def save_still(self, pixels):
-        """Write the newest frame beside the socket so a cold open can paint it."""
+        """Write the newest frame where the panel looks for a cold-open placeholder."""
         import av
         from fractions import Fraction
 
@@ -349,7 +349,8 @@ async def amain(args):
         return 2
 
     server = FrameServer(args.path, args.fps, args.log)
-    feed = Feed(server, args.fps, Path(args.path).parent / f"{args.entity}.jpg")
+    state = Path(os.environ.get("NOCTALIA_CAMERA_STATE") or Path(args.path).parent)
+    feed = Feed(server, args.fps, state / f"{args.entity}.jpg")
     call = CameraCall(
         args.entity,
         ws_url,

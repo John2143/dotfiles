@@ -123,9 +123,15 @@
       for stale in "$dir/''${entity}"-*; do
         rm -f "$stale"
       done
+      # The still is the preload cache, so it lives in persistent state and
+      # survives a reboot (XDG_RUNTIME_DIR does not).
+      camera_state="''${XDG_STATE_HOME:-''${HOME}/.local/state}/noctalia-camera"
+      mkdir -p "$camera_state"
+      chmod 0700 "$camera_state"
+      NOCTALIA_CAMERA_STATE="$camera_state"
       NOCTALIA_HA_TOKEN="$(tr -d '[:space:]' < /run/agenix/hass-credentials)"
       NOCTALIA_HA_WS="${haWsUrl}"
-      export NOCTALIA_HA_TOKEN NOCTALIA_HA_WS
+      export NOCTALIA_CAMERA_STATE NOCTALIA_HA_TOKEN NOCTALIA_HA_WS
       exec python3 ${hass-camera-python}/hass-camera-feed.py --path "$sock" --entity "$entity" --log "$sock.log"
     '';
   };
