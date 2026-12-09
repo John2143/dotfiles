@@ -194,7 +194,9 @@ in {
         ];
       }
       # SMART health metrics (smartctl_exporter on :9633) — every host with
-      # physical disks. Hosts without ata-* disks serve zero SMART series.
+      # physical disks. Hosts without ata-* disks serve zero SMART series:
+      # mirror, vpin and pite itself. secu uses its tailnet name because
+      # secu.local stopped resolving; github has two virtio disks.
       {
         job_name = "smartctl";
         static_configs = [
@@ -205,7 +207,8 @@ in {
               "nas.local:9633" # nas
               "office.local:9633" # office
               "big.local:9633" # big
-              "secu.local:9633" # secu — depends on 5b
+              "secu.ts.2143.me:9633" # secu — secu.local does not resolve (mDNS down)
+              "github.local:9633" # github — two virtio disks
             ];
           }
         ];
