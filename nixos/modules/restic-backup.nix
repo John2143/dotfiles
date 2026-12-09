@@ -106,6 +106,12 @@ in {
           # `lstat /home/john/private-local: permission denied`, restic exit 3,
           # unit failed, `forget --prune` skipped.
           "/home/john/private-local"
+          # Google Drive rclone FUSE mount (services.rclone-gdrive, on arch and office;
+          # fuse.rclone, user_id=1000, no allow_other): same failure, every nightly
+          # run since it landed on 2026-11-30 — `lstat /home/john/gdrive: permission
+          # denied`, exit 3, unit failed, prune skipped. Drive is its own copy, and
+          # the mount point was never readable to restic, so nothing is lost.
+          "/home/john/gdrive"
           "/home/john/.cache"
           "/home/john/.local/share"
           # Re-downloadable bulk under the one-big-root layout (office migration):
