@@ -5,7 +5,8 @@ The shell never sees a video codec: this process asks Home Assistant for a
 WebRTC session on the camera (``camera/webrtc/offer`` over the authenticated
 websocket, served by the go2rtc instance Home Assistant embeds), receives the
 H264 track, and republishes its frames over the Noctalia pixel-stream protocol
-(SOCK_SEQPACKET + memfd buffers).
+(SOCK_SEQPACKET + memfd buffers). The handshake lives in
+``hass_webrtc.CameraCall``, which the audio listener shares.
 
 HLS is deliberately not used. Home Assistant serves low-latency HLS with 8 s
 segments, and ffmpeg waits for a whole segment before it can start, so the
@@ -29,7 +30,6 @@ import argparse
 import array
 import asyncio
 import fcntl
-import json
 import mmap
 import os
 from pathlib import Path
@@ -39,6 +39,8 @@ import struct
 import sys
 import threading
 import time
+
+from hass_webrtc import CameraCall
 
 MAX_PIXELS = 4_194_304
 
@@ -212,6 +214,7 @@ class FrameServer:
         self.server.close()
         self.server_thread.join(timeout=2)
         Path(f"{self.path}.ready").unlink(missing_ok=True)
+        Path(f"{self.path}.beat").unlink(missing_ok=True)
         Path(f"{self.path}.pid").unlink(missing_ok=True)
         try:
             current = self.path.lstat()
@@ -222,108 +225,14 @@ class FrameServer:
 
 
 class Feed:
-    """One Home Assistant WebRTC session for one camera."""
+    """Publishes the frames of one camera WebRTC session into the pixel stream."""
 
-    def __init__(self, entity, ws_url, token, server, fps):
-        self.entity = entity
-        self.ws_url = ws_url
-        self.token = token
+    def __init__(self, server, fps):
         self.server = server
         self.fps = max(1, fps)
         self.stopped = asyncio.Event()
-        self.failed = threading.Event()
-        self.pc = None
-        self.session = None
-        self.reader = None
         self.first_frame_logged = False
         self.last_frame = time.monotonic()
-
-    async def run(self):
-        import websockets
-        from aiortc import RTCPeerConnection, RTCConfiguration, RTCSessionDescription
-
-        async with websockets.connect(
-            self.ws_url, max_size=None, ping_interval=20, ping_timeout=20, close_timeout=5
-        ) as ws:
-            await ws.recv()
-            await ws.send(json.dumps({"type": "auth", "access_token": self.token}))
-            auth = json.loads(await ws.recv())
-            if auth.get("type") != "auth_ok":
-                raise RuntimeError("Home Assistant rejected the token")
-
-            pc = RTCPeerConnection(RTCConfiguration(iceServers=[]))
-            self.pc = pc
-            pc.addTransceiver("video", direction="recvonly")
-
-            @pc.on("track")
-            def on_track(track):
-                if track.kind == "video":
-                    self.reader = asyncio.ensure_future(self.read(track))
-
-            @pc.on("connectionstatechange")
-            def on_state():
-                if pc.connectionState in ("failed", "closed"):
-                    log(f"connection {pc.connectionState}")
-                    self.failed.set()
-
-            offer = await pc.createOffer()
-            await pc.setLocalDescription(offer)
-            await ws.send(
-                json.dumps(
-                    {
-                        "id": 1,
-                        "type": "camera/webrtc/offer",
-                        "entity_id": self.entity,
-                        "offer": pc.localDescription.sdp,
-                    }
-                )
-            )
-            async for raw in ws:
-                if self.stopped.is_set():
-                    break
-                message = json.loads(raw)
-                event = message.get("event")
-                if not isinstance(event, dict):
-                    continue
-                kind = event.get("type")
-                if kind == "answer":
-                    await pc.setRemoteDescription(RTCSessionDescription(sdp=event["answer"], type="answer"))
-                elif kind == "session":
-                    self.session = event.get("session_id")
-                elif kind == "candidate":
-                    # go2rtc connects to the candidates in our offer, so its
-                    # trickled candidates are normally not needed; add them when
-                    # they parse and ignore them otherwise.
-                    self.add_candidate(event.get("candidate") or {})
-                elif kind == "error":
-                    raise RuntimeError(event.get("message") or event.get("code") or "webrtc error")
-
-    def add_candidate(self, candidate):
-        from aiortc.rtcicetransport import RTCIceCandidate
-
-        sdp = candidate.get("candidate")
-        if not sdp:
-            return
-        parts = sdp.split()
-        if parts and parts[0].startswith("candidate:"):
-            parts[0] = parts[0].split(":", 1)[1]
-        if len(parts) < 8 or parts[6] != "typ":
-            return
-        try:
-            parsed = RTCIceCandidate(
-                component=int(parts[1]),
-                foundation=parts[0],
-                ip=parts[4],
-                port=int(parts[5]),
-                priority=int(parts[3]),
-                protocol=parts[2],
-                type=parts[7],
-                sdpMid=candidate.get("sdpMid"),
-                sdpMLineIndex=candidate.get("sdpMLineIndex"),
-            )
-            asyncio.ensure_future(self.pc.addIceCandidate(parsed))
-        except (ValueError, IndexError):
-            pass
 
     async def read(self, track):
         interval = 1.0 / self.fps
@@ -350,37 +259,38 @@ class Feed:
         except Exception as error:  # noqa: BLE001 - any track failure ends the feed
             if not self.stopped.is_set():
                 log(f"track ended: {error}")
-                self.failed.set()
-
-    async def close(self):
-        if self.pc is not None:
-            try:
-                await self.pc.close()
-            except Exception:  # noqa: BLE001
-                pass
+                self.stopped.set()
 
 
-async def monitor(feed, session, startup_timeout):
+async def monitor(feed, call, startup_timeout):
     """Watch the feed until it stops on purpose, fails, or goes quiet.
 
     Returns True when a signal asked us to stop, False for every other ending
     (the caller turns that into a non-zero exit for the panel's watchdog).
     """
     deadline = time.monotonic() + startup_timeout
+    counter = 0
+    last_beat = 0.0
     while not feed.stopped.is_set():
-        if session.done():
-            # The signalling loop raised (auth, a WebRTC error event) or ended;
-            # there is nothing left to wait for.
-            error = None if session.cancelled() else session.exception()
-            log(f"webrtc session ended: {error or 'closed'}")
-            return False
-        if feed.failed.is_set():
-            log("webrtc session failed")
+        if call.closed.is_set():
+            # The signalling session ended: the token was refused, a WebRTC
+            # error event arrived, or the websocket dropped. Nothing is left.
+            log(f"webrtc session ended: {call.error or 'closed'}")
             return False
         if feed.first_frame_logged:
-            if time.monotonic() - feed.last_frame > 20:
-                log("no frame for 20 s, stopping")
+            now = time.monotonic()
+            if now - feed.last_frame > 10:
+                log("no frame for 10 s, stopping")
                 return False
+            if now - last_beat >= 1.0:
+                # The panel watches this counter to tell a live feed from a
+                # frozen one; it is written only while frames arrive.
+                counter += 1
+                last_beat = now
+                try:
+                    Path(f"{feed.server.path}.beat").write_text(f"{counter}\n")
+                except OSError:
+                    pass
         elif time.monotonic() > deadline:
             log(f"no frame within {startup_timeout:.0f} s, stopping")
             return False
@@ -402,20 +312,29 @@ async def amain(args):
         return 2
 
     server = FrameServer(args.path, args.fps, args.log)
-    feed = Feed(args.entity, ws_url, token, server, args.fps)
+    feed = Feed(server, args.fps)
+    call = CameraCall(
+        args.entity,
+        ws_url,
+        token,
+        ("video",),
+        on_track=lambda track: asyncio.ensure_future(feed.read(track)),
+    )
     loop = asyncio.get_running_loop()
     for signum in (signal.SIGTERM, signal.SIGINT):
         loop.add_signal_handler(signum, lambda s=signum: (log(f"signal {s}, stopping"), feed.stopped.set()))
 
-    session = asyncio.ensure_future(feed.run())
     healthy = False
     try:
-        healthy = await monitor(feed, session, args.startup_timeout)
+        try:
+            await call.connect()
+        except Exception as error:  # noqa: BLE001 - auth or offer failure
+            log(f"cannot start: {error}")
+            return 1
+        healthy = await monitor(feed, call, args.startup_timeout)
     finally:
         feed.stopped.set()
-        session.cancel()
-        await asyncio.gather(session, return_exceptions=True)
-        await feed.close()
+        await call.close()
         server.stop()
     return 0 if healthy else 1
 
