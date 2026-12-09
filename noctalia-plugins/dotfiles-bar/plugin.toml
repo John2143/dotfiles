@@ -17,6 +17,7 @@ dependencies = [
   "autoclicker",
   "hass-camera-feed",
   "hass-camera-listen",
+  "hass-camera-preset",
   "hass-camera-ptz",
   "hass-camera-snapshot",
   "hass-macro",

@@ -181,6 +181,29 @@
     '';
   };
 
+  # Preset positions of a Reolink PTZ camera. Without an option it prints
+  # {"state": ..., "options": [...]}; with one it selects that option. The token
+  # rides in a header file, not argv.
+  hass-camera-preset = pkgs.writeShellApplication {
+    name = "hass-camera-preset";
+    runtimeInputs = [pkgs.coreutils pkgs.curl pkgs.jq];
+    text = ''
+      entity="''${1:?usage: hass-camera-preset <select.entity> [option]}"
+      header() { printf 'Authorization: Bearer %s\n' "$(tr -d '[:space:]' < /run/agenix/hass-credentials)"; }
+      if [ "$#" -lt 2 ]; then
+        state=$(curl -sf --max-time 8 -H @<(header) "${haUrl}/api/states/$entity") || {
+          printf '{"state":"unavailable","options":[]}\n'
+          exit 0
+        }
+        jq -c '{state: .state, options: (.attributes.options // [])}' <<<"$state"
+        exit 0
+      fi
+      jq -nc --arg entity "$entity" --arg option "$2" '{entity_id: $entity, option: $option}' |
+        curl -sf --max-time 10 -H @<(header) -H 'Content-Type: application/json' \
+          --data-binary @- "${haUrl}/api/services/select/select_option" >/dev/null
+    '';
+  };
+
   # PTZ for the camera panel. `move` asks reolink's ptz_move for a continuous move
   # at a speed (cameras that accept one); `press` is the plain direction button for
   # fixed-speed cameras. The token rides in a header file, not argv.
@@ -758,6 +781,7 @@ in {
   home.packages = lib.optionals hasHass [
     hass-camera-feed
     hass-camera-listen
+    hass-camera-preset
     hass-camera-ptz
     hass-camera-snapshot
   ];
