@@ -38,6 +38,62 @@
     transform = "90";
   };
 
+  # === Panel backlight ===
+  # The LCD's backlight board (P001, silkscreened 24V/GND/COP/ON/DC/PWM) takes
+  # 24 V from the MP118TX plus an enable line and two dim inputs. The Pi drives
+  # all of it:
+  #
+  #   GPIO17 -> ON   the driver's "on" window is 2.0-5 V, so 3.3 V is direct
+  #   GPIO18 -> PWM  alt5 / PWM0, through a 5 V level shifter and 1k
+  #   GPIO19 -> DC   alt5 / PWM1, through the same shifter, then 4k7 + 22uF to
+  #                  ground: an RC low-pass that turns duty cycle into a voltage
+  #
+  # PWM is only on GPIO18/19 if the device tree puts it there. The stock DT
+  # gives both BCM2711 PWM channels to GPIO40/41 (the analogue audio jack), so
+  # they have to be reassigned. The analogue audio output is lost as a result.
+  #
+  # This DTB carries no __symbols__ (strings on bcm2711-rpi-4-b.dtb finds none),
+  # so the overlay cannot use &label targets and has to address nodes by path.
+  # fdtoverlay applies it at build time, so a bad overlay fails
+  # `nixos-rebuild build` instead of failing the boot — which matters on a
+  # wall-mounted box whose only recovery is the UART header or the SD card.
+  hardware.deviceTree.overlays = [
+    {
+      name = "pwm-18-19";
+      dtsText = ''
+        /dts-v1/;
+        /plugin/;
+        / {
+          compatible = "brcm,bcm2711";
+
+          /* PWM0 on GPIO18 and PWM1 on GPIO19, both alt5. The legacy pinctrl
+             binding encodes alt5 as brcm,function = <2>. */
+          fragment@0 {
+            target-path = "/soc/gpio@7e200000";
+            __overlay__ {
+              pwm_pins_18_19: pwm_pins_18_19 {
+                brcm,pins = <18 19>;
+                brcm,function = <2 2>;
+              };
+            };
+          };
+
+          /* pinctrl-0 is replaced rather than extended: the node already
+             points at the two audio pin groups and only the last state listed
+             is applied. pwm@7e20c000 is the other PWM node, disabled. */
+          fragment@1 {
+            target-path = "/soc/pwm@7e20c800";
+            __overlay__ {
+              pinctrl-names = "default";
+              pinctrl-0 = <&pwm_pins_18_19>;
+              status = "okay";
+            };
+          };
+        };
+      '';
+    }
+  ];
+
   # Raspberry Pi 4: the firmware loads u-boot, which distro-boots
   # /boot/extlinux/extlinux.conf. There is no EFI firmware on this box, so
   # systemd-boot (and grub) are both wrong here. Same pattern the other Pis in
@@ -128,6 +184,9 @@
     # output state (if cage exposes wlr-output-management).
     grim
     wlr-randr
+    # gpioset/gpioget drive the backlight board's ON line (P001 pin 12).
+    # /dev/gpiochip0 is root:root 0600, so this needs sudo for now.
+    libgpiod
   ];
 
   programs.fish.enable = true;
