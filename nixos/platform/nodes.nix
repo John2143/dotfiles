@@ -107,7 +107,7 @@
     edge = true;
     diskDevice = "/dev/sda";
     useEFI = false;
-    registryTenants = ["ewan" "demo"];
+    registryTenants = ["ewan" "demo" "slapp"];
     mac = "00:50:56:69:f8:c7";
     address = "31.132.60.154/22";
     gateway = "31.132.60.1";
