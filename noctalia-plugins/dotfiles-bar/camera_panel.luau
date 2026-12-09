@@ -20,8 +20,10 @@
 -- Audio arrives over its own WebRTC session (`hass-camera-listen`) and is played
 -- by `paplay`; the panel reads the player's marker file to keep the button
 -- truthful. PTZ goes through `hass-camera-ptz`, presets through
--- `hass-camera-preset`. Two-way talk is not exposed by the Home Assistant
--- Reolink integration; the Reolink app remains the only way to speak.
+-- `hass-camera-preset`, floodlights through `hass-camera-light`, and the
+-- camera's guard ("monitor") position through the same press action. Two-way
+-- talk is not exposed by the Home Assistant Reolink integration; the Reolink app
+-- remains the only way to speak.
 
 local CAMERAS = {
   {
@@ -32,6 +34,8 @@ local CAMERAS = {
     id = "camera.front_gate_fluent",
     label = "Front Gate",
     preset = "select.front_gate_ptz_preset",
+    light = "light.front_gate_floodlight",
+    guard = "button.front_gate_guard_go_to",
     ptz = {
       left = "button.front_gate_ptz_left",
       right = "button.front_gate_ptz_right",
@@ -44,15 +48,18 @@ local CAMERAS = {
   {
     id = "camera.front_driveway_fluent",
     label = "Driveway",
+    light = "light.front_driveway_floodlight",
   },
   {
     id = "camera.side_yard_fluent",
     label = "Side Yard",
+    light = "light.side_yard_floodlight",
   },
   {
     id = "camera.garage_fluent_2",
     label = "Garage",
     preset = "select.garage_ptz_preset_2",
+    guard = "button.garage_guard_go_to_2",
     ptz = {
       left = "button.garage_ptz_left_2",
       right = "button.garage_ptz_right_2",
@@ -65,6 +72,7 @@ local CAMERAS = {
   {
     id = "camera.back_yard_fluent_2",
     label = "Back Yard",
+    light = "light.back_yard_floodlight_2",
   },
 }
 
@@ -89,6 +97,8 @@ local errorText = ""
 local wasReady = false
 local presets = {}
 local presetToken = 0
+local lights = {}
+local lightToken = 0
 local lastBeat = nil
 local stallTicks = 0
 local stalled = false
@@ -235,6 +245,28 @@ local function fetchPresets(cam)
   end)
 end
 
+local function fetchLight(cam)
+  if cam.light == nil then
+    return
+  end
+  lightToken = lightToken + 1
+  local token = lightToken
+  noctalia.runAsync({ "hass-camera-light", cam.light }, function(result)
+    if token ~= lightToken then
+      return
+    end
+    local state = nil
+    if result.exitCode == 0 then
+      local ok, value = pcall(noctalia.json.decode, noctalia.string.trim(result.stdout or ""))
+      if ok and type(value) == "table" then
+        state = value.state
+      end
+    end
+    lights[cam.id] = state
+    render()
+  end)
+end
+
 local function switchTo(index)
   if index == selected then
     return
@@ -248,6 +280,7 @@ local function switchTo(index)
   saveSelection()
   startFeed()
   fetchPresets(camera())
+  fetchLight(camera())
   render()
 end
 
@@ -365,6 +398,42 @@ render = function()
     end
   end
 
+  local controls = {}
+  if cam.guard ~= nil then
+    controls[#controls + 1] = ui.button({
+      key = cam.id .. ":guard",
+      text = "Monitor point",
+      variant = "ghost",
+      controlSize = "sm",
+      fontSize = 10,
+      tooltip = "Return the camera to its guard position",
+      onClick = function()
+        noctalia.runAsync({ "hass-camera-ptz", "press", cam.guard })
+      end,
+    })
+  end
+  local lightState = lights[cam.id]
+  if cam.light ~= nil and lightState ~= nil and lightState ~= "unavailable" then
+    local on = lightState == "on"
+    controls[#controls + 1] = ui.button({
+      key = cam.id .. ":light",
+      text = on and "Floodlight off" or "Floodlight on",
+      variant = on and "primary" or "ghost",
+      controlSize = "sm",
+      fontSize = 10,
+      tooltip = "Switch this camera's floodlight",
+      onClick = function()
+        -- Optimistic, then the helper's answer replaces it.
+        lights[cam.id] = on and "off" or "on"
+        noctalia.runAsync({ "hass-camera-light", cam.light, on and "off" or "on" }, function()
+          fetchLight(cam)
+        end)
+        render()
+      end,
+    })
+  end
+  local controlRow = #controls > 0 and ui.row({ align = "center", gap = 6 }, controls) or nil
+
   local footer = {
     ui.label({
       text = cam.ptz ~= nil and "Drag on the picture to pan and tilt" or "This camera does not pan or tilt",
@@ -456,6 +525,9 @@ render = function()
   for _, row in ipairs(presetRows) do
     rows[#rows + 1] = row
   end
+  if controlRow ~= nil then
+    rows[#rows + 1] = controlRow
+  end
   rows[#rows + 1] = ui.row({ align = "center", gap = 8 }, footer)
   if stalled then
     rows[#rows + 1] = ui.label({ text = "Signal lost — reconnecting…", fontSize = 10, color = "error" })
@@ -480,6 +552,7 @@ function onOpen(_context)
     startFeed()
   end
   fetchPresets(camera())
+  fetchLight(camera())
   render()
 end
 

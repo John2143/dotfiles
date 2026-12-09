@@ -216,6 +216,36 @@
     '';
   };
 
+  # State and switching of a camera's floodlight. Without an argument it prints
+  # {"state": ...}; with on, off or toggle it calls the matching light service.
+  # The token rides in a header file, not argv.
+  hass-camera-light = pkgs.writeShellApplication {
+    name = "hass-camera-light";
+    runtimeInputs = [pkgs.coreutils pkgs.curl pkgs.jq];
+    text = ''
+      entity="''${1:?usage: hass-camera-light <light.entity> [on|off|toggle]}"
+      header() { printf 'Authorization: Bearer %s\n' "$(tr -d '[:space:]' < /run/agenix/hass-credentials)"; }
+      if [ "$#" -lt 2 ]; then
+        state=$(curl -sf --max-time 8 -H @<(header) "${haUrl}/api/states/$entity") || {
+          printf '{"state":"unavailable"}\n'
+          exit 0
+        }
+        jq -c '{state: .state}' <<<"$state"
+        exit 0
+      fi
+      case "$2" in
+        on | off | toggle) ;;
+        *)
+          echo "hass-camera-light: expected on, off or toggle" >&2
+          exit 2
+          ;;
+      esac
+      jq -nc --arg entity "$entity" '{entity_id: $entity}' |
+        curl -sf --max-time 10 -H @<(header) -H 'Content-Type: application/json' \
+          --data-binary @- "${haUrl}/api/services/light/turn_$2" >/dev/null
+    '';
+  };
+
   # PTZ for the camera panel. `move` asks reolink's ptz_move for a continuous move
   # at a speed (cameras that accept one); `press` is the plain direction button for
   # fixed-speed cameras. The token rides in a header file, not argv.
@@ -792,6 +822,7 @@ in {
 
   home.packages = lib.optionals hasHass [
     hass-camera-feed
+    hass-camera-light
     hass-camera-listen
     hass-camera-preset
     hass-camera-ptz

@@ -339,6 +339,17 @@ camera's `select.*_ptz_preset` options as buttons, three per row, and hides the
 row when Home Assistant reports the entity `unavailable` (the front gate
 currently does; the garage lists four positions).
 
+**Floodlights and the monitor point.** `hass-camera-light <light.entity>
+[on|off|toggle]` prints `{"state": ...}`, or calls `light.turn_on`,
+`light.turn_off` or `light.toggle`. The panel offers a toggle for the selected
+camera's floodlight where one exists (front gate, driveway, side yard, back
+yard; the garage only has a status LED, which is not offered). Cameras with a
+guard position also get a **Monitor point** button, which presses
+`button.<camera>_guard_go_to` — the position recorded with
+`button.<camera>_guard_set_current_position` — so the camera can be sent back
+to its watching spot after being moved. Automatic return is separate:
+`switch.<camera>_guard_return` and `number.<camera>_guard_return_time`.
+
 **Stall feedback.** Three unchanged reads of `<socket>.beat` make the panel
 print "Signal lost — reconnecting…". The companion exits after 10 s without a
 frame, and the panel's watchdog restarts it a tick later.
