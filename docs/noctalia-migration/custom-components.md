@@ -211,7 +211,7 @@ already prints Waybar JSON.
 | `media-panel` | panel | `media-picker-data players\|tabs` | per-player play/pause, pin, volume; per-tab mute/volume/focus | — | — | — |
 | `tailscale-panel` | panel | `tailscale-panel-data` (fallback `tailscale status --json`) | connect toggle, peer list, exit-node picker | — | — | — |
 | `autoclicker-panel` | panel | `autoclicker get/status` | mode, interval, button, target, live summary | — | — | — |
-| `camera-panel` | panel | `hass-camera-snapshot camera.front_door_fluent` (every 2 s while open) | snapshot of the Front Porch camera | — | — | — |
+| `camera-panel` | panel | `hass-camera-feed` (pixel stream), `hass-camera-listen` | pick one of the eight cameras, drag to pan/tilt, listen, snapshot | — | — | — |
 
 Plugin-level settings (all `int` milliseconds, plus `terminal` string):
 `media_interval` 2000, `tailscale_interval` 20000, `ipad_interval` 5000,
@@ -259,6 +259,54 @@ First start seeds
 `~/.local/state/noctalia/plugins/data/pozzoo/hassio/managed_entities.json` with
 the nine macropad entities plus both climate entities. Seeding only happens when
 the file is absent; after that the panel owns it.
+
+### 4.5 Camera wall (`camera-panel`)
+
+`camera-panel` is a live view of every camera, not a single snapshot. Eight
+cameras are listed: the six Reolink channels (`front_door_fluent`,
+`front_gate_fluent`, `front_driveway_fluent`, `side_yard_fluent`,
+`garage_fluent_2`, `back_yard_fluent_2`) plus the two `_clear` variants.
+
+**Video path.** `hass-camera-feed <entity> <socket> <w> <h>`:
+
+1. `hass-camera-url` asks Home Assistant over its WebSocket API for
+   `camera/stream` and prints the `https://…/api/hls/…/master_playlist.m3u8`
+   URL. The long-lived token reaches `websocat` over a pipe, never argv.
+2. `hass-camera-feed` then runs `nixos/modules/hass-camera-feed.py` with
+   `ffmpeg -fflags nobuffer -flags low_delay -live_start_index 0 -re -i URL`
+   decoding to raw RGBA and publishing frames on a `SOCK_SEQPACKET` unix socket
+   via the pixel-stream protocol (`HELLO`/`REQUEST`/`BUFFER`/`FRAME`, memfd
+   buffers). `-live_start_index 0` avoids ffmpeg's default three-segment
+   catch-up, which is worth several seconds of latency; `-re` keeps frames
+   paced, and the producer also throttles to 12 fps.
+3. The panel renders it with `ui.pixelStream`. Pointer coordinates are the
+   reason for this whole path: `ui.image` reports clicks and hover but not a
+   drag, and PTZ needs the drag vector.
+
+Expect ~3-5 s of latency (HLS segment size). It is fine for watching, and PTZ
+movement starts immediately even though the picture catches up a moment later.
+
+**PTZ.** `hass-camera-ptz` wraps two Home Assistant calls:
+
+- `move <button> <speed>` → `reolink.ptz_move` (continuous move at 1-64). Only
+  the front gate and garage buttons advertise speed support.
+- `press <button>` → `button.press`, for the garage, whose buttons are
+  fixed-speed. The panel presses once per drag direction and calls
+  `button.press` on the stop button (`…_ptz_stop`) on release.
+
+Dragging picks the dominant axis, maps distance to speed, and re-issues the
+direction at most every 350 ms. A pointer-cancel (panel closed, control
+removed) also stops the camera.
+
+**Audio.** `hass-camera-listen <entity>` resolves the same HLS URL and plays
+its AAC track with `ffplay -nodisp`; `--stop <entity>` kills the player through
+a pid file in `$XDG_RUNTIME_DIR/noctalia-camera/`. Home Assistant's HLS output
+carries audio for all eight cameras.
+
+Two-way audio is **not** implemented. The Home Assistant Reolink integration
+exposes no talk/backchannel service; the cameras advertise an ONVIF audio
+backchannel over RTSP, but no client in this stack (ffmpeg, ffplay, mpv) can
+send it. Two-way talk stays in the Reolink app.
 
 ---
 
