@@ -50,16 +50,20 @@ let
 
   brightnessCmd = pkgs.writeShellApplication {
     name = "mirror-brightness";
-    runtimeInputs = [pkgs.coreutils];
+    runtimeInputs = [pkgs.coreutils pkgs.gawk];
     text = ''
       pct="''${1:-}"
-      case "$pct" in
-        ""|*[!0-9]*) echo "usage: mirror-brightness <0-100>" >&2; exit 2 ;;
-      esac
-      if [ "$pct" -gt 100 ]; then echo "mirror-brightness: 0-100 only" >&2; exit 2; fi
+      # Up to two decimals. The pwm clock is 10 MHz, so a 1 ms period is 10000
+      # cycles and 0.01 % is exactly one cycle: the finest step the peripheral
+      # can output, and therefore the finest worth accepting.
+      printf '%s\n' "$pct" | awk '
+        $0 !~ /^[0-9]+(\.[0-9]{1,2})?$/ { exit 1 }
+        $0 + 0 > 100 { exit 2 }
+      ' || { echo "usage: mirror-brightness <0-100>[.xx]" >&2; exit 2; }
       chip=$(${pwmChip})
-      # pwm0 is GPIO18 -> P001 14 PWM. 1 ms period, so duty = pct * 10000 ns.
-      echo $((pct * 10000)) > "$chip/pwm0/duty_cycle"
+      # pwm0 is GPIO18 -> P001 14 PWM. 1 ms period = 1e6 ns, so duty = pct * 1e4 ns.
+      duty=$(printf '%s\n' "$pct" | awk '{ printf "%d", $1 * 10000 + 0.5 }')
+      echo "$duty" > "$chip/pwm0/duty_cycle"
       echo "$pct"
     '';
   };
@@ -68,10 +72,11 @@ in {
     enable = lib.mkEnableOption "Lululemon Mirror panel backlight";
 
     brightness = lib.mkOption {
-      type = lib.types.ints.between 0 100;
+      type = lib.types.numbers.between 0 100;
       default = 40;
       description = ''
         Backlight brightness applied at boot, as a percentage of PWM duty.
+        Two decimals are meaningful: 0.01 % is one PWM cycle at 1 kHz.
       '';
     };
   };
@@ -118,7 +123,9 @@ in {
         done
         # DC parked at zero: this is what gives PWM its full authority.
         echo 0 > "$chip/pwm1/duty_cycle"
-        echo ${toString (cfg.brightness * 10000)} > "$chip/pwm0/duty_cycle"
+        # floor(x + 0.5): round half up, and emit an integer — sysfs rejects
+        # Nix's default float rendering ("1000.000000").
+        echo ${toString (builtins.floor (1.0 * cfg.brightness * 10000 + 0.5))} > "$chip/pwm0/duty_cycle"
         # Enable last, so the first output is already the configured level.
         echo 1 > "$chip/pwm1/enable"
         echo 1 > "$chip/pwm0/enable"

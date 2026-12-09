@@ -147,6 +147,11 @@
       # PCB design for sunspot. nixpkgs' kicad is marked broken on Darwin; the
       # cask also links kicad-cli into /opt/homebrew/bin.
       "kicad"
+      # Apple Mail needs a local IMAP/SMTP bridge for Proton Mail. nixpkgs'
+      # `protonmail-bridge` is only the headless Go CLI (cmd/Desktop-Bridge,
+      # Linux keyring libs); the signed app bundle and its privileged launcher
+      # ship only in Proton's DMG, so this comes from the cask.
+      "proton-mail-bridge"
     ];
     brews = [];
   };
