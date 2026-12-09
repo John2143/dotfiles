@@ -360,24 +360,35 @@ class Feed:
                 pass
 
 
-async def monitor(feed, startup_timeout):
-    """Watch the feed: stop when it fails, stalls, or never delivers a frame."""
+async def monitor(feed, session, startup_timeout):
+    """Watch the feed until it stops on purpose, fails, or goes quiet.
+
+    Returns True when a signal asked us to stop, False for every other ending
+    (the caller turns that into a non-zero exit for the panel's watchdog).
+    """
     deadline = time.monotonic() + startup_timeout
     while not feed.stopped.is_set():
+        if session.done():
+            # The signalling loop raised (auth, a WebRTC error event) or ended;
+            # there is nothing left to wait for.
+            error = None if session.cancelled() else session.exception()
+            log(f"webrtc session ended: {error or 'closed'}")
+            return False
         if feed.failed.is_set():
             log("webrtc session failed")
-            break
+            return False
         if feed.first_frame_logged:
             if time.monotonic() - feed.last_frame > 20:
                 log("no frame for 20 s, stopping")
-                break
+                return False
         elif time.monotonic() > deadline:
             log(f"no frame within {startup_timeout:.0f} s, stopping")
-            break
+            return False
         try:
             await asyncio.wait_for(feed.stopped.wait(), timeout=0.25)
         except asyncio.TimeoutError:
             pass
+    return True
 
 
 async def amain(args):
@@ -397,15 +408,16 @@ async def amain(args):
         loop.add_signal_handler(signum, lambda s=signum: (log(f"signal {s}, stopping"), feed.stopped.set()))
 
     session = asyncio.ensure_future(feed.run())
+    healthy = False
     try:
-        await monitor(feed, args.startup_timeout)
+        healthy = await monitor(feed, session, args.startup_timeout)
     finally:
         feed.stopped.set()
         session.cancel()
         await asyncio.gather(session, return_exceptions=True)
         await feed.close()
         server.stop()
-    return 0
+    return 0 if healthy else 1
 
 
 def main(argv=None):
