@@ -16,6 +16,7 @@ tags        = ["bar", "media", "tailscale", "autoclicker", "waybar"]
 dependencies = [
   "autoclicker",
   "hass-camera-feed",
+  "hass-camera-light",
   "hass-camera-listen",
   "hass-camera-preset",
   "hass-camera-ptz",
