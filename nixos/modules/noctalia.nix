@@ -33,7 +33,14 @@
   # Assistant embeds. HLS is not usable here: Home Assistant serves it in 8 s
   # segments, and a player has to wait for a whole segment, so the picture runs
   # 10-15 s behind live and pan/tilt cannot be judged against it.
-  hass-camera-feed-python = pkgs.python3.withPackages (p: [p.aiortc p.numpy p.websockets]);
+  hass-camera-python-env = pkgs.python3.withPackages (p: [p.aiortc p.numpy p.websockets]);
+
+  # The companions import hass_webrtc from their own directory, so the sources are
+  # copied side by side into one store path instead of being passed as single files.
+  hass-camera-python = pkgs.runCommand "hass-camera-python" {} ''
+    mkdir -p $out
+    install -m 0644 ${./hass_webrtc.py} ${./hass-camera-feed.py} ${./hass-camera-listen.py} $out/
+  '';
 
   # Writes the HA token to the noctalia unit's RuntimeDirectory (tmpfs, 0600) just
   # before the shell starts, as a TOML fragment that ~/.config/noctalia/hassio-secret.toml
@@ -135,14 +142,14 @@
   # The token goes in the environment, not argv, so it never shows up in ps.
   hass-camera-feed = pkgs.writeShellApplication {
     name = "hass-camera-feed";
-    runtimeInputs = [pkgs.coreutils hass-camera-feed-python];
+    runtimeInputs = [pkgs.coreutils hass-camera-python-env];
     text = ''
       if [ "''${1:-}" = "--stop" ]; then
         sock="''${2:?usage: hass-camera-feed --stop <socket>}"
         if [ -r "$sock.pid" ]; then
           kill "$(cat "$sock.pid")" 2>/dev/null || true
         fi
-        rm -f "$sock" "$sock.pid" "$sock.ready" "$sock.log"
+        rm -f "$sock" "$sock.pid" "$sock.ready" "$sock.beat" "$sock.log"
         exit 0
       fi
       entity="''${1:?usage: hass-camera-feed <entity> <socket>}"
@@ -154,7 +161,7 @@
       NOCTALIA_HA_TOKEN="$(tr -d '[:space:]' < /run/agenix/hass-credentials)"
       NOCTALIA_HA_WS="${haWsUrl}"
       export NOCTALIA_HA_TOKEN NOCTALIA_HA_WS
-      exec python3 ${./hass-camera-feed.py} --path "$sock" --entity "$entity" --log "$sock.log"
+      exec python3 ${hass-camera-python}/hass-camera-feed.py --path "$sock" --entity "$entity" --log "$sock.log"
     '';
   };
 
