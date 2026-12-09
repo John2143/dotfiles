@@ -64,7 +64,9 @@
     text = ''
       private='^(TeamSpeak 3|[Dd]iscord|[Vv]esktop|[Oo]bsidian)$'
 
-      addresses="$(hyprctl -j clients | jq -r --arg re "$private" '.[] | select(.class | test($re)) | .address')"
+      # Mirrors the window rules: the class list above, plus the Firefox windows the
+      # Bitwarden title rule blacks out (its extension panel is a popup, not a window).
+      addresses="$(hyprctl -j clients | jq -r --arg re "$private" '.[] | select((.class | test($re)) or ((.class | test("^firefox$")) and (.title | test("^Bitwarden")))) | .address')"
 
       blackout() {
         local address
@@ -502,6 +504,11 @@ in {
         { match = { class = "TeamSpeak 3"; }; no_screen_share = true; }
         { match = { class = "^([Dd]iscord|[Vv]esktop)$"; }; no_screen_share = true; }
         { match = { class = "^[Oo]bsidian$"; }; no_screen_share = true; }
+        # Bitwarden's extension panel is a Wayland popup surface of the Firefox window,
+        # not a window, so it cannot carry a rule of its own and only appears black when
+        # the whole browser is blacked out. This covers the vault's pop-out window (page
+        # title "Bitwarden") and any Firefox window whose active tab is a Bitwarden page.
+        { match = { class = "^firefox$"; title = "^Bitwarden"; }; no_screen_share = true; }
         # polkit auth dialogs
         { match = { title = "^(Authentication required|Authentication Required).*"; }; float = true; center = true; }
       ];
