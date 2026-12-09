@@ -1,9 +1,16 @@
-"""Home Assistant camera WebRTC session shared by the feed and the listen player."""
+"""Home Assistant camera WebRTC session shared by the feed and the listen player.
+
+No STUN servers are configured. Home Assistant advertises
+``stun:stun.home-assistant.io`` for frontends outside the LAN, but these clients
+always talk to go2rtc on the LAN, and passing those servers to aiortc costs
+5 s of ICE gathering per connect: aioice waits its full timeout even when every
+reply arrives in milliseconds, so the first frame would arrive 5 s later than
+with host candidates alone (measured: 0.01 s vs 5.01 s).
+"""
 
 import asyncio
 import json
 
-ICE_TIMEOUT = 5.0
 ANSWER_TIMEOUT = 20.0
 
 
@@ -23,6 +30,12 @@ class CameraCall:
         self.closed = asyncio.Event()
         self._answer = None
         self._events = None
+        self._next_id = 0
+
+    def _request_id(self):
+        """Home Assistant rejects ids that do not increase within a connection."""
+        self._next_id += 1
+        return self._next_id
 
     async def connect(self):
         import websockets
@@ -37,7 +50,7 @@ class CameraCall:
         if auth.get("type") != "auth_ok":
             raise RuntimeError("Home Assistant rejected the token")
 
-        self.pc = RTCPeerConnection(RTCConfiguration(iceServers=await self._ice_servers()))
+        self.pc = RTCPeerConnection(RTCConfiguration(iceServers=[]))
         for kind in self.media:
             self.pc.addTransceiver(kind, direction="recvonly")
         self.pc.on("track", self.on_track)
@@ -49,7 +62,7 @@ class CameraCall:
         await self.ws.send(
             json.dumps(
                 {
-                    "id": 1,
+                    "id": self._request_id(),
                     "type": "camera/webrtc/offer",
                     "entity_id": self.entity,
                     "offer": self.pc.localDescription.sdp,
@@ -60,36 +73,15 @@ class CameraCall:
         await self.pc.setRemoteDescription(RTCSessionDescription(sdp=answer, type="answer"))
         return self
 
-    async def _ice_servers(self):
-        """STUN servers the Home Assistant frontend uses; empty list if unavailable."""
-        from aiortc import RTCIceServer
-
-        try:
-            await self.ws.send(
-                json.dumps(
-                    {"id": 2, "type": "camera/webrtc/get_client_config", "entity_id": self.entity}
-                )
-            )
-            while True:
-                message = json.loads(await asyncio.wait_for(self.ws.recv(), ICE_TIMEOUT))
-                if message.get("id") == 2 and message.get("type") == "result":
-                    servers = (
-                        ((message.get("result") or {}).get("configuration") or {}).get("iceServers")
-                        or []
-                    )
-                    return [
-                        RTCIceServer(urls=server["urls"])
-                        for server in servers
-                        if server.get("urls")
-                    ]
-        except Exception:
-            # The LAN path works without STUN; a missing config must not fail the call.
-            return []
-
     async def _pump(self):
         try:
             async for raw in self.ws:
                 message = json.loads(raw)
+                if message.get("type") == "result" and message.get("success") is False:
+                    self.error = (message.get("error") or {}).get("message") or "request failed"
+                    if not self._answer.done():
+                        self._answer.set_exception(RuntimeError(self.error))
+                    break
                 event = message.get("event")
                 if not isinstance(event, dict):
                     continue
