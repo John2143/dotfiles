@@ -45,8 +45,26 @@
   #
   #   GPIO17 -> ON   the driver's "on" window is 2.0-5 V, so 3.3 V is direct
   #   GPIO18 -> PWM  alt5 / PWM0, through a 5 V level shifter and 1k
-  #   GPIO19 -> DC   alt5 / PWM1, through the same shifter, then 4k7 + 22uF to
-  #                  ground: an RC low-pass that turns duty cycle into a voltage
+  #   GPIO19 -> DC   alt5 / PWM1, through the same shifter, then 4k7 + 22uF
+  #
+  # MEASURED BEHAVIOUR ON THIS UNIT (verified by sweeping each line with the
+  # other held at zero, watching the glass):
+  #
+  #   PWM is the only brightness control. Higher duty = brighter.
+  #   DC is NOT a dimmer. It acts as a clamp: held at 0 it gives PWM its full
+  #   range; raised (2.4 V measured) it caps how bright PWM can get, which is
+  #   why 10/30/50 % all looked alike until DC was parked at 0.
+  #
+  # So the operating condition is DC duty = 0, then PWM duty = brightness.
+  # The 4k7 + 22uF low-pass on the DC line is therefore dead weight: it only
+  # ever fed a line that does nothing when driven. It is left wired so that
+  # parking DC at 0 is a software matter, but it can be removed and GPIO19
+  # freed with no functional loss.
+  #
+  # This also means there is no linearity problem to correct: PWM has no
+  # capacitor across it, so duty maps straight to brightness. (An earlier
+  # plan to compensate a non-linear DC voltage is obsolete — that measurement
+  # was of a line that does not control brightness.)
   #
   # This DTB has TWO bcm2835-pwm controllers and it matters which one you
   # enable, because they drive different pins:
