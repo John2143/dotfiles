@@ -1,8 +1,8 @@
 --!nonstrict
--- Camera button: toggles the snapshot panel (camera_panel.luau).
+-- Camera button: toggles the live camera wall (camera_panel.luau).
 function update()
   barWidget.setGlyph("camera")
-  barWidget.setTooltip("Front Porch camera")
+  barWidget.setTooltip("Cameras: live view, PTZ and audio")
 end
 
 function onClick()

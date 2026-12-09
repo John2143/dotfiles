@@ -27,6 +27,23 @@
   # exist only where that secret does.
   hasHass = builtins.elem compName ["arch" "office"];
   haUrl = "https://home.ts.2143.me";
+  haWsUrl = "wss://home.ts.2143.me/api/websocket";
+
+  # The camera feed pulls the camera over WebRTC from the go2rtc instance Home
+  # Assistant embeds. HLS is not usable here: Home Assistant serves it in 8 s
+  # segments, and a player has to wait for a whole segment, so the picture runs
+  # 10-15 s behind live and pan/tilt cannot be judged against it.
+  hass-camera-python-env = pkgs.python3.withPackages (p: [p.aiortc p.numpy p.websockets]);
+
+  # The companions import hass_webrtc from their own directory, so the sources are
+  # copied side by side into one store path instead of being passed as single files.
+  hass-camera-python = pkgs.runCommand "hass-camera-python" {} ''
+    mkdir -p $out
+    # Store paths carry a hash prefix; name the copies so the imports resolve.
+    install -m 0644 ${./hass_webrtc.py} $out/hass_webrtc.py
+    install -m 0644 ${./hass-camera-feed.py} $out/hass-camera-feed.py
+    install -m 0644 ${./hass-camera-listen.py} $out/hass-camera-listen.py
+  '';
 
   # Writes the HA token to the noctalia unit's RuntimeDirectory (tmpfs, 0600) just
   # before the shell starts, as a TOML fragment that ~/.config/noctalia/hassio-secret.toml
@@ -75,6 +92,176 @@
       mv -f "$out.part" "$out"
       find "$dir" -maxdepth 1 -name "$entity-*.jpg" ! -path "$out" -delete
       printf '%s\n' "$out"
+    '';
+  };
+
+  # Pixel-stream companion for the camera panel: ask Home Assistant for a WebRTC
+  # session on the camera, then publish decoded frames from the Python producer
+  # beside this module. `--stop` kills the companion that wrote <socket>.pid.
+  # The token goes in the environment, not argv, so it never shows up in ps.
+  hass-camera-feed = pkgs.writeShellApplication {
+    name = "hass-camera-feed";
+    runtimeInputs = [pkgs.coreutils hass-camera-python-env];
+    text = ''
+      if [ "''${1:-}" = "--stop" ]; then
+        sock="''${2:?usage: hass-camera-feed --stop <socket>}"
+        if [ -r "$sock.pid" ]; then
+          kill "$(cat "$sock.pid")" 2>/dev/null || true
+        fi
+        rm -f "$sock" "$sock.pid" "$sock.ready" "$sock.beat" "$sock.log"
+        exit 0
+      fi
+      entity="''${1:?usage: hass-camera-feed <entity> <socket>}"
+      sock="''${2:?usage: hass-camera-feed <entity> <socket>}"
+      if [ ! -r /run/agenix/hass-credentials ]; then
+        echo "hass-camera-feed: /run/agenix/hass-credentials is unreadable" >&2
+        exit 3
+      fi
+      # Earlier attempts for this camera leave sockets, logs and markers behind;
+      # the still (<entity>.jpg) is the preload cache and stays.
+      dir=$(dirname "$sock")
+      for stale in "$dir/''${entity}"-*; do
+        rm -f "$stale"
+      done
+      # The still is the preload cache, so it lives in persistent state and
+      # survives a reboot (XDG_RUNTIME_DIR does not).
+      camera_state="''${XDG_STATE_HOME:-''${HOME}/.local/state}/noctalia-camera"
+      mkdir -p "$camera_state"
+      chmod 0700 "$camera_state"
+      NOCTALIA_CAMERA_STATE="$camera_state"
+      NOCTALIA_HA_TOKEN="$(tr -d '[:space:]' < /run/agenix/hass-credentials)"
+      NOCTALIA_HA_WS="${haWsUrl}"
+      export NOCTALIA_CAMERA_STATE NOCTALIA_HA_TOKEN NOCTALIA_HA_WS
+      exec python3 ${hass-camera-python}/hass-camera-feed.py --path "$sock" --entity "$entity" --log "$sock.log"
+    '';
+  };
+
+  # One-way audio over WebRTC: the companion opens an audio-only session with the
+  # camera and pipes the decoded PCM into paplay. The companion is the player (it
+  # calls setsid), so `--stop` killing its process group really ends the sound; a
+  # previous version recorded a wrapper pid and left ffplay playing. Only one
+  # listener exists at a time. The token goes in the environment, not argv.
+  hass-camera-listen = pkgs.writeShellApplication {
+    name = "hass-camera-listen";
+    runtimeInputs = [pkgs.coreutils pkgs.util-linux pkgs.pulseaudio hass-camera-python-env];
+    text = ''
+      dir="''${XDG_RUNTIME_DIR:-/tmp}/noctalia-camera"
+      mkdir -p "$dir"
+      chmod 0700 "$dir"
+      pidfile="$dir/audio.pid"
+      playing="$dir/audio.playing"
+      lock="$dir/audio.lock"
+
+      stop_audio() {
+        if [ -r "$pidfile" ]; then
+          pid=$(cat "$pidfile" 2>/dev/null || true)
+          case "$pid" in
+            "" | *[!0-9]*) ;;
+            *)
+              kill -TERM -- "-$pid" 2>/dev/null || kill -TERM "$pid" 2>/dev/null || true
+              ;;
+          esac
+          rm -f "$pidfile"
+        fi
+        rm -f "$playing"
+      }
+
+      if [ "''${1:-}" = "--stop" ]; then
+        exec 9>"$lock"
+        flock 9
+        stop_audio
+        exit 0
+      fi
+
+      entity="''${1:?usage: hass-camera-listen <entity>}"
+      if [ ! -r /run/agenix/hass-credentials ]; then
+        echo "hass-camera-listen: /run/agenix/hass-credentials is unreadable" >&2
+        exit 3
+      fi
+      exec 9>"$lock"
+      flock 9
+      stop_audio
+      NOCTALIA_HA_TOKEN="$(tr -d '[:space:]' < /run/agenix/hass-credentials)"
+      NOCTALIA_HA_WS="${haWsUrl}"
+      export NOCTALIA_HA_TOKEN NOCTALIA_HA_WS
+      # The companion becomes the player in this process group.
+      printf '%s\n' "$$" >"$pidfile"
+      # 9>&- keeps the lock out of the player's descriptors.
+      exec 9>&-
+      exec python3 ${hass-camera-python}/hass-camera-listen.py \
+        --entity "$entity" --pidfile "$pidfile" --playing "$playing"
+    '';
+  };
+
+  # Preset positions of a Reolink PTZ camera. Without an option it prints
+  # {"state": ..., "options": [...]}; with one it selects that option. The token
+  # rides in a header file, not argv.
+  hass-camera-preset = pkgs.writeShellApplication {
+    name = "hass-camera-preset";
+    runtimeInputs = [pkgs.coreutils pkgs.curl pkgs.jq];
+    text = ''
+      entity="''${1:?usage: hass-camera-preset <select.entity> [option]}"
+      header() { printf 'Authorization: Bearer %s\n' "$(tr -d '[:space:]' < /run/agenix/hass-credentials)"; }
+      if [ "$#" -lt 2 ]; then
+        state=$(curl -sf --max-time 8 -H @<(header) "${haUrl}/api/states/$entity") || {
+          printf '{"state":"unavailable","options":[]}\n'
+          exit 0
+        }
+        jq -c '{state: .state, options: (.attributes.options // [])}' <<<"$state"
+        exit 0
+      fi
+      jq -nc --arg entity "$entity" --arg option "$2" '{entity_id: $entity, option: $option}' |
+        curl -sf --max-time 10 -H @<(header) -H 'Content-Type: application/json' \
+          --data-binary @- "${haUrl}/api/services/select/select_option" >/dev/null
+    '';
+  };
+
+  # PTZ for the camera panel. `move` asks reolink's ptz_move for a continuous move
+  # at a speed (cameras that accept one); `press` is the plain direction button for
+  # fixed-speed cameras. The token rides in a header file, not argv.
+  hass-camera-ptz = pkgs.writeShellApplication {
+    name = "hass-camera-ptz";
+    runtimeInputs = [pkgs.coreutils pkgs.curl];
+    text = ''
+      action="''${1:?usage: hass-camera-ptz move|press <button> [speed]}"
+      entity="''${2:?}"
+      case "$entity" in
+        button.*) ;;
+        *)
+          echo "hass-camera-ptz: expected a button.<entity> id" >&2
+          exit 2
+          ;;
+      esac
+      header() { printf 'Authorization: Bearer %s\n' "$(tr -d '[:space:]' < /run/agenix/hass-credentials)"; }
+      case "$action" in
+        move)
+          speed="''${3:?usage: hass-camera-ptz move <button> <speed>}"
+          case "$speed" in
+            *[!0-9]* | "")
+              echo "hass-camera-ptz: speed must be an integer 1-64" >&2
+              exit 2
+              ;;
+          esac
+          if [ "$speed" -lt 1 ] || [ "$speed" -gt 64 ]; then
+            echo "hass-camera-ptz: speed must be an integer 1-64" >&2
+            exit 2
+          fi
+          curl -sf -o /dev/null --max-time 5 -X POST \
+            -H @<(header) -H 'Content-Type: application/json' \
+            -d "{\"entity_id\":\"$entity\",\"speed\":$speed}" \
+            "${haUrl}/api/services/reolink/ptz_move"
+          ;;
+        press)
+          curl -sf -o /dev/null --max-time 5 -X POST \
+            -H @<(header) -H 'Content-Type: application/json' \
+            -d "{\"entity_id\":\"$entity\"}" \
+            "${haUrl}/api/services/button/press"
+          ;;
+        *)
+          echo "hass-camera-ptz: unknown action $action" >&2
+          exit 2
+          ;;
+      esac
     '';
   };
 
@@ -603,7 +790,13 @@ in {
     inherit settings;
   };
 
-  home.packages = lib.optionals hasHass [hass-camera-snapshot];
+  home.packages = lib.optionals hasHass [
+    hass-camera-feed
+    hass-camera-listen
+    hass-camera-preset
+    hass-camera-ptz
+    hass-camera-snapshot
+  ];
 
   # Autoloaded beside config.toml and not checked by checkConfig, so the include of a
   # runtime-only path cannot fail the build.

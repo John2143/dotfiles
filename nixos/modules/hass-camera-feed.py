@@ -1,0 +1,392 @@
+#!/usr/bin/env python3
+"""Noctalia pixel-stream producer for Home Assistant cameras.
+
+The shell never sees a video codec: this process asks Home Assistant for a
+WebRTC session on the camera (``camera/webrtc/offer`` over the authenticated
+websocket, served by the go2rtc instance Home Assistant embeds), receives the
+H264 track, and republishes its frames over the Noctalia pixel-stream protocol
+(SOCK_SEQPACKET + memfd buffers). The handshake lives in
+``hass_webrtc.CameraCall``, which the audio listener shares.
+
+HLS is deliberately not used. Home Assistant serves low-latency HLS with 8 s
+segments, and ffmpeg waits for a whole segment before it can start, so the
+picture runs 10-15 s behind live. That is unworkable for pan/tilt, where the
+drag has to be judged against what the camera sees now.
+
+Protocol (little-endian uint32 fields):
+  shell  -> companion  HELLO   (1, 1)
+  shell  -> companion  REQUEST (2, 0)
+  companion -> shell   BUFFER  (1, id, width, height) + one SCM_RIGHTS fd
+  companion -> shell   FRAME   (2, id)
+
+Frames are published at their native size; the shell scales them into the
+control's box with its ``fit`` option.
+
+The token comes in through NOCTALIA_HA_TOKEN (environment; /proc/PID/environ is
+readable only by the owning user, unlike world-readable cmdline).
+"""
+
+import argparse
+import array
+import asyncio
+import fcntl
+import mmap
+import os
+from pathlib import Path
+import signal
+import socket
+import struct
+import sys
+import threading
+import time
+
+from hass_webrtc import CameraCall
+
+MAX_PIXELS = 4_194_304
+
+
+def log(message):
+    print(message, file=sys.stderr, flush=True)
+
+
+class FrameServer:
+    """Serves the newest RGBA frame to Noctalia over a unix socket."""
+
+    def __init__(self, path, fps, logfile):
+        self.path = Path(path)
+        self.fps = max(1, fps)
+        self.logfile = Path(logfile) if logfile else None
+        self.stopped = threading.Event()
+        self.condition = threading.Condition()
+        self.latest = None
+        self.version = 0
+        self.client = None
+        self.started = time.monotonic()
+        self.last_client = time.monotonic()
+
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+        self.server = socket.socket(socket.AF_UNIX, socket.SOCK_SEQPACKET)
+        try:
+            self.bind()
+            os.chmod(self.path, 0o600)
+            self.identity = self.path.lstat()
+            self.server.listen(1)
+            self.server.settimeout(0.25)
+        except Exception:
+            self.server.close()
+            raise
+
+        Path(f"{self.path}.pid").write_text(f"{os.getpid()}\n")
+        if self.logfile:
+            self.logfile.write_text("waiting for the first frame\n")
+        self.server_thread = threading.Thread(target=self.serve, daemon=True)
+        self.server_thread.start()
+
+    def bind(self):
+        # A previous companion that died without cleaning up leaves a socket file
+        # nobody listens on; replace it. A live one refuses our test connection.
+        if self.path.exists():
+            probe = socket.socket(socket.AF_UNIX, socket.SOCK_SEQPACKET)
+            try:
+                probe.connect(str(self.path))
+            except OSError:
+                self.path.unlink(missing_ok=True)
+            else:
+                probe.close()
+                raise RuntimeError(f"another companion already serves {self.path}")
+        self.server.bind(str(self.path))
+
+    def publish(self, pixels, width, height):
+        """Hand a decoded frame to the serving thread (call from any thread)."""
+        if width <= 0 or height <= 0 or width * height > MAX_PIXELS:
+            return
+        with self.condition:
+            self.latest = (pixels, width, height)
+            self.version += 1
+            self.condition.notify_all()
+
+    def idle_seconds(self):
+        """Seconds since a viewer was attached, so a warm feed can retire."""
+        return time.monotonic() - self.last_client
+
+    def receive(self, client):
+        while not self.stopped.is_set():
+            try:
+                data, ancillary, flags, _ = client.recvmsg(8, socket.CMSG_SPACE(16), socket.MSG_CMSG_CLOEXEC)
+            except socket.timeout:
+                continue
+            for level, kind, value in ancillary:
+                if level == socket.SOL_SOCKET and kind == socket.SCM_RIGHTS:
+                    descriptors = array.array("i")
+                    descriptors.frombytes(value[: len(value) // descriptors.itemsize * descriptors.itemsize])
+                    for descriptor in descriptors:
+                        os.close(descriptor)
+            if len(data) != 8 or ancillary or flags & (socket.MSG_TRUNC | socket.MSG_CTRUNC):
+                return None
+            return struct.unpack("<II", data)
+        return None
+
+    def attach(self, client, width, height):
+        """Allocate the shared buffer and send BUFFER for it."""
+        size = width * height * 4
+        descriptor = os.memfd_create("noctalia-camera", os.MFD_CLOEXEC | os.MFD_ALLOW_SEALING)
+        os.ftruncate(descriptor, size)
+        fcntl.fcntl(descriptor, fcntl.F_ADD_SEALS, fcntl.F_SEAL_SHRINK | fcntl.F_SEAL_GROW | fcntl.F_SEAL_SEAL)
+        message = struct.pack("<IIII", 1, 0, width, height)
+        rights = [(socket.SOL_SOCKET, socket.SCM_RIGHTS, array.array("i", [descriptor]))]
+        if client.sendmsg([message], rights) != len(message):
+            os.close(descriptor)
+            return None, None
+        return descriptor, mmap.mmap(descriptor, size, access=mmap.ACCESS_WRITE)
+
+    def stream(self, client):
+        if self.receive(client) != (1, 1):
+            return
+        descriptor, buffer, size = None, None, None
+        interval = 1.0 / self.fps
+        last_sent = 0.0
+        sent = -1
+        try:
+            while self.receive(client) == (2, 0):
+                with self.condition:
+                    self.condition.wait_for(
+                        lambda: self.stopped.is_set() or (self.latest is not None and sent != self.version)
+                    )
+                    if self.stopped.is_set():
+                        return
+                    pixels, width, height = self.latest
+                    sent = self.version
+                # Hold the display near the target rate and always show the
+                # newest frame, even when the camera bursts several at once.
+                delay = interval - (time.monotonic() - last_sent)
+                if delay > 0 and self.stopped.wait(delay):
+                    return
+                with self.condition:
+                    if self.latest is None:
+                        continue
+                    pixels, width, height = self.latest
+                    sent = self.version
+                last_sent = time.monotonic()
+                if (width, height) != size:
+                    if buffer is not None:
+                        buffer.close()
+                    if descriptor is not None:
+                        os.close(descriptor)
+                    descriptor, buffer = self.attach(client, width, height)
+                    if buffer is None:
+                        return
+                    size = (width, height)
+                buffer[:] = pixels
+                if client.send(struct.pack("<II", 2, 0)) != 8:
+                    return
+        finally:
+            if buffer is not None:
+                buffer.close()
+            if descriptor is not None:
+                os.close(descriptor)
+
+    def serve(self):
+        while not self.stopped.is_set():
+            try:
+                client, _ = self.server.accept()
+            except socket.timeout:
+                continue
+            except OSError:
+                return
+            with client:
+                credentials = client.getsockopt(socket.SOL_SOCKET, socket.SO_PEERCRED, struct.calcsize("3i"))
+                if struct.unpack("3i", credentials)[1] != os.geteuid():
+                    continue
+                self.client = client
+                client.settimeout(0.25)
+                try:
+                    self.stream(client)
+                except (OSError, ValueError):
+                    pass
+                finally:
+                    self.client = None
+                    self.last_client = time.monotonic()
+
+    def stop(self):
+        self.stopped.set()
+        with self.condition:
+            self.condition.notify_all()
+        client = self.client
+        if client is not None:
+            try:
+                client.shutdown(socket.SHUT_RDWR)
+            except OSError:
+                pass
+        self.server.close()
+        self.server_thread.join(timeout=2)
+        Path(f"{self.path}.ready").unlink(missing_ok=True)
+        Path(f"{self.path}.beat").unlink(missing_ok=True)
+        Path(f"{self.path}.pid").unlink(missing_ok=True)
+        try:
+            current = self.path.lstat()
+            if (current.st_dev, current.st_ino) == (self.identity.st_dev, self.identity.st_ino):
+                self.path.unlink()
+        except FileNotFoundError:
+            pass
+
+
+class Feed:
+    """Publishes the frames of one camera WebRTC session into the pixel stream."""
+
+    def __init__(self, server, fps, still):
+        self.server = server
+        self.fps = max(1, fps)
+        self.still = Path(still)
+        self.stopped = asyncio.Event()
+        self.first_frame_logged = False
+        self.last_frame = time.monotonic()
+        self.last_still = 0.0
+
+    def save_still(self, pixels):
+        """Write the newest frame where the panel looks for a cold-open placeholder."""
+        import av
+        from fractions import Fraction
+
+        frame = av.VideoFrame.from_ndarray(pixels, format="rgba")
+        context = av.CodecContext.create("mjpeg", "w")
+        # libavcodec refuses to open the encoder without these four.
+        context.width = pixels.shape[1]
+        context.height = pixels.shape[0]
+        context.pix_fmt = "yuvj420p"
+        context.time_base = Fraction(1, 25)
+        packets = context.encode(frame.reformat(format="yuvj420p")) + context.encode(None)
+        if not packets:
+            return
+        temporary = self.still.parent / (self.still.name + ".tmp")
+        temporary.write_bytes(bytes(packets[0]))
+        temporary.replace(self.still)
+
+    async def read(self, track):
+        interval = 1.0 / self.fps
+        last_sent = 0.0
+        try:
+            while not self.stopped.is_set():
+                frame = await track.recv()
+                now = time.monotonic()
+                self.last_frame = now
+                if now - last_sent < interval:
+                    continue
+                last_sent = now
+                pixels = frame.to_ndarray(format="rgba")
+                self.server.publish(pixels.tobytes(), pixels.shape[1], pixels.shape[0])
+                if self.last_still == 0.0 or now - self.last_still >= 5.0:
+                    self.last_still = now
+                    try:
+                        self.save_still(pixels)
+                    except Exception as error:  # noqa: BLE001 - the still is best effort
+                        log(f"still not written: {error}")
+                if self.server.idle_seconds() > 600:
+                    log("no viewer for 10 minutes, stopping")
+                    self.stopped.set()
+                    return
+                if not self.first_frame_logged:
+                    self.first_frame_logged = True
+                    log(f"first frame {pixels.shape[1]}x{pixels.shape[0]}")
+                    # The panel shows "Connecting" until this marker appears, so
+                    # a blank frame box is never mistaken for a dead camera.
+                    try:
+                        Path(f"{self.server.path}.ready").write_text("1\n")
+                    except OSError:
+                        pass
+        except Exception as error:  # noqa: BLE001 - any track failure ends the feed
+            if not self.stopped.is_set():
+                log(f"track ended: {error}")
+                self.stopped.set()
+
+
+async def monitor(feed, call, startup_timeout):
+    """Watch the feed until it stops on purpose, fails, or goes quiet.
+
+    Returns True when a signal asked us to stop, False for every other ending
+    (the caller turns that into a non-zero exit for the panel's watchdog).
+    """
+    deadline = time.monotonic() + startup_timeout
+    counter = 0
+    last_beat = 0.0
+    while not feed.stopped.is_set():
+        if call.closed.is_set():
+            # The signalling session ended: the token was refused, a WebRTC
+            # error event arrived, or the websocket dropped. Nothing is left.
+            log(f"webrtc session ended: {call.error or 'closed'}")
+            return False
+        if feed.first_frame_logged:
+            now = time.monotonic()
+            if now - feed.last_frame > 10:
+                log("no frame for 10 s, stopping")
+                return False
+            if now - last_beat >= 1.0:
+                # The panel watches this counter to tell a live feed from a
+                # frozen one; it is written only while frames arrive.
+                counter += 1
+                last_beat = now
+                try:
+                    Path(f"{feed.server.path}.beat").write_text(f"{counter}\n")
+                except OSError:
+                    pass
+        elif time.monotonic() > deadline:
+            log(f"no frame within {startup_timeout:.0f} s, stopping")
+            return False
+        try:
+            await asyncio.wait_for(feed.stopped.wait(), timeout=0.25)
+        except asyncio.TimeoutError:
+            pass
+    return True
+
+
+async def amain(args):
+    token = os.environ.get("NOCTALIA_HA_TOKEN", "")
+    if not token:
+        log("NOCTALIA_HA_TOKEN is not set")
+        return 2
+    ws_url = os.environ.get("NOCTALIA_HA_WS", "")
+    if not ws_url:
+        log("NOCTALIA_HA_WS is not set")
+        return 2
+
+    server = FrameServer(args.path, args.fps, args.log)
+    state = Path(os.environ.get("NOCTALIA_CAMERA_STATE") or Path(args.path).parent)
+    feed = Feed(server, args.fps, state / f"{args.entity}.jpg")
+    call = CameraCall(
+        args.entity,
+        ws_url,
+        token,
+        ("video",),
+        on_track=lambda track: asyncio.ensure_future(feed.read(track)),
+    )
+    loop = asyncio.get_running_loop()
+    for signum in (signal.SIGTERM, signal.SIGINT):
+        loop.add_signal_handler(signum, lambda s=signum: (log(f"signal {s}, stopping"), feed.stopped.set()))
+
+    healthy = False
+    try:
+        try:
+            await call.connect()
+        except Exception as error:  # noqa: BLE001 - auth or offer failure
+            log(f"cannot start: {error}")
+            return 1
+        healthy = await monitor(feed, call, args.startup_timeout)
+    finally:
+        feed.stopped.set()
+        await call.close()
+        server.stop()
+    return 0 if healthy else 1
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--path", required=True, help="pixel-stream socket path")
+    parser.add_argument("--entity", required=True, help="camera entity id")
+    parser.add_argument("--fps", type=int, default=15)
+    parser.add_argument("--startup-timeout", type=float, default=25.0)
+    parser.add_argument("--log", default="", help="optional log file path")
+    args = parser.parse_args(argv)
+    return asyncio.run(amain(args))
+
+
+if __name__ == "__main__":
+    sys.exit(main())

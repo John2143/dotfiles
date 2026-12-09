@@ -7,7 +7,7 @@
 id          = "john/dotfiles-bar"
 name        = "Dotfiles bar"
 version     = "1.0.0"
-plugin_api  = 43
+plugin_api  = 50
 author      = "john"
 license     = "MIT"
 icon        = "apps"
@@ -15,6 +15,10 @@ description = "The dotfiles bar widgets and the media, Tailscale, autoclicker an
 tags        = ["bar", "media", "tailscale", "autoclicker", "waybar"]
 dependencies = [
   "autoclicker",
+  "hass-camera-feed",
+  "hass-camera-listen",
+  "hass-camera-preset",
+  "hass-camera-ptz",
   "hass-camera-snapshot",
   "hass-macro",
   "hass-thermostat-status",
@@ -192,8 +196,8 @@ open_near_click = true
 [[panel]]
 id              = "camera-panel"
 entry           = "camera_panel.luau"
-width           = 640
+width           = 744
 height          = "content"
-max_height      = 680
+max_height      = 720
 placement       = "attached"
 open_near_click = true

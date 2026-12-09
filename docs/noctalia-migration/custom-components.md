@@ -211,7 +211,7 @@ already prints Waybar JSON.
 | `media-panel` | panel | `media-picker-data players\|tabs` | per-player play/pause, pin, volume; per-tab mute/volume/focus | — | — | — |
 | `tailscale-panel` | panel | `tailscale-panel-data` (fallback `tailscale status --json`) | connect toggle, peer list, exit-node picker | — | — | — |
 | `autoclicker-panel` | panel | `autoclicker get/status` | mode, interval, button, target, live summary | — | — | — |
-| `camera-panel` | panel | `hass-camera-snapshot camera.front_door_fluent` (every 2 s while open) | snapshot of the Front Porch camera | — | — | — |
+| `camera-panel` | panel | `hass-camera-feed` (pixel stream), `hass-camera-listen` | pick one of the eight cameras, drag to pan/tilt, listen, snapshot | — | — | — |
 
 Plugin-level settings (all `int` milliseconds, plus `terminal` string):
 `media_interval` 2000, `tailscale_interval` 20000, `ipad_interval` 5000,
@@ -259,6 +259,135 @@ First start seeds
 `~/.local/state/noctalia/plugins/data/pozzoo/hassio/managed_entities.json` with
 the nine macropad entities plus both climate entities. Seeding only happens when
 the file is absent; after that the panel owns it.
+
+### 4.5 Camera wall (`camera-panel`)
+
+`camera-panel` is a live view of every camera, not a single snapshot. Six
+cameras are listed: `front_door_fluent`, `front_gate_fluent`,
+`front_driveway_fluent`, `side_yard_fluent`, `garage_fluent_2`,
+`back_yard_fluent_2`. The two `_clear` variants are not listed because neither
+answers the WebRTC offer: `camera.front_gate_clear` refuses it and
+`camera.front_door_clear` accepts but never sends a frame.
+
+**Video path: WebRTC, not HLS.** `hass-camera-feed <entity> <socket>` runs
+`nixos/modules/hass-camera-feed.py` in a Python environment with `aiortc`,
+`numpy` and `websockets`:
+
+1. The companion authenticates on `wss://home.ts.2143.me/api/websocket` (the
+   token arrives in `NOCTALIA_HA_TOKEN`, read from `/run/agenix` by the wrapper;
+   the environment is readable only by this user, unlike world-readable argv or
+   `ps`).
+2. It sends `camera/webrtc/offer` with a video-only offer — through
+   `nixos/modules/hass_webrtc.py`, the module the audio listener shares — and
+   receives an answer from the go2rtc instance Home Assistant embeds. Request
+   ids must increase on a connection (Home Assistant answers `id_reuse`
+   otherwise). go2rtc dials the camera's RTSP stream and sends H264 to us;
+   frames arrive at 6-20 fps depending on the camera's profile, at their native
+   size (640x360, 640x480, 896x512, 1536x432 are all in use).
+3. Each frame is converted to RGBA and published on a `SOCK_SEQPACKET` unix
+   socket with the pixel-stream protocol (`HELLO`/`REQUEST`/`BUFFER`/`FRAME`,
+   memfd buffers), throttled to 15 fps. Once the first frame is out the
+   companion writes `<socket>.ready`, and the panel swaps "Connecting to the
+   camera…" for the picture. While frames flow it also rewrites
+   `<socket>.beat` once a second and saves the newest frame as
+   `${XDG_STATE_HOME:-$HOME/.local/state}/noctalia-camera/<entity>.jpg` every
+   five seconds, so the preload still survives a reboot.
+4. The panel renders it with `ui.pixelStream` and `fit = "contain"`, so each
+   camera's aspect ratio is preserved instead of being stretched into one box.
+   Pointer coordinates are the reason for this whole path: `ui.image` reports
+   clicks and hover but not a drag, and PTZ needs the drag vector.
+
+HLS was the first implementation and was dropped: Home Assistant serves
+low-latency HLS with **8 s segments**, and a player waits for a whole segment
+before it can start, so ffmpeg stayed 10-15 s behind live (measured: first
+frame after 11 s, then the segment's frames in one burst). That lag makes a
+drag useless, because the picture shows where the camera was ten seconds ago.
+WebRTC start-up costs a few seconds per camera (go2rtc dialing the RTSP stream).
+
+**ICE is LAN-only.** Home Assistant's `camera/webrtc/get_client_config`
+advertises `stun:stun.home-assistant.io`, which is meant for frontends outside
+the LAN. Passing those servers to aiortc costs **5 s** of gathering on every
+connect (measured 5.01 s against 0.01 s with host candidates only), which would
+undo the fast open, so the session uses host candidates and no STUN.
+
+**Instant open.** The panel never waits for go2rtc when it does not have to:
+
+- The feed for the selected camera keeps running after the panel closes, so
+  reopening that camera finds live frames already flowing. It retires on its
+  own after ten minutes without a viewer, and a camera switch replaces it.
+- Because the feed keeps writing `<entity>.jpg` while it runs, selecting that
+  camera paints its last frame immediately ("Last frame — connecting…") and the
+  live picture replaces it when frames arrive. A stale still beats an empty
+  box, and the file survives `--stop` (and a reboot) on purpose.
+
+**PTZ.** `hass-camera-ptz` wraps two Home Assistant calls:
+
+- `move <button> <speed>` → `reolink.ptz_move` (continuous move at 1-64). Only
+  the front gate and garage buttons advertise speed support.
+- `press <button>` → `button.press`, for the garage, whose buttons are
+  fixed-speed. The panel presses once per drag direction and calls
+  `button.press` on the stop button (`…_ptz_stop`) on release.
+
+Dragging picks the dominant axis, maps distance to speed, and re-issues the
+direction at most every 200 ms. A pointer-cancel (panel closed, control
+removed) also stops the camera.
+
+**Presets.** `hass-camera-preset <select.entity> [option]` prints
+`{"state": ..., "options": [...]}` from `/api/states`, or posts
+`select.select_option` when an option is given. The panel lists the selected
+camera's `select.*_ptz_preset` options as buttons, three per row, and hides the
+row when Home Assistant reports the entity `unavailable` (the front gate
+currently does; the garage lists four positions).
+
+**Stall feedback.** Three unchanged reads of `<socket>.beat` make the panel
+print "Signal lost — reconnecting…". The companion exits after 10 s without a
+frame, and the panel's watchdog restarts it a tick later.
+
+**Remembered camera.** The panel stores `{"camera": "<entity>"}` in
+`noctalia.pluginDataDir()/camera-panel.json` and reopens on it.
+
+**Smoothness.** The picture runs at the camera's own fluent-profile rate
+(measured 6-21 fps across the six cameras) and its native size. That rate is set
+per camera in the Reolink app, not in Home Assistant; raising the sub-stream
+frame rate there is the lever for smoother motion.
+
+**Audio.** `hass-camera-listen <entity>` opens an **audio-only** WebRTC session
+through the same module as the feed and pipes the decoded Opus PCM (48 kHz,
+s16) into `paplay --raw`. Audio is live and needs no HLS URL: `hass-camera-url`,
+websocat and ffmpeg are gone from this path. The companion *is* the player: it
+calls `setsid`, spawns `paplay` as its child, writes
+`$XDG_RUNTIME_DIR/noctalia-camera/audio.playing` once the first frame reaches
+the player, and removes that marker and its pid file on exit. `--stop` takes a
+lock, kills the process group, and returns; starting one player stops any
+previous one. The panel reads `audio.playing` to keep the Listen button honest
+(with a 20 s grace while a session connects) and stops the player when the panel
+closes or the camera changes.
+
+Two-way audio is **not** implemented. The Home Assistant Reolink integration
+exposes no talk/backchannel service; the cameras advertise an ONVIF audio
+backchannel over RTSP, but no client in this stack (ffmpeg, ffplay, mpv) can
+send it. Two-way talk stays in the Reolink app.
+
+**Manual smoke test.**
+
+```sh
+# video: first frame, live heartbeat, clean stop
+hass-camera-feed camera.front_gate_fluent /tmp/x.sock
+# once the panel would show the picture:
+ls /tmp/x.sock.ready && sleep 2 && cat /tmp/x.sock.beat   # counter increases
+hass-camera-feed --stop /tmp/x.sock
+
+# audio: marker, player, clean stop
+hass-camera-listen camera.front_gate_fluent
+ls "$XDG_RUNTIME_DIR/noctalia-camera/audio.playing"       # exists once sound plays
+pgrep -af 'paplay --raw'                                  # the player
+hass-camera-listen --stop                                 # marker and player gone
+```
+
+**Rollback caveat.** Rolling back to a generation from before this change
+restores the HLS listener, and with it the stop bug that left ffplay running.
+Files under `$XDG_RUNTIME_DIR/noctalia-camera/` are runtime state and safe to
+delete; `<entity>.jpg` is the preload still.
 
 ---
 
