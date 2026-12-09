@@ -180,6 +180,18 @@
   # same ~60 Hz, hsync within ~0.5% of native. That is the price of "always
   # correct".
   #
+  # The output is ALSO forced on via the `e` flag. A mode on its own only
+  # decides the timings; it still applies to a connector the kernel believes
+  # is connected. This board's hot-plug line is not reliable — its EDID reads
+  # 0 bytes whenever it feels like it, and when HPD drops the kernel sees a
+  # disconnected connector, logs "Cannot find any crtc or sizes", and drives
+  # nothing at all. The panel is then lit by the backlight but black, which
+  # looks exactly like a dead cable. `e` overrides the detection (per
+  # Documentation/fb/modedb.rst: "override the detection if a display is
+  # connected"), so the Pi emits a signal whether or not the board admits to
+  # being there. This display is permanently wired to this box; there is
+  # nothing to detect.
+  #
   # Neither rotate= nor panel_orientation= is used here:
   #   rotate=             rejected unless a mode string is given too, and it
   #                       sets plane rotation that the compositor owns anyway.
@@ -197,7 +209,7 @@
     "console=ttyS0,115200n8"
     "console=ttyAMA0,115200n8"
     "console=tty0"
-    "video=HDMI-A-1:1920x1080@60"
+    "video=HDMI-A-1:1920x1080@60e"
   ];
   zramSwap.enable = true;
   # Compressed swap is the cheap tier: fill it eagerly instead of reclaiming.
