@@ -21,6 +21,7 @@
     ./mirror-hardware-configuration.nix
     ./modules/user-john.nix
     ./modules/smart-mirror.nix
+    ./modules/mirror-backlight.nix
   ];
   home-manager.users."john" = import ./home-remote.nix;
 
@@ -39,6 +40,7 @@
   };
 
   # === Panel backlight ===
+  # Control lives in modules/mirror-backlight.nix; this only picks the level.
   # The LCD's backlight board (P001, silkscreened 24V/GND/COP/ON/DC/PWM) takes
   # 24 V from the MP118TX plus an enable line and two dim inputs. The Pi drives
   # all of it:
@@ -122,6 +124,14 @@
       '';
     }
   ];
+
+  # PWM is the only brightness control; DC is parked at 0 by the service (see
+  # modules/mirror-backlight.nix). 40 is a starting point, not a measurement —
+  # adjust once you've looked at it in the room.
+  services.mirror-backlight = {
+    enable = true;
+    brightness = 40;
+  };
 
   # Raspberry Pi 4: the firmware loads u-boot, which distro-boots
   # /boot/extlinux/extlinux.conf. There is no EFI firmware on this box, so
