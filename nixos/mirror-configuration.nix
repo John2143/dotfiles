@@ -21,6 +21,7 @@
     ./mirror-hardware-configuration.nix
     ./modules/user-john.nix
     ./modules/smart-mirror.nix
+    ./modules/mirror-backlight.nix
   ];
   home-manager.users."john" = import ./home-remote.nix;
 
@@ -36,6 +37,100 @@
     # that puts "up" back at the top. Applied by kanshi, not by the kernel —
     # see the boot.kernelParams comment below for why.
     transform = "90";
+  };
+
+  # === Panel backlight ===
+  # Control lives in modules/mirror-backlight.nix; this only picks the level.
+  # The LCD's backlight board (P001, silkscreened 24V/GND/COP/ON/DC/PWM) takes
+  # 24 V from the MP118TX plus an enable line and two dim inputs. The Pi drives
+  # all of it:
+  #
+  #   GPIO17 -> ON   the driver's "on" window is 2.0-5 V, so 3.3 V is direct
+  #   GPIO18 -> PWM  alt5 / PWM0, through a 5 V level shifter and 1k
+  #   GPIO19 -> DC   alt5 / PWM1, through the same shifter, then 4k7 + 22uF
+  #
+  # MEASURED BEHAVIOUR ON THIS UNIT (verified by sweeping each line with the
+  # other held at zero, watching the glass):
+  #
+  #   PWM is the only brightness control. Higher duty = brighter.
+  #   DC is NOT a dimmer. It acts as a clamp: held at 0 it gives PWM its full
+  #   range; raised (2.4 V measured) it caps how bright PWM can get, which is
+  #   why 10/30/50 % all looked alike until DC was parked at 0.
+  #
+  # So the operating condition is DC duty = 0, then PWM duty = brightness.
+  # The 4k7 + 22uF low-pass on the DC line is therefore dead weight: it only
+  # ever fed a line that does nothing when driven. It is left wired so that
+  # parking DC at 0 is a software matter, but it can be removed and GPIO19
+  # freed with no functional loss.
+  #
+  # This also means there is no linearity problem to correct: PWM has no
+  # capacitor across it, so duty maps straight to brightness. (An earlier
+  # plan to compensate a non-linear DC voltage is obsolete — that measurement
+  # was of a line that does not control brightness.)
+  #
+  # This DTB has TWO bcm2835-pwm controllers and it matters which one you
+  # enable, because they drive different pins:
+  #
+  #   pwm@7e20c000  label `pwm`   disabled   groups pwm0-*: gpio12/13/18/19/45/52/53
+  #   pwm@7e20c800  label `pwm1`  okay       groups pwm1-*: gpio40/41 (analogue audio)
+  #
+  # Pin groups are named <controller-label>-<channel>-gpio<pin>, so GPIO18 and
+  # GPIO19 are outputs of 7e20c000 — the disabled one. Enabling 7e20c800 and
+  # pointing it at pins 18/19 instead (which is what a first attempt did) leaves
+  # alt5 selected on those pins while the peripheral that actually drives them
+  # stays powered down: the pins sit low and nothing dims.
+  #
+  # Targeting 7e20c000 also means 7e20c800 is left alone, so analogue audio
+  # keeps working — no pinctrl is taken away from gpio40/41.
+  #
+  # Nodes are addressed by path because there are two nodes with identical
+  # compatibles and the labels are easy to mix up; the path cannot be.
+  #
+  # fdtoverlay applies this at build time, so a bad overlay fails
+  # `nixos-rebuild build` instead of failing the boot — which matters on a
+  # wall-mounted box whose only recovery is the UART header or the SD card.
+  hardware.deviceTree.overlays = [
+    {
+      name = "pwm-18-19";
+      dtsText = ''
+        /dts-v1/;
+        /plugin/;
+        / {
+          compatible = "brcm,bcm2711";
+
+          /* PWM0 on GPIO18 and PWM1 on GPIO19, both alt5. The legacy pinctrl
+             binding encodes alt5 as brcm,function = <2>. */
+          fragment@0 {
+            target-path = "/soc/gpio@7e200000";
+            __overlay__ {
+              pwm_pins_18_19: pwm_pins_18_19 {
+                brcm,pins = <18 19>;
+                brcm,function = <2 2>;
+              };
+            };
+          };
+
+          /* The controller that actually owns gpio18/19. pwm@7e20c800, which
+             owns gpio40/41 for analogue audio, is deliberately left alone. */
+          fragment@1 {
+            target-path = "/soc/pwm@7e20c000";
+            __overlay__ {
+              pinctrl-names = "default";
+              pinctrl-0 = <&pwm_pins_18_19>;
+              status = "okay";
+            };
+          };
+        };
+      '';
+    }
+  ];
+
+  # PWM is the only brightness control; DC is parked at 0 by the service (see
+  # modules/mirror-backlight.nix). 40 is a starting point, not a measurement —
+  # adjust once you've looked at it in the room.
+  services.mirror-backlight = {
+    enable = true;
+    brightness = 40;
   };
 
   # Raspberry Pi 4: the firmware loads u-boot, which distro-boots
@@ -85,6 +180,18 @@
   # same ~60 Hz, hsync within ~0.5% of native. That is the price of "always
   # correct".
   #
+  # The output is ALSO forced on via the `e` flag. A mode on its own only
+  # decides the timings; it still applies to a connector the kernel believes
+  # is connected. This board's hot-plug line is not reliable — its EDID reads
+  # 0 bytes whenever it feels like it, and when HPD drops the kernel sees a
+  # disconnected connector, logs "Cannot find any crtc or sizes", and drives
+  # nothing at all. The panel is then lit by the backlight but black, which
+  # looks exactly like a dead cable. `e` overrides the detection (per
+  # Documentation/fb/modedb.rst: "override the detection if a display is
+  # connected"), so the Pi emits a signal whether or not the board admits to
+  # being there. This display is permanently wired to this box; there is
+  # nothing to detect.
+  #
   # Neither rotate= nor panel_orientation= is used here:
   #   rotate=             rejected unless a mode string is given too, and it
   #                       sets plane rotation that the compositor owns anyway.
@@ -102,7 +209,7 @@
     "console=ttyS0,115200n8"
     "console=ttyAMA0,115200n8"
     "console=tty0"
-    "video=HDMI-A-1:1920x1080@60"
+    "video=HDMI-A-1:1920x1080@60e"
   ];
   zramSwap.enable = true;
   # Compressed swap is the cheap tier: fill it eagerly instead of reclaiming.
@@ -128,6 +235,9 @@
     # output state (if cage exposes wlr-output-management).
     grim
     wlr-randr
+    # gpioset/gpioget drive the backlight board's ON line (P001 pin 12).
+    # /dev/gpiochip0 is root:root 0600, so this needs sudo for now.
+    libgpiod
   ];
 
   programs.fish.enable = true;
