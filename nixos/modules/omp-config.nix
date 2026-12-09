@@ -28,6 +28,15 @@ let
   # Council agent definition: 15 agent files, model roles, fallback chains and
   # request budgets, all from the roster block in that file.
   council = import ./omp-council.nix {inherit lib;};
+
+  # OpenBao KV v2 field reader. Every provider credential below reads through
+  # it first, with the agenix file as the fallback, so OpenBao being sealed or
+  # unreachable degrades to the previous behaviour instead of breaking auth.
+  # The AppRole identity is read-only (see nixos/scripts/omp-secret.sh).
+  ompSecret = pkgs.writeShellScript "omp-secret" ''
+    export PATH="${pkgs.curl}/bin:${pkgs.jq}/bin:${pkgs.coreutils}/bin:$PATH"
+    ${builtins.readFile ../scripts/omp-secret.sh}
+  '';
 in
 {
   home.file =
@@ -85,14 +94,15 @@ in
         #   deepseek-flash: $0.30 / $1.20 output   cache hit $0.006
         #   deepseek-v4-pro: $1.32 / $3.96 output  cache hit $0.044
         # Source: https://api-docs.deepseek.com/quick_start/pricing
-        # Requires DEEPSEEK_API_KEY in /run/agenix/llm-runtime-keys.
-        # Read per request via `!command` (not the env name) so the key never
-        # enters omp's environment — same reason as the litellm provider below.
+        # Requires DEEPSEEK_API_KEY in /run/agenix/llm-runtime-keys, or the
+        # same value at `agents/deepseek` (field `value`) in OpenBao. Read per
+        # request via `!command` (not the env name) so the key never enters
+        # omp's environment — same reason as the litellm provider below.
         # Get one: https://platform.deepseek.com/api_keys
         deepseek:
           baseUrl: https://api.deepseek.com/v1
           api: openai-completions
-          apiKey: "!sed -n 's/^DEEPSEEK_API_KEY=//p' /run/agenix/llm-runtime-keys"
+          apiKey: "!$HOME/.local/bin/omp-secret agents/deepseek value || sed -n 's/^DEEPSEEK_API_KEY=//p' /run/agenix/llm-runtime-keys"
           models:
             - id: deepseek-flash
               name: DeepSeek Flash (Direct API)
@@ -147,10 +157,11 @@ in
         # enters omp's env. With the key, searches hit the paid API (fast
         # mode); a missing/empty line makes web/parallel error and the
         # fallback chain takes over (no silent anonymous fallback).
-        # Requires PARALLEL_API_KEY in /run/agenix/llm-runtime-keys.
+        # Requires PARALLEL_API_KEY in /run/agenix/llm-runtime-keys, or the
+        # same value at `agents/parallel` (field `value`) in OpenBao.
         # Get one: https://platform.parallel.ai/settings?tab=api-keys
         parallel:
-          apiKey: "!sed -n 's/^PARALLEL_API_KEY=//p' /run/agenix/llm-runtime-keys"
+          apiKey: "!$HOME/.local/bin/omp-secret agents/parallel value || sed -n 's/^PARALLEL_API_KEY=//p' /run/agenix/llm-runtime-keys"
 
         # Claude Max subscription via LiteLLM. OMP owns and refreshes the
         # Anthropic OAuth token; the proxy key is a separate header so LiteLLM
@@ -172,7 +183,7 @@ in
           # non-`sk-` key. The command reads the same 0400 agenix file the
           # wrapper sources; the parent resolves it identically.
           headers:
-            x-litellm-api-key: "!sed -n 's/^LITELLM_EDITOR_KEY=//p' /run/agenix/llm-runtime-keys"
+            x-litellm-api-key: "!$HOME/.local/bin/omp-secret agents/litellm-editor value || sed -n 's/^LITELLM_EDITOR_KEY=//p' /run/agenix/llm-runtime-keys"
           compat:
             # LiteLLM is not a signing endpoint; apply this to bundled Claude
             # models too so unsigned thinking blocks are never replayed.
@@ -218,14 +229,15 @@ in
 
         # LiteLLM proxy — unified router for all providers. Every query logged
         # in the dashboard at https://llm.2143.me/ui.
-        # Requires LITELLM_EDITOR_KEY (virtual key) in /run/agenix/llm-runtime-keys.
+        # Requires LITELLM_EDITOR_KEY (virtual key) in /run/agenix/llm-runtime-keys,
+        # or the same value at `agents/litellm-editor` (field `value`) in OpenBao.
         # Create via: https://llm.2143.me/ui/keys
         litellm:
           baseUrl: https://llm.2143.me/v1
           api: openai-completions
           # Same command as the anthropic provider's header above, for the same
           # reason (fork-pane env) — see that comment.
-          apiKey: "!sed -n 's/^LITELLM_EDITOR_KEY=//p' /run/agenix/llm-runtime-keys"
+          apiKey: "!$HOME/.local/bin/omp-secret agents/litellm-editor value || sed -n 's/^LITELLM_EDITOR_KEY=//p' /run/agenix/llm-runtime-keys"
           # discovery: litellm reads /model/info (max_input_tokens -> context
           # window) so discovered models show real windows (e.g. openrouter
           # flash = 1M) instead of the 128K default. Requires the editor key
@@ -697,6 +709,16 @@ in
     # stamp). Everything else only observes: turn_end and agent_end drive a
     # widget via ctx.ui.setWidget and a tokens/sec status-line segment.
     ".omp/agent/extensions/ui-stats.ts".source = ../../.omp/agent/extensions/ui-stats.ts;
+
+    # `!omp-secret <mount>/<key> <field>` in models.yml / MCP env reads a value
+    # from OpenBao. Installed here rather than by hand so every host importing
+    # this module has it; a host without OpenBao credentials just exits 1 and
+    # the `||` fallback in the provider config takes over. `force` replaces the
+    # hand-written copy that predates this entry.
+    ".local/bin/omp-secret" = {
+      source = ompSecret;
+      force = true;
+    };
 
     # MCP servers: the whole config lives in agenix (secrets/omp-mcp.json.age,
     # declared in nixos/shared-cli-configuration.nix). Uses .mcp.json, not
