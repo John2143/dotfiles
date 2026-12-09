@@ -48,9 +48,19 @@ let
     exit 1
   '';
 
+  # Below this the dim input sees too few pulses, the boost stage shuts down
+  # and LATCHES there. Raising the duty afterwards does not bring it back, and
+  # neither does a reboot: the enable pin floats rather than going driven-low,
+  # so the driver never sees an off->on edge. Measured on this unit 2026-12-09:
+  # 0.85 % still lit, below that dark and latched. 1.0 % keeps a margin.
+  #
+  # Text rather than a float so it can be interpolated into shell verbatim;
+  # fromJSON turns it back into a number for the assertion below.
+  brightnessFloor = "1.0";
+
   brightnessCmd = pkgs.writeShellApplication {
     name = "mirror-brightness";
-    runtimeInputs = [pkgs.coreutils pkgs.gawk];
+    runtimeInputs = [pkgs.coreutils pkgs.gawk pkgs.systemd];
     text = ''
       pct="''${1:-}"
       # Up to two decimals. The pwm clock is 10 MHz, so a 1 ms period is 10000
@@ -61,9 +71,32 @@ let
         $0 + 0 > 100 { exit 2 }
       ' || { echo "usage: mirror-brightness <0-100>[.xx]" >&2; exit 2; }
       chip=$(${pwmChip})
+
+      # 0 is off, and off is the enable line — never a zero duty, which the
+      # driver latches on. Park the duty at the floor first, so that if the pin
+      # floats high instead of being treated as low the panel comes up dim
+      # rather than latched.
+      if printf '%s\n' "$pct" | awk '{ exit !($1 + 0 == 0) }'; then
+        echo 10000 > "$chip/pwm0/duty_cycle"
+        systemctl stop mirror-backlight-on.service
+        echo 0
+        exit 0
+      fi
+
+      # Refuse the band that latches the driver.
+      if printf '%s\n' "$pct" | awk -v f=${brightnessFloor} '{ exit !($1 + 0 < f) }'; then
+        echo "mirror-brightness: below ${brightnessFloor} % the driver shuts down and latches off," >&2
+        echo "  and only an enable cycle brings it back. Use 0 for off, or ${brightnessFloor}+ for lit." >&2
+        exit 3
+      fi
+
       # pwm0 is GPIO18 -> P001 14 PWM. 1 ms period = 1e6 ns, so duty = pct * 1e4 ns.
       duty=$(printf '%s\n' "$pct" | awk '{ printf "%d", $1 * 10000 + 0.5 }')
       echo "$duty" > "$chip/pwm0/duty_cycle"
+      # Starting an already-running unit is a no-op; starting a stopped one runs
+      # the enable cycle below, which clears a driver left latched by an earlier
+      # out-of-range value. So this doubles as the recovery path.
+      systemctl start mirror-backlight-on.service
       echo "$pct"
     '';
   };
@@ -77,12 +110,26 @@ in {
       description = ''
         Backlight brightness applied at boot, as a percentage of PWM duty.
         Two decimals are meaningful: 0.01 % is one PWM cycle at 1 kHz.
+
+        Must be at least ${brightnessFloor}: below that the driver shuts down and
+        latches off. 0 is a runtime-only value (`mirror-brightness 0`), because
+        booting dark is what latches it.
       '';
     };
   };
 
   config = lib.mkIf cfg.enable {
     environment.systemPackages = [brightnessCmd];
+
+    # A boot value inside the latch band would put the panel dark on every boot
+    # and need an enable cycle to undo, so refuse it at build time.
+    assertions = [{
+      assertion = cfg.brightness >= builtins.fromJSON brightnessFloor;
+      message = ''
+        services.mirror-backlight.brightness is ${toString cfg.brightness}, below the ${brightnessFloor} % floor.
+        The backlight driver shuts down and latches off in that range; use ${brightnessFloor} or above.
+      '';
+    }];
 
     # pwm_bcm2835 is a module, and udev loads it asynchronously off the
     # overlay's modalias. Left to itself the unit can beat it and fail on a
@@ -141,6 +188,12 @@ in {
       requires = ["mirror-backlight.service"];
       serviceConfig = {
         Type = "exec";
+        # Every start gives the driver a real off->on edge. A pin that merely
+        # floats and then goes high does not clear a latch, so this is also what
+        # makes `systemctl restart mirror-backlight-on` the recovery command.
+        ExecStartPre = "${pkgs.writeShellScript "mirror-backlight-en-cycle" ''
+          ${pkgs.coreutils}/bin/timeout 1 ${libgpiod}/bin/gpioset -c "$(${gpioChip})" 17=0 || true
+        ''}";
         ExecStart = "${pkgs.writeShellScript "mirror-backlight-on" ''
           exec ${libgpiod}/bin/gpioset -c "$(${gpioChip})" 17=1
         ''}";
