@@ -33,15 +33,56 @@
     }
   '';
 
+  # Waits for the dashboard to answer before the browser's only navigation.
+  # The kiosk session starts seconds after boot, often before Tailscale or
+  # Home Assistant is up; without this the first load fails and the blank page
+  # it leaves is never retried (card #58). Exits 0 either way: on timeout it
+  # warns and lets the browser try, so a bad URL cannot hang the session.
+  waitForUrl = pkgs.writeShellApplication {
+    name = "smart-mirror-wait-for-url";
+    runtimeInputs = [pkgs.coreutils pkgs.curl];
+    text = ''
+      url="''${1:?url required}"
+      timeout="''${2:-300}"
+      interval="''${3:-5}"
+      # A SECONDS inherited from the session environment would push the
+      # deadline out of reach and hold the browser back forever.
+      SECONDS=0
+      deadline=$((SECONDS + timeout))
+      while ! curl -skf --max-time 5 -o /dev/null "$url"; do
+        if [ "$SECONDS" -ge "$deadline" ]; then
+          echo "smart-mirror-wait-for-url: $url still unreachable after ''${timeout}s" >&2
+          exit 0
+        fi
+        sleep "$interval"
+      done
+    '';
+  };
+
   # Runs *inside* the cage session — a Wayland client needs a compositor to
   # talk to — and before the browser, so the browser maps onto the rotated
   # output from the start rather than being resized out from under itself.
   # kanshi creates no window, so cage's single-window mode is unaffected.
   client = pkgs.writeShellApplication {
     name = "smart-mirror-client";
-    runtimeInputs = [cfg.browser pkgs.kanshi];
+    runtimeInputs = [cfg.browser pkgs.kanshi pkgs.coreutils];
     text = ''
       kanshi -c ${kanshiConfig} &
+
+      # A service worker or code cache left by an older Home Assistant frontend
+      # can pin the page to its white pre-JS body forever. Cookies and local
+      # storage live outside these directories, so the login survives.
+      profile="$HOME/${cfg.userDataDir}"
+      case "$profile" in
+        "$HOME"/?*)
+          rm -rf "$profile/Default/Service Worker" "$profile/Default/Code Cache"
+          ;;
+        *)
+          echo "smart-mirror-client: not cleaning '$profile': not under $HOME" >&2
+          ;;
+      esac
+
+      ${lib.getExe waitForUrl} "${cfg.url}" ${toString cfg.startupTimeout} 5
 
       # cage paints a solid black backdrop; the chromium window fills it.
       # A persistent --user-data-dir keeps the Home Assistant login across
@@ -81,6 +122,15 @@ in {
       type = lib.types.str;
       example = "https://home.ts.2143.me/mirror/0?kiosk";
       description = "Dashboard URL loaded fullscreen at boot.";
+    };
+
+    startupTimeout = lib.mkOption {
+      type = lib.types.ints.positive;
+      default = 300;
+      description = ''
+        Seconds to wait for the dashboard URL to answer before starting the
+        browser anyway. Guards a boot where the network is not up yet.
+      '';
     };
 
     user = lib.mkOption {
