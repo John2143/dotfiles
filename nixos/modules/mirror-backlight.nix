@@ -79,19 +79,39 @@ in {
   config = lib.mkIf cfg.enable {
     environment.systemPackages = [brightnessCmd];
 
+    # pwm_bcm2835 is a module, and udev loads it asynchronously off the
+    # overlay's modalias. Left to itself the unit can beat it and fail on a
+    # boot that was merely a bit faster. Naming it here makes modules-load
+    # bring it up before sysinit, so the chip is there when this runs.
+    boot.kernelModules = ["pwm_bcm2835"];
+
     # Order matters: configure the dim lines BEFORE asserting ON, otherwise the
     # panel flashes at whatever the driver's default is.
     systemd.services.mirror-backlight = {
       description = "Configure panel backlight PWM (DC parked, PWM = brightness)";
       wantedBy = ["multi-user.target"];
       before = ["mirror-backlight-on.service"];
+      after = ["systemd-modules-load.service"];
       serviceConfig = {
         Type = "oneshot";
         RemainAfterExit = true;
       };
       script = ''
-        chip=$(${pwmChip}) || exit 1
-        [ -n "$chip" ] || exit 1
+        # Bollards around a race that has already been lost once: the module is
+        # pinned above, but give the platform device a few seconds to bind
+        # rather than assume the probe landed with it.
+        chip=""
+        i=0
+        while [ "$i" -lt 30 ]; do
+          if chip=$(${pwmChip} 2>/dev/null) && [ -n "$chip" ]; then break; fi
+          chip=""
+          i=$((i + 1))
+          sleep 1
+        done
+        if [ -z "$chip" ]; then
+          ${pwmChip}
+          exit 1
+        fi
         for n in 0 1; do
           [ -e "$chip/pwm$n" ] || echo "$n" > "$chip/export"
           echo 1000000 > "$chip/pwm$n/period"
