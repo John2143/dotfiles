@@ -262,29 +262,43 @@ the file is absent; after that the panel owns it.
 
 ### 4.5 Camera wall (`camera-panel`)
 
-`camera-panel` is a live view of every camera, not a single snapshot. Eight
-cameras are listed: the six Reolink channels (`front_door_fluent`,
-`front_gate_fluent`, `front_driveway_fluent`, `side_yard_fluent`,
-`garage_fluent_2`, `back_yard_fluent_2`) plus the two `_clear` variants.
+`camera-panel` is a live view of every camera, not a single snapshot. Six
+cameras are listed: `front_door_fluent`, `front_gate_fluent`,
+`front_driveway_fluent`, `side_yard_fluent`, `garage_fluent_2`,
+`back_yard_fluent_2`. The two `_clear` variants are not listed because neither
+answers the WebRTC offer: `camera.front_gate_clear` refuses it and
+`camera.front_door_clear` accepts but never sends a frame.
 
-**Video path.** `hass-camera-feed <entity> <socket> <w> <h>`:
+**Video path: WebRTC, not HLS.** `hass-camera-feed <entity> <socket>` runs
+`nixos/modules/hass-camera-feed.py` in a Python environment with `aiortc`,
+`numpy` and `websockets`:
 
-1. `hass-camera-url` asks Home Assistant over its WebSocket API for
-   `camera/stream` and prints the `https://…/api/hls/…/master_playlist.m3u8`
-   URL. The long-lived token reaches `websocat` over a pipe, never argv.
-2. `hass-camera-feed` then runs `nixos/modules/hass-camera-feed.py` with
-   `ffmpeg -fflags nobuffer -flags low_delay -live_start_index 0 -re -i URL`
-   decoding to raw RGBA and publishing frames on a `SOCK_SEQPACKET` unix socket
-   via the pixel-stream protocol (`HELLO`/`REQUEST`/`BUFFER`/`FRAME`, memfd
-   buffers). `-live_start_index 0` avoids ffmpeg's default three-segment
-   catch-up, which is worth several seconds of latency; `-re` keeps frames
-   paced, and the producer also throttles to 12 fps.
-3. The panel renders it with `ui.pixelStream`. Pointer coordinates are the
-   reason for this whole path: `ui.image` reports clicks and hover but not a
-   drag, and PTZ needs the drag vector.
+1. The companion authenticates on `wss://home.ts.2143.me/api/websocket` (the
+   token arrives in `NOCTALIA_HA_TOKEN`, read from `/run/agenix` by the wrapper;
+   the environment is readable only by this user, unlike world-readable argv or
+   `ps`).
+2. It sends `camera/webrtc/offer` with a video-only offer and receives an
+   answer from the go2rtc instance Home Assistant embeds. go2rtc dials the
+   camera's RTSP stream and sends H264 to us; frames arrive at 6-20 fps
+   depending on the camera's profile, at their native size (640x360, 640x480,
+   896x512, 1536x432 are all in use).
+3. Each frame is converted to RGBA and published on a `SOCK_SEQPACKET` unix
+   socket with the pixel-stream protocol (`HELLO`/`REQUEST`/`BUFFER`/`FRAME`,
+   memfd buffers), throttled to 15 fps. Once the first frame is out the
+   companion writes `<socket>.ready`, and the panel swaps "Connecting to the
+   camera…" for the picture.
+4. The panel renders it with `ui.pixelStream` and `fit = "contain"`, so each
+   camera's aspect ratio is preserved instead of being stretched into one box.
+   Pointer coordinates are the reason for this whole path: `ui.image` reports
+   clicks and hover but not a drag, and PTZ needs the drag vector.
 
-Expect ~3-5 s of latency (HLS segment size). It is fine for watching, and PTZ
-movement starts immediately even though the picture catches up a moment later.
+HLS was the first implementation and was dropped: Home Assistant serves
+low-latency HLS with **8 s segments**, and a player waits for a whole segment
+before it can start, so ffmpeg stayed 10-15 s behind live (measured: first
+frame after 11 s, then the segment's frames in one burst). That lag makes a
+drag useless, because the picture shows where the camera was ten seconds ago.
+WebRTC start-up costs a few seconds per camera (go2rtc dialing the RTSP stream),
+which is why the panel shows a connecting label rather than a blank box.
 
 **PTZ.** `hass-camera-ptz` wraps two Home Assistant calls:
 
@@ -295,13 +309,19 @@ movement starts immediately even though the picture catches up a moment later.
   `button.press` on the stop button (`…_ptz_stop`) on release.
 
 Dragging picks the dominant axis, maps distance to speed, and re-issues the
-direction at most every 350 ms. A pointer-cancel (panel closed, control
+direction at most every 200 ms. A pointer-cancel (panel closed, control
 removed) also stops the camera.
 
-**Audio.** `hass-camera-listen <entity>` resolves the same HLS URL and plays
-its AAC track with `ffplay -nodisp`; `--stop <entity>` kills the player through
-a pid file in `$XDG_RUNTIME_DIR/noctalia-camera/`. Home Assistant's HLS output
-carries audio for all eight cameras.
+**Audio.** `hass-camera-listen <entity>` asks `hass-camera-url` for the HLS URL
+and plays its AAC track with `ffplay -nodisp`. There is exactly one player per
+machine: starting one stops whatever was playing first, and `--stop` ends it
+through a pid file in `$XDG_RUNTIME_DIR/noctalia-camera/`. The player runs in
+its own session (`setsid`), and the pid file holds **ffplay's** pid, not the
+wrapper's, so `-TERM -<pid>` reaches the whole process group. Earlier versions
+recorded the wrapper shell's pid, which left ffplay playing after the wrapper
+died — the "audio sometimes will not stop" bug. The panel also stops the player
+when it closes or the camera changes, and on open, so a leftover player cannot
+outlive the panel.
 
 Two-way audio is **not** implemented. The Home Assistant Reolink integration
 exposes no talk/backchannel service; the cameras advertise an ONVIF audio

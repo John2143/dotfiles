@@ -3,10 +3,12 @@
 -- the picture, and one-way audio.
 --
 -- The picture is a pixel stream produced by `hass-camera-feed`
--- (nixos/modules/hass-camera-feed.py): it pulls the camera's HLS stream from
--- Home Assistant, decodes it with ffmpeg, and publishes RGBA frames over a
+-- (nixos/modules/hass-camera-feed.py): it opens a WebRTC session on the camera
+-- through Home Assistant's embedded go2rtc and publishes decoded frames over a
 -- unix socket. Dragging needs pointer coordinates, which only pixel streams
 -- report, so the shell never sees a video codec and the panel never parses one.
+-- HLS was tried first and dropped: Home Assistant serves 8 s segments, which
+-- leaves the picture 10-15 s behind live and makes pan/tilt unusable.
 --
 -- PTZ goes through `hass-camera-ptz`, which calls reolink's `ptz_move` service
 -- for cameras that accept a speed and presses the plain direction button
@@ -54,23 +56,13 @@ local CAMERAS = {
     id = "camera.back_yard_fluent_2",
     label = "Back Yard",
   },
-  {
-    id = "camera.front_gate_clear",
-    label = "Gate (Clear)",
-  },
-  {
-    id = "camera.front_door_clear",
-    label = "Porch (Clear)",
-  },
 }
 
 local WIDTH = 720
 local HEIGHT = 405
-local FEED_WIDTH = "720"
-local FEED_HEIGHT = "405"
 local REFRESH_LIMIT = 64
-local DRAG_THRESHOLD = 0.03
-local REPEAT_MS = 350
+local DRAG_THRESHOLD = 0.02
+local REPEAT_MS = 200
 local WATCHDOG_TICKS = 3
 local MAX_RESTARTS = 5
 
@@ -82,6 +74,7 @@ local drag = nil
 local restarts = 0
 local missingTicks = 0
 local errorText = ""
+local wasReady = false
 
 local function camera()
   return CAMERAS[selected]
@@ -104,7 +97,8 @@ local function startFeed()
   sequence = sequence + 1
   socket = string.format("%s/%s-%d.sock", runtimeDir(), camera().id, sequence)
   missingTicks = 0
-  noctalia.runAsync({ "hass-camera-feed", camera().id, socket, FEED_WIDTH, FEED_HEIGHT })
+  wasReady = false
+  noctalia.runAsync({ "hass-camera-feed", camera().id, socket })
 end
 
 local function stopFeed()
@@ -115,10 +109,10 @@ local function stopFeed()
 end
 
 local function stopAudio()
-  if listening then
-    noctalia.runAsync({ "hass-camera-listen", "--stop", camera().id })
-    listening = false
-  end
+  -- Unconditional: the player lives outside this panel's state, so a stale one
+  -- (panel closed while the sound was still running) must be stoppable too.
+  noctalia.runAsync({ "hass-camera-listen", "--stop", camera().id })
+  listening = false
 end
 
 local function ptzStop()
@@ -168,14 +162,17 @@ local function render()
     })
   end
 
+  local ready = socket ~= nil and noctalia.fileExists(socket .. ".ready")
+
   local body
-  if socket ~= nil then
+  if socket ~= nil and ready then
     body = ui.pixelStream({
       key = socket,
       path = socket,
       width = WIDTH,
       height = HEIGHT,
       radius = 8,
+      fit = "contain",
       onPointerDown = function(x, y)
         if cam.ptz == nil then
           return
@@ -224,7 +221,8 @@ local function render()
       end,
     })
   else
-    body = ui.label({ text = "Connecting…", color = "on_surface_variant" })
+    -- WebRTC start-up (go2rtc dialing the camera) takes several seconds.
+    body = ui.label({ text = socket ~= nil and "Connecting to the camera…" or "Starting…", color = "on_surface_variant" })
   end
 
   local footer = {
@@ -282,6 +280,16 @@ local function render()
     }),
   }
 
+  -- Chips wrap three per row, so adding or dropping a camera needs no layout edit.
+  local chipRows = {}
+  for first = 1, #chips, 3 do
+    local group = {}
+    for index = first, math.min(first + 2, #chips) do
+      group[#group + 1] = chips[index]
+    end
+    chipRows[#chipRows + 1] = ui.row({ gap = 6 }, group)
+  end
+
   local rows = {
     ui.row({ align = "center", gap = 6 }, {
       ui.label({ text = "Cameras", fontWeight = "bold", flexGrow = 1 }),
@@ -296,11 +304,13 @@ local function render()
         end,
       }),
     }),
-    ui.row({ gap = 6 }, { chips[1], chips[2], chips[3], chips[4] }),
-    ui.row({ gap = 6 }, { chips[5], chips[6], chips[7], chips[8] }),
     body,
     ui.row({ align = "center", gap = 8 }, footer),
   }
+  -- Chips go under the header, above the picture.
+  for index = #chipRows, 1, -1 do
+    table.insert(rows, 2, chipRows[index])
+  end
   if errorText ~= "" then
     rows[#rows + 1] = ui.label({ text = errorText, fontSize = 10, color = "error", maxLines = 3 })
   end
@@ -311,9 +321,11 @@ end
 function onOpen(_context)
   panel.setWantsSecondTicks(true)
   selected = selected or 1
-  listening = false
   drag = nil
   restarts = 0
+  -- A player left over from a previous open (or a crashed panel) would
+  -- otherwise keep playing with nothing on screen showing it.
+  stopAudio()
   startFeed()
   render()
 end
@@ -327,6 +339,11 @@ end
 function update()
   if socket == nil then
     return
+  end
+  local ready = noctalia.fileExists(socket .. ".ready")
+  if ready ~= wasReady then
+    wasReady = ready
+    render()
   end
   if noctalia.fileExists(socket) then
     missingTicks = 0

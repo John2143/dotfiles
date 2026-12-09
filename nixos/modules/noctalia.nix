@@ -29,6 +29,12 @@
   haUrl = "https://home.ts.2143.me";
   haWsUrl = "wss://home.ts.2143.me/api/websocket";
 
+  # The camera feed pulls the camera over WebRTC from the go2rtc instance Home
+  # Assistant embeds. HLS is not usable here: Home Assistant serves it in 8 s
+  # segments, and a player has to wait for a whole segment, so the picture runs
+  # 10-15 s behind live and pan/tilt cannot be judged against it.
+  hass-camera-feed-python = pkgs.python3.withPackages (p: [p.aiortc p.numpy p.websockets]);
+
   # Writes the HA token to the noctalia unit's RuntimeDirectory (tmpfs, 0600) just
   # before the shell starts, as a TOML fragment that ~/.config/noctalia/hassio-secret.toml
   # includes by directory. The token never enters the Nix store, config.toml or
@@ -123,55 +129,82 @@
     '';
   };
 
-  # Pixel-stream companion for the camera panel: resolve the HLS URL, then run the
-  # frame producer (a Python file beside this module). `--stop` kills the companion
-  # that wrote <socket>.pid.
+  # Pixel-stream companion for the camera panel: ask Home Assistant for a WebRTC
+  # session on the camera, then publish decoded frames from the Python producer
+  # beside this module. `--stop` kills the companion that wrote <socket>.pid.
+  # The token goes in the environment, not argv, so it never shows up in ps.
   hass-camera-feed = pkgs.writeShellApplication {
     name = "hass-camera-feed";
-    runtimeInputs = [pkgs.coreutils pkgs.ffmpeg pkgs.python3 hass-camera-url];
+    runtimeInputs = [pkgs.coreutils hass-camera-feed-python];
     text = ''
       if [ "''${1:-}" = "--stop" ]; then
         sock="''${2:?usage: hass-camera-feed --stop <socket>}"
         if [ -r "$sock.pid" ]; then
           kill "$(cat "$sock.pid")" 2>/dev/null || true
         fi
-        rm -f "$sock" "$sock.pid"
+        rm -f "$sock" "$sock.pid" "$sock.ready" "$sock.log"
         exit 0
       fi
-      entity="''${1:?usage: hass-camera-feed <entity> <socket> <width> <height>}"
-      sock="''${2:?}"
-      width="''${3:-720}"
-      height="''${4:-405}"
-      url=$(hass-camera-url "$entity")
-      exec python3 ${./hass-camera-feed.py} --path "$sock" --url "$url" --width "$width" --height "$height" --log "$sock.log"
+      entity="''${1:?usage: hass-camera-feed <entity> <socket>}"
+      sock="''${2:?usage: hass-camera-feed <entity> <socket>}"
+      if [ ! -r /run/agenix/hass-credentials ]; then
+        echo "hass-camera-feed: /run/agenix/hass-credentials is unreadable" >&2
+        exit 3
+      fi
+      NOCTALIA_HA_TOKEN="$(tr -d '[:space:]' < /run/agenix/hass-credentials)"
+      NOCTALIA_HA_WS="${haWsUrl}"
+      export NOCTALIA_HA_TOKEN NOCTALIA_HA_WS
+      exec python3 ${./hass-camera-feed.py} --path "$sock" --entity "$entity" --log "$sock.log"
     '';
   };
 
-  # One-way audio: ffplay on the camera's HLS stream (which carries AAC). `--stop`
-  # ends the player started for that entity. Two-way talk is not exposed by the HA
-  # Reolink integration.
+  # One-way audio: ffplay on the camera's HLS stream (which carries AAC). Only one
+  # listener exists at a time, so a start first stops whatever was playing. The
+  # player runs in its own process group and its pid is what the pid file holds,
+  # so `--stop` (or killing this script) really ends the sound; a previous version
+  # recorded the wrapper shell's pid, which left ffplay playing in the background.
   hass-camera-listen = pkgs.writeShellApplication {
     name = "hass-camera-listen";
-    runtimeInputs = [pkgs.coreutils pkgs.ffmpeg hass-camera-url];
+    runtimeInputs = [pkgs.coreutils pkgs.ffmpeg pkgs.util-linux hass-camera-url];
     text = ''
       dir="''${XDG_RUNTIME_DIR:-/tmp}/noctalia-camera"
       mkdir -p "$dir"
       chmod 0700 "$dir"
-      if [ "''${1:-}" = "--stop" ]; then
-        entity="''${2:?usage: hass-camera-listen --stop <entity>}"
-        pidfile="$dir/$entity.audio.pid"
+      pidfile="$dir/audio.pid"
+      lock="$dir/audio.lock"
+
+      stop_audio() {
         if [ -r "$pidfile" ]; then
-          kill "$(cat "$pidfile")" 2>/dev/null || true
+          pid=$(cat "$pidfile" 2>/dev/null || true)
+          case "$pid" in
+            "" | *[!0-9]*) ;;
+            *)
+              kill -TERM -- "-$pid" 2>/dev/null || kill -TERM "$pid" 2>/dev/null || true
+              ;;
+          esac
           rm -f "$pidfile"
         fi
+      }
+
+      if [ "''${1:-}" = "--stop" ]; then
+        exec 9>"$lock"
+        flock 9
+        stop_audio
         exit 0
       fi
+
       entity="''${1:?usage: hass-camera-listen <entity>}"
+      exec 9>"$lock"
+      flock 9
+      stop_audio
       url=$(hass-camera-url "$entity")
-      pidfile="$dir/$entity.audio.pid"
-      echo $$ >"$pidfile"
-      trap 'rm -f "$pidfile"' EXIT
-      ffplay -nodisp -vn -autoexit -loglevel error -i "$url" || true
+      # 9>&- keeps the lock out of the player's descriptors.
+      setsid ffplay -nodisp -vn -autoexit -loglevel error -i "$url" >/dev/null 2>&1 9>&- &
+      pid=$!
+      printf '%s\n' "$pid" >"$pidfile"
+      exec 9>&-
+      trap 'kill -TERM -- "-'"$pid"'" 2>/dev/null || true; rm -f "$pidfile"' EXIT
+      wait "$pid" || true
     '';
   };
 

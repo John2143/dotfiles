@@ -7,7 +7,7 @@
 id          = "john/dotfiles-bar"
 name        = "Dotfiles bar"
 version     = "1.0.0"
-plugin_api  = 43
+plugin_api  = 50
 author      = "john"
 license     = "MIT"
 icon        = "apps"

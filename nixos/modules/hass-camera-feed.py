@@ -1,9 +1,16 @@
 #!/usr/bin/env python3
 """Noctalia pixel-stream producer for Home Assistant cameras.
 
-The shell never sees a video codec: this process pulls the camera's HLS stream
-from Home Assistant, decodes it with ffmpeg, and publishes RGBA frames over the
-Noctalia pixel-stream protocol (SOCK_SEQPACKET + memfd buffers).
+The shell never sees a video codec: this process asks Home Assistant for a
+WebRTC session on the camera (``camera/webrtc/offer`` over the authenticated
+websocket, served by the go2rtc instance Home Assistant embeds), receives the
+H264 track, and republishes its frames over the Noctalia pixel-stream protocol
+(SOCK_SEQPACKET + memfd buffers).
+
+HLS is deliberately not used. Home Assistant serves low-latency HLS with 8 s
+segments, and ffmpeg waits for a whole segment before it can start, so the
+picture runs 10-15 s behind live. That is unworkable for pan/tilt, where the
+drag has to be judged against what the camera sees now.
 
 Protocol (little-endian uint32 fields):
   shell  -> companion  HELLO   (1, 1)
@@ -11,21 +18,25 @@ Protocol (little-endian uint32 fields):
   companion -> shell   BUFFER  (1, id, width, height) + one SCM_RIGHTS fd
   companion -> shell   FRAME   (2, id)
 
-The companion starts no shell and writes nothing outside its socket directory.
+Frames are published at their native size; the shell scales them into the
+control's box with its ``fit`` option.
+
+The token comes in through NOCTALIA_HA_TOKEN (environment; /proc/PID/environ is
+readable only by the owning user, unlike world-readable cmdline).
 """
 
 import argparse
 import array
+import asyncio
 import fcntl
+import json
 import mmap
 import os
 from pathlib import Path
 import signal
 import socket
 import struct
-import subprocess
 import sys
-import tempfile
 import threading
 import time
 
@@ -36,70 +47,19 @@ def log(message):
     print(message, file=sys.stderr, flush=True)
 
 
-class Child:
-    """An ffmpeg decode pipeline whose stdout is raw RGBA frames."""
-
-    def __init__(self, argv):
-        self.log = tempfile.TemporaryFile()
-        self.process = subprocess.Popen(
-            argv,
-            stdin=subprocess.DEVNULL,
-            stdout=subprocess.PIPE,
-            stderr=self.log,
-        )
-
-    def error(self):
-        size = os.fstat(self.log.fileno()).st_size
-        return os.pread(self.log.fileno(), 4096, max(0, size - 4096)).decode("utf-8", "replace").strip()
-
-    def stop(self):
-        if self.process.poll() is None:
-            self.process.send_signal(signal.SIGTERM)
-            try:
-                self.process.wait(timeout=2)
-            except subprocess.TimeoutExpired:
-                self.process.kill()
-                self.process.wait()
-        if self.process.stdout is not None:
-            self.process.stdout.close()
-        self.log.close()
-
-
 class FrameServer:
-    def __init__(self, path, url, width, height, fps, logfile):
-        if not (0 < width <= 4096 and 0 < height <= 4096 and width * height <= MAX_PIXELS):
-            raise ValueError("invalid frame size")
+    """Serves the newest RGBA frame to Noctalia over a unix socket."""
+
+    def __init__(self, path, fps, logfile):
         self.path = Path(path)
-        self.width = width
-        self.height = height
-        self.logfile = Path(logfile)
-        self.fps = fps
+        self.fps = max(1, fps)
+        self.logfile = Path(logfile) if logfile else None
         self.stopped = threading.Event()
-        self.started = time.monotonic()
         self.condition = threading.Condition()
         self.latest = None
         self.version = 0
-        self.child = None
         self.client = None
-        self.command = [
-            "ffmpeg",
-            "-hide_banner",
-            "-loglevel", "error",
-            "-nostdin",
-            "-fflags", "nobuffer",
-            "-flags", "low_delay",
-            # Start from the newest HLS segment instead of ffmpeg's default
-            # three-segments-back, and read at native rate so frames arrive
-            # paced rather than in one burst per segment.
-            "-live_start_index", "0",
-            "-re",
-            "-i", url,
-            "-an",
-            "-vf", f"scale={width}:{height}:flags=bilinear",
-            "-pix_fmt", "rgba",
-            "-f", "rawvideo",
-            "-",
-        ]
+        self.started = time.monotonic()
 
         self.path.parent.mkdir(parents=True, exist_ok=True)
         self.server = socket.socket(socket.AF_UNIX, socket.SOCK_SEQPACKET)
@@ -114,9 +74,9 @@ class FrameServer:
             raise
 
         Path(f"{self.path}.pid").write_text(f"{os.getpid()}\n")
-        self.capture_thread = threading.Thread(target=self.capture, daemon=True)
+        if self.logfile:
+            self.logfile.write_text("waiting for the first frame\n")
         self.server_thread = threading.Thread(target=self.serve, daemon=True)
-        self.capture_thread.start()
         self.server_thread.start()
 
     def bind(self):
@@ -133,45 +93,14 @@ class FrameServer:
                 raise RuntimeError(f"another companion already serves {self.path}")
         self.server.bind(str(self.path))
 
-    def capture(self):
-        size = self.width * self.height * 4
-        while not self.stopped.is_set():
-            child = None
-            try:
-                child = Child(self.command)
-                self.child = child
-                if self.logfile:
-                    self.logfile.write_text(f"started {' '.join(self.command)}\n")
-                while not self.stopped.is_set():
-                    pixels = child.process.stdout.read(size)
-                    if len(pixels) != size:
-                        break
-                    with self.condition:
-                        first = self.latest is None
-                        self.latest = pixels
-                        self.version += 1
-                        self.condition.notify_all()
-                    if first:
-                        log("first frame decoded")
-                detail = child.error()
-                child.stop()
-                self.child = None
-            except (OSError, ValueError) as error:
-                if child is not None:
-                    child.stop()
-                    self.child = None
-                detail = str(error)
-            if self.stopped.is_set():
-                return
-            if self.logfile:
-                self.logfile.write_text(f"decode ended: {detail or 'no output'}\n")
-            log(detail or "video capture stopped")
-            # A dead decoder is fatal: the panel's watchdog notices the missing
-            # socket and restarts the feed with a fresh stream URL.
-            self.stopped.set()
-            with self.condition:
-                self.condition.notify_all()
+    def publish(self, pixels, width, height):
+        """Hand a decoded frame to the serving thread (call from any thread)."""
+        if width <= 0 or height <= 0 or width * height > MAX_PIXELS:
             return
+        with self.condition:
+            self.latest = (pixels, width, height)
+            self.version += 1
+            self.condition.notify_all()
 
     def receive(self, client):
         while not self.stopped.is_set():
@@ -190,46 +119,64 @@ class FrameServer:
             return struct.unpack("<II", data)
         return None
 
+    def attach(self, client, width, height):
+        """Allocate the shared buffer and send BUFFER for it."""
+        size = width * height * 4
+        descriptor = os.memfd_create("noctalia-camera", os.MFD_CLOEXEC | os.MFD_ALLOW_SEALING)
+        os.ftruncate(descriptor, size)
+        fcntl.fcntl(descriptor, fcntl.F_ADD_SEALS, fcntl.F_SEAL_SHRINK | fcntl.F_SEAL_GROW | fcntl.F_SEAL_SEAL)
+        message = struct.pack("<IIII", 1, 0, width, height)
+        rights = [(socket.SOL_SOCKET, socket.SCM_RIGHTS, array.array("i", [descriptor]))]
+        if client.sendmsg([message], rights) != len(message):
+            os.close(descriptor)
+            return None, None
+        return descriptor, mmap.mmap(descriptor, size, access=mmap.ACCESS_WRITE)
+
     def stream(self, client):
         if self.receive(client) != (1, 1):
             return
-        size = self.width * self.height * 4
-        descriptor = os.memfd_create("noctalia-camera", os.MFD_CLOEXEC | os.MFD_ALLOW_SEALING)
+        descriptor, buffer, size = None, None, None
+        interval = 1.0 / self.fps
+        last_sent = 0.0
+        sent = -1
         try:
-            os.ftruncate(descriptor, size)
-            fcntl.fcntl(descriptor, fcntl.F_ADD_SEALS, fcntl.F_SEAL_SHRINK | fcntl.F_SEAL_GROW | fcntl.F_SEAL_SEAL)
-            interval = 1.0 / max(1, self.fps)
-            last_sent = 0.0
-            with mmap.mmap(descriptor, size, access=mmap.ACCESS_WRITE) as buffer:
-                sent, attached = -1, False
-                while self.receive(client) == (2, 0):
-                    with self.condition:
-                        self.condition.wait_for(
-                            lambda: self.stopped.is_set() or (self.latest is not None and sent != self.version)
-                        )
-                        if self.stopped.is_set():
-                            return
-                        pixels, sent = self.latest, self.version
-                    # The decoder can deliver a segment's frames in one burst; keep
-                    # the display near the target rate and always show the newest.
-                    delay = interval - (time.monotonic() - last_sent)
-                    if delay > 0 and self.stopped.wait(delay):
+            while self.receive(client) == (2, 0):
+                with self.condition:
+                    self.condition.wait_for(
+                        lambda: self.stopped.is_set() or (self.latest is not None and sent != self.version)
+                    )
+                    if self.stopped.is_set():
                         return
-                    with self.condition:
-                        pixels = self.latest
-                        sent = self.version
-                    last_sent = time.monotonic()
-                    buffer[:] = pixels
-                    if not attached:
-                        message = struct.pack("<IIII", 1, 0, self.width, self.height)
-                        rights = [(socket.SOL_SOCKET, socket.SCM_RIGHTS, array.array("i", [descriptor]))]
-                        if client.sendmsg([message], rights) != len(message):
-                            return
-                        attached = True
-                    if client.send(struct.pack("<II", 2, 0)) != 8:
+                    pixels, width, height = self.latest
+                    sent = self.version
+                # Hold the display near the target rate and always show the
+                # newest frame, even when the camera bursts several at once.
+                delay = interval - (time.monotonic() - last_sent)
+                if delay > 0 and self.stopped.wait(delay):
+                    return
+                with self.condition:
+                    if self.latest is None:
+                        continue
+                    pixels, width, height = self.latest
+                    sent = self.version
+                last_sent = time.monotonic()
+                if (width, height) != size:
+                    if buffer is not None:
+                        buffer.close()
+                    if descriptor is not None:
+                        os.close(descriptor)
+                    descriptor, buffer = self.attach(client, width, height)
+                    if buffer is None:
                         return
+                    size = (width, height)
+                buffer[:] = pixels
+                if client.send(struct.pack("<II", 2, 0)) != 8:
+                    return
         finally:
-            os.close(descriptor)
+            if buffer is not None:
+                buffer.close()
+            if descriptor is not None:
+                os.close(descriptor)
 
     def serve(self):
         while not self.stopped.is_set():
@@ -263,11 +210,8 @@ class FrameServer:
             except OSError:
                 pass
         self.server.close()
-        child = self.child
-        if child is not None and child.process.poll() is None:
-            child.process.terminate()
-        self.capture_thread.join(timeout=3)
         self.server_thread.join(timeout=2)
+        Path(f"{self.path}.ready").unlink(missing_ok=True)
         Path(f"{self.path}.pid").unlink(missing_ok=True)
         try:
             current = self.path.lstat()
@@ -277,45 +221,202 @@ class FrameServer:
             pass
 
 
+class Feed:
+    """One Home Assistant WebRTC session for one camera."""
+
+    def __init__(self, entity, ws_url, token, server, fps):
+        self.entity = entity
+        self.ws_url = ws_url
+        self.token = token
+        self.server = server
+        self.fps = max(1, fps)
+        self.stopped = asyncio.Event()
+        self.failed = threading.Event()
+        self.pc = None
+        self.session = None
+        self.reader = None
+        self.first_frame_logged = False
+        self.last_frame = time.monotonic()
+
+    async def run(self):
+        import websockets
+        from aiortc import RTCPeerConnection, RTCConfiguration, RTCSessionDescription
+
+        async with websockets.connect(
+            self.ws_url, max_size=None, ping_interval=20, ping_timeout=20, close_timeout=5
+        ) as ws:
+            await ws.recv()
+            await ws.send(json.dumps({"type": "auth", "access_token": self.token}))
+            auth = json.loads(await ws.recv())
+            if auth.get("type") != "auth_ok":
+                raise RuntimeError("Home Assistant rejected the token")
+
+            pc = RTCPeerConnection(RTCConfiguration(iceServers=[]))
+            self.pc = pc
+            pc.addTransceiver("video", direction="recvonly")
+
+            @pc.on("track")
+            def on_track(track):
+                if track.kind == "video":
+                    self.reader = asyncio.ensure_future(self.read(track))
+
+            @pc.on("connectionstatechange")
+            def on_state():
+                if pc.connectionState in ("failed", "closed"):
+                    log(f"connection {pc.connectionState}")
+                    self.failed.set()
+
+            offer = await pc.createOffer()
+            await pc.setLocalDescription(offer)
+            await ws.send(
+                json.dumps(
+                    {
+                        "id": 1,
+                        "type": "camera/webrtc/offer",
+                        "entity_id": self.entity,
+                        "offer": pc.localDescription.sdp,
+                    }
+                )
+            )
+            async for raw in ws:
+                if self.stopped.is_set():
+                    break
+                message = json.loads(raw)
+                event = message.get("event")
+                if not isinstance(event, dict):
+                    continue
+                kind = event.get("type")
+                if kind == "answer":
+                    await pc.setRemoteDescription(RTCSessionDescription(sdp=event["answer"], type="answer"))
+                elif kind == "session":
+                    self.session = event.get("session_id")
+                elif kind == "candidate":
+                    # go2rtc connects to the candidates in our offer, so its
+                    # trickled candidates are normally not needed; add them when
+                    # they parse and ignore them otherwise.
+                    self.add_candidate(event.get("candidate") or {})
+                elif kind == "error":
+                    raise RuntimeError(event.get("message") or event.get("code") or "webrtc error")
+
+    def add_candidate(self, candidate):
+        from aiortc.rtcicetransport import RTCIceCandidate
+
+        sdp = candidate.get("candidate")
+        if not sdp:
+            return
+        parts = sdp.split()
+        if parts and parts[0].startswith("candidate:"):
+            parts[0] = parts[0].split(":", 1)[1]
+        if len(parts) < 8 or parts[6] != "typ":
+            return
+        try:
+            parsed = RTCIceCandidate(
+                component=int(parts[1]),
+                foundation=parts[0],
+                ip=parts[4],
+                port=int(parts[5]),
+                priority=int(parts[3]),
+                protocol=parts[2],
+                type=parts[7],
+                sdpMid=candidate.get("sdpMid"),
+                sdpMLineIndex=candidate.get("sdpMLineIndex"),
+            )
+            asyncio.ensure_future(self.pc.addIceCandidate(parsed))
+        except (ValueError, IndexError):
+            pass
+
+    async def read(self, track):
+        interval = 1.0 / self.fps
+        last_sent = 0.0
+        try:
+            while not self.stopped.is_set():
+                frame = await track.recv()
+                now = time.monotonic()
+                self.last_frame = now
+                if now - last_sent < interval:
+                    continue
+                last_sent = now
+                pixels = frame.to_ndarray(format="rgba")
+                self.server.publish(pixels.tobytes(), pixels.shape[1], pixels.shape[0])
+                if not self.first_frame_logged:
+                    self.first_frame_logged = True
+                    log(f"first frame {pixels.shape[1]}x{pixels.shape[0]}")
+                    # The panel shows "Connecting" until this marker appears, so
+                    # a blank frame box is never mistaken for a dead camera.
+                    try:
+                        Path(f"{self.server.path}.ready").write_text("1\n")
+                    except OSError:
+                        pass
+        except Exception as error:  # noqa: BLE001 - any track failure ends the feed
+            if not self.stopped.is_set():
+                log(f"track ended: {error}")
+                self.failed.set()
+
+    async def close(self):
+        if self.pc is not None:
+            try:
+                await self.pc.close()
+            except Exception:  # noqa: BLE001
+                pass
+
+
+async def monitor(feed, startup_timeout):
+    """Watch the feed: stop when it fails, stalls, or never delivers a frame."""
+    deadline = time.monotonic() + startup_timeout
+    while not feed.stopped.is_set():
+        if feed.failed.is_set():
+            log("webrtc session failed")
+            break
+        if feed.first_frame_logged:
+            if time.monotonic() - feed.last_frame > 20:
+                log("no frame for 20 s, stopping")
+                break
+        elif time.monotonic() > deadline:
+            log(f"no frame within {startup_timeout:.0f} s, stopping")
+            break
+        try:
+            await asyncio.wait_for(feed.stopped.wait(), timeout=0.25)
+        except asyncio.TimeoutError:
+            pass
+
+
+async def amain(args):
+    token = os.environ.get("NOCTALIA_HA_TOKEN", "")
+    if not token:
+        log("NOCTALIA_HA_TOKEN is not set")
+        return 2
+    ws_url = os.environ.get("NOCTALIA_HA_WS", "")
+    if not ws_url:
+        log("NOCTALIA_HA_WS is not set")
+        return 2
+
+    server = FrameServer(args.path, args.fps, args.log)
+    feed = Feed(args.entity, ws_url, token, server, args.fps)
+    loop = asyncio.get_running_loop()
+    for signum in (signal.SIGTERM, signal.SIGINT):
+        loop.add_signal_handler(signum, lambda s=signum: (log(f"signal {s}, stopping"), feed.stopped.set()))
+
+    session = asyncio.ensure_future(feed.run())
+    try:
+        await monitor(feed, args.startup_timeout)
+    finally:
+        feed.stopped.set()
+        session.cancel()
+        await asyncio.gather(session, return_exceptions=True)
+        await feed.close()
+        server.stop()
+    return 0
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--path", required=True, help="pixel-stream socket path")
-    parser.add_argument("--url", required=True, help="HLS playlist URL from Home Assistant")
-    parser.add_argument("--width", type=int, required=True)
-    parser.add_argument("--height", type=int, required=True)
-    parser.add_argument("--fps", type=int, default=12)
+    parser.add_argument("--entity", required=True, help="camera entity id")
+    parser.add_argument("--fps", type=int, default=15)
+    parser.add_argument("--startup-timeout", type=float, default=25.0)
     parser.add_argument("--log", default="", help="optional log file path")
     args = parser.parse_args(argv)
-
-    try:
-        server = FrameServer(args.path, args.url, args.width, args.height, max(1, args.fps), args.log)
-    except Exception as error:
-        log(f"cannot start: {error}")
-        return 1
-
-    def shutdown(signum, _frame):
-        # Only flag it here: the main loop runs the joinable cleanup, because a
-        # signal handler that blocks in join() leaves the shell waiting on it.
-        log(f"signal {signum}, stopping")
-        server.stopped.set()
-        with server.condition:
-            server.condition.notify_all()
-
-    signal.signal(signal.SIGTERM, shutdown)
-    signal.signal(signal.SIGINT, shutdown)
-    # A stream that never produces a frame is as dead as one that stops: give
-    # the decoder 15 s, then let the panel's watchdog restart with a fresh URL.
-    first_frame_deadline = server.started + 15
-    while not server.stopped.is_set():
-        if server.latest is None and time.monotonic() > first_frame_deadline:
-            log("no frame decoded in 15 s, stopping")
-            server.stopped.set()
-            with server.condition:
-                server.condition.notify_all()
-            break
-        time.sleep(0.25)
-    server.stop()
-    return 0
+    return asyncio.run(amain(args))
 
 
 if __name__ == "__main__":
