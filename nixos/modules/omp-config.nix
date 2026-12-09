@@ -842,6 +842,7 @@ in
       - Never run `home-manager switch`.
       - Never try to edit this computer's system configuration. This machine is not managed by the agent; system mutation is prohibited.
       - Your shell is *fish* interactively, but the agent's `bash()` tool runs **bash**: omp accepts $SHELL only when it is bash or zsh and otherwise falls back to bash/sh. Write POSIX/bash syntax, never fish — `if set -q X`, `set -gx`, and `end` fail with a syntax error.
+      - The reverse holds for everything a *human* will run: any command you show the user must be **fish**, their interactive shell. Real divergences from bash: `$status` (not `$?`), `{$VAR}` (not `''${VAR}` — bracketing is a hard error), `$argv` (not `$1`, which is silently empty), `for …; end` and `if test …; end` (not `do`/`done`, `then`/`fi`), `set -e VAR` to unset (there is no `unset`), no `[[ ]]`, no heredocs, no backtick substitution. No errexit either — `set -e` errors; use `or return`. Bash forms that DO work in fish 4, so leave them alone: `export`, `$(...)`, a `VAR=x cmd` prefix, `&&`, `||`, `2>&1`.
       </remember>
 
       <agent-cron>
