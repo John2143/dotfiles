@@ -48,16 +48,23 @@
   #   GPIO19 -> DC   alt5 / PWM1, through the same shifter, then 4k7 + 22uF to
   #                  ground: an RC low-pass that turns duty cycle into a voltage
   #
-  # PWM is only on GPIO18/19 if the device tree puts it there. The stock DT
-  # gives both BCM2711 PWM channels to GPIO40/41 (the analogue audio jack), so
-  # they have to be reassigned. The analogue audio output is lost as a result.
+  # This DTB has TWO bcm2835-pwm controllers and it matters which one you
+  # enable, because they drive different pins:
   #
-  # The overlay addresses nodes by path rather than by label, because the
-  # labels here are traps: this DTB's __symbols__ resolves `pwm` to
-  # /soc/pwm@7e20c000, which is status = "disabled", while the live BCM2711
-  # controller is the one labelled `pwm1` (/soc/pwm@7e20c800). The upstream
-  # pwm-2chan overlay targets &pwm, so copying it verbatim would enable the
-  # dead node and drive nothing.
+  #   pwm@7e20c000  label `pwm`   disabled   groups pwm0-*: gpio12/13/18/19/45/52/53
+  #   pwm@7e20c800  label `pwm1`  okay       groups pwm1-*: gpio40/41 (analogue audio)
+  #
+  # Pin groups are named <controller-label>-<channel>-gpio<pin>, so GPIO18 and
+  # GPIO19 are outputs of 7e20c000 — the disabled one. Enabling 7e20c800 and
+  # pointing it at pins 18/19 instead (which is what a first attempt did) leaves
+  # alt5 selected on those pins while the peripheral that actually drives them
+  # stays powered down: the pins sit low and nothing dims.
+  #
+  # Targeting 7e20c000 also means 7e20c800 is left alone, so analogue audio
+  # keeps working — no pinctrl is taken away from gpio40/41.
+  #
+  # Nodes are addressed by path because there are two nodes with identical
+  # compatibles and the labels are easy to mix up; the path cannot be.
   #
   # fdtoverlay applies this at build time, so a bad overlay fails
   # `nixos-rebuild build` instead of failing the boot — which matters on a
@@ -83,11 +90,10 @@
             };
           };
 
-          /* pinctrl-0 is replaced rather than extended: the node already
-             points at the two audio pin groups and only the last state listed
-             is applied. pwm@7e20c000 is the other PWM node, disabled. */
+          /* The controller that actually owns gpio18/19. pwm@7e20c800, which
+             owns gpio40/41 for analogue audio, is deliberately left alone. */
           fragment@1 {
-            target-path = "/soc/pwm@7e20c800";
+            target-path = "/soc/pwm@7e20c000";
             __overlay__ {
               pinctrl-names = "default";
               pinctrl-0 = <&pwm_pins_18_19>;
