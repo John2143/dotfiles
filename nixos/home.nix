@@ -52,6 +52,51 @@
     text = builtins.readFile ../.config/screenrec.sh;
   };
 
+  # Screenshots must show what is actually on screen, but the screen-share blackout
+  # (no_screen_share window rules) filters every wlr-screencopy client and Noctalia
+  # captures with wlr-screencopy. Lift the blackout for the run of one capture and
+  # put it back when Noctalia's overlay closes; if the overlay never opens (IPC
+  # error) the blackout is restored after ~5 s. Window props only: notification
+  # toasts are layer surfaces and cannot be un-blackened at runtime.
+  screenshot-visible = pkgs.writeShellApplication {
+    name = "screenshot-visible";
+    runtimeInputs = [ pkgs.coreutils pkgs.hyprland pkgs.jq pkgs.noctalia ];
+    text = ''
+      private='^(TeamSpeak 3|[Dd]iscord|[Vv]esktop|[Oo]bsidian)$'
+
+      addresses="$(hyprctl -j clients | jq -r --arg re "$private" '.[] | select(.class | test($re)) | .address')"
+
+      blackout() {
+        local address
+        for address in $addresses; do
+          hyprctl dispatch "hl.dsp.window.set_prop({ prop = \"no_screen_share\", value = \"$1\", window = \"address:$address\" })" >/dev/null || true
+        done
+      }
+
+      overlay_open() {
+        hyprctl -j layers | jq -e '[.. | .namespace? // empty | select(test("^noctalia-(screenshot-region|annotate)$"))] | any' >/dev/null
+      }
+
+      blackout 0
+      trap 'blackout 1' EXIT
+
+      status=0
+      noctalia msg "$@" || status=$?
+
+      # The IPC replies as soon as the overlay is scheduled; the frame is captured
+      # while it is open, so wait for it to appear and then for it to close.
+      for _ in $(seq 1 50); do
+        overlay_open && break
+        sleep 0.1
+      done
+      while overlay_open; do
+        sleep 0.1
+      done
+
+      exit "$status"
+    '';
+  };
+
   # voxtype: GPU whisper, multilingual. office is 8 P-cores + 16 E-cores and measured best
   # at 16 threads (2.01 s/short clip; 24 was 4% faster, 32 thrashed on E-cores). arch is
   # 8C/16T, where 8 physical threads is the right count.
@@ -109,6 +154,7 @@
 
     hypr-blank # blank the monitors; refuses while the session is locked
     screenrec # region capture -> upload; CTRL+SHIFT+9 / 6 / 0 / 8
+    screenshot-visible # region screenshot that ignores the screen-share blackout
 
     # desktop programs (programs you can open)
     firefox # browser
@@ -421,6 +467,9 @@ in {
       layer_rule = [
         { name = "noctalia-no-anim"; match = { namespace = "^noctalia-(bar-.+|notification|dock|panel|attached-panel|osd|window-switcher)$"; }; no_anim = true; }
         { name = "noctalia-blur"; match = { namespace = "^noctalia-(bar-.+|notification|dock|panel|attached-panel|osd|window-switcher)$"; }; ignore_alpha = 0.5; blur = true; blur_popups = true; }
+        # Notification toasts are layer surfaces, so window rules cannot reach them;
+        # black them out in captures the same way (Noctalia namespace, notification_toast.cpp).
+        { name = "noctalia-share-privacy"; match = { namespace = "^noctalia-notification$"; }; no_screen_share = true; }
       ];
       # ---- Window rules ----
       window_rule = [
@@ -451,6 +500,7 @@ in {
         # Captures taken with wlr-screencopy, hyprcap among them, are filtered too.
         # Add an app by class here to keep it out of every screen share.
         { match = { class = "TeamSpeak 3"; }; no_screen_share = true; }
+        { match = { class = "^([Dd]iscord|[Vv]esktop)$"; }; no_screen_share = true; }
         { match = { class = "^[Oo]bsidian$"; }; no_screen_share = true; }
         # polkit auth dialogs
         { match = { title = "^(Authentication required|Authentication Required).*"; }; float = true; center = true; }
@@ -483,12 +533,12 @@ in {
 
         # Screenshots — Noctalia's built-in region capture replaces grim/slurp/swappy.
         # The juush uploads take the PNG on stdin and write it to screenshot_location.
-        { _args = ["CTRL + SHIFT + 1" (mkLua ''hl.dsp.exec_cmd([[noctalia msg screenshot-region --copy-to-clipboard --no-save-to-file]])'')]; }
-        { _args = ["CTRL + SHIFT + ALT + 1" (mkLua ''hl.dsp.exec_cmd([[noctalia msg screenshot-region --copy-to-clipboard --no-save-to-file]])'')]; }
-        { _args = ["CTRL + SHIFT + 2" (mkLua ''hl.dsp.exec_cmd([[noctalia msg screenshot-region --annotate --no-save-to-file --no-copy-to-clipboard --pipe-to-command --pipe-command "fish -c 'set loc (screenshot_location); cat > \$loc; juush \$loc'"]])'')]; }
-        { _args = ["CTRL + SHIFT + 3" (mkLua ''hl.dsp.exec_cmd([[sleep 1; noctalia msg screenshot-region --no-save-to-file --no-copy-to-clipboard --pipe-to-command --pipe-command "fish -c 'set loc (screenshot_location); cat > \$loc; juush \$loc'"]])'')]; }
-        { _args = ["CTRL + SHIFT + ALT + 4" (mkLua ''hl.dsp.exec_cmd([[noctalia msg screenshot-region --no-save-to-file --no-copy-to-clipboard --pipe-to-command --pipe-command "fish -c 'set loc (screenshot_location); cat > \$loc; juush \$loc'"]])'')]; }
-        { _args = ["CTRL + SHIFT + 4" (mkLua ''hl.dsp.exec_cmd([[noctalia msg screenshot-region --no-save-to-file --no-copy-to-clipboard --pipe-to-command --pipe-command "fish -c 'set loc (screenshot_location); cat > \$loc; juush \$loc'"]])'')]; }
+        { _args = ["CTRL + SHIFT + 1" (mkLua ''hl.dsp.exec_cmd([[screenshot-visible screenshot-region --copy-to-clipboard --no-save-to-file]])'')]; }
+        { _args = ["CTRL + SHIFT + ALT + 1" (mkLua ''hl.dsp.exec_cmd([[screenshot-visible screenshot-region --copy-to-clipboard --no-save-to-file]])'')]; }
+        { _args = ["CTRL + SHIFT + 2" (mkLua ''hl.dsp.exec_cmd([[screenshot-visible screenshot-region --annotate --no-save-to-file --no-copy-to-clipboard --pipe-to-command --pipe-command "fish -c 'set loc (screenshot_location); cat > \$loc; juush \$loc'"]])'')]; }
+        { _args = ["CTRL + SHIFT + 3" (mkLua ''hl.dsp.exec_cmd([[sleep 1; screenshot-visible screenshot-region --no-save-to-file --no-copy-to-clipboard --pipe-to-command --pipe-command "fish -c 'set loc (screenshot_location); cat > \$loc; juush \$loc'"]])'')]; }
+        { _args = ["CTRL + SHIFT + ALT + 4" (mkLua ''hl.dsp.exec_cmd([[screenshot-visible screenshot-region --no-save-to-file --no-copy-to-clipboard --pipe-to-command --pipe-command "fish -c 'set loc (screenshot_location); cat > \$loc; juush \$loc'"]])'')]; }
+        { _args = ["CTRL + SHIFT + 4" (mkLua ''hl.dsp.exec_cmd([[screenshot-visible screenshot-region --no-save-to-file --no-copy-to-clipboard --pipe-to-command --pipe-command "fish -c 'set loc (screenshot_location); cat > \$loc; juush \$loc'"]])'')]; }
         { _args = ["CTRL + SHIFT + 5" (mkLua ''hl.dsp.exec_cmd([[fish -c 'wl-paste > ~/screenshots/clipboard.txt; juush ~/screenshots/clipboard.txt']])'')]; }
         # Screen recording: start (asks for a region), start reusing the last region,
         # stop, one-key toggle, and the last-clip menu.
