@@ -280,24 +280,26 @@ in
               contextWindow: 1048576
               maxTokens: 384000
             # Inkling 2 Small (Thinking Machines) through the proxy's exact
-            # `together_ai/thinkingmachines/Inkling-2-Small` group
+            # `tinker/thinkingmachines/Inkling-2-Small` group
             # (workloads/llm-proxy/configmap.yaml). Pinned rather than
             # discovered for the same reason as the entries above: discovery
-            # lists the row but does not build a chat model from it.
-            # Together's first-party prices: $0.30 in / $1.00 out / $0.03
-            # cache-read per M, 1M context, text + image input, tool calling.
+            # does not build a chat model from a /model/info row.
+            # The proxy reaches it over Tinker Serving (OpenAI-compatible),
+            # not Together: Together rejects a Tinker key. Tinker's
+            # serving-beta prices are $0.30 in / $1.00 out / $0.03 cached per
+            # M, and this serving id (`:peft:262144`) is 256K context.
             # Reasoning effort rides the top-level `reasoning_effort` on the
-            # litellm provider type; unverified on Together's endpoint, so no
+            # litellm provider type; unverified against Tinker Serving, so no
             # effort ladder or reasoning-content round-trip is pinned yet.
-            - id: together_ai/thinkingmachines/Inkling-2-Small
-              name: Inkling 2 Small (Together)
+            - id: tinker/thinkingmachines/Inkling-2-Small
+              name: Inkling 2 Small (Tinker)
               api: openai-completions
               reasoning: true
               supportsTools: true
               input: [text, image]
               cost: { input: 0.3, output: 1.0, cacheRead: 0.03, cacheWrite: 0 }
-              contextWindow: 1048576
-              maxTokens: 1048576
+              contextWindow: 262144
+              maxTokens: 262144
             # Gemini 4 Neon through the proxy's `gemini/*` wildcard
             # (workloads/llm-proxy/configmap.yaml). Pinned for the same reason
             # as the OpenRouter entry above: discovery reports the row (the
