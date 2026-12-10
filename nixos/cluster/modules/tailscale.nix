@@ -22,7 +22,8 @@
       extraUpFlags = [
         "--login-server=${config.custom.headscaleServer}"
       ];
-
+      # No debug-log upload to log.tailscale.com; headscale needs none of it.
+      disableUpstreamLogging = true;
 
     # Preauth key enrollment is handled dynamically by post_deploy.py
     # (create_kubecontrol_preauth_key) — no static authKeyFile needed.
