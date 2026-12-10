@@ -279,6 +279,25 @@ in
               input: [text, image]
               contextWindow: 1048576
               maxTokens: 384000
+            # Inkling 2 Small (Thinking Machines) through the proxy's exact
+            # `together_ai/thinkingmachines/Inkling-2-Small` group
+            # (workloads/llm-proxy/configmap.yaml). Pinned rather than
+            # discovered for the same reason as the entries above: discovery
+            # lists the row but does not build a chat model from it.
+            # Together's first-party prices: $0.30 in / $1.00 out / $0.03
+            # cache-read per M, 1M context, text + image input, tool calling.
+            # Reasoning effort rides the top-level `reasoning_effort` on the
+            # litellm provider type; unverified on Together's endpoint, so no
+            # effort ladder or reasoning-content round-trip is pinned yet.
+            - id: together_ai/thinkingmachines/Inkling-2-Small
+              name: Inkling 2 Small (Together)
+              api: openai-completions
+              reasoning: true
+              supportsTools: true
+              input: [text, image]
+              cost: { input: 0.3, output: 1.0, cacheRead: 0.03, cacheWrite: 0 }
+              contextWindow: 1048576
+              maxTokens: 1048576
             # Gemini 4 Neon through the proxy's `gemini/*` wildcard
             # (workloads/llm-proxy/configmap.yaml). Pinned for the same reason
             # as the OpenRouter entry above: discovery reports the row (the
