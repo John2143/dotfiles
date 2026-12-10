@@ -143,13 +143,9 @@ local function freshStill(cam)
   if not ok or type(info) ~= "table" or info.isDir then
     return nil
   end
-  local now = os.time()
+  -- fileInfo documents mtime in unix seconds, the same clock os.time() reads.
   local mtime = tonumber(info.mtime) or 0
-  if mtime > now then
-    -- Some hosts report milliseconds; a future stamp can only mean that.
-    mtime = mtime / 1000
-  end
-  if now - mtime > STILL_MAX_AGE then
+  if os.time() - mtime > STILL_MAX_AGE then
     return nil
   end
   return path
