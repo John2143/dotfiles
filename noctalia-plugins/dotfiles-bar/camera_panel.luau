@@ -132,6 +132,29 @@ local function stillPath(cam)
   return stateDir() .. "/" .. cam.id .. ".jpg"
 end
 
+-- The still only bridges the seconds a WebRTC session takes to dial. A frame from
+-- another time of day reads as a lie (daylight flashing over a night view), so one
+-- older than the feed's 10-minute idle retirement is not shown at all.
+local STILL_MAX_AGE = 600
+
+local function freshStill(cam)
+  local path = stillPath(cam)
+  local ok, info = pcall(noctalia.fileInfo, path)
+  if not ok or type(info) ~= "table" or info.isDir then
+    return nil
+  end
+  local now = os.time()
+  local mtime = tonumber(info.mtime) or 0
+  if mtime > now then
+    -- Some hosts report milliseconds; a future stamp can only mean that.
+    mtime = mtime / 1000
+  end
+  if now - mtime > STILL_MAX_AGE then
+    return nil
+  end
+  return path
+end
+
 local function logPath()
   return (socket or "") .. ".log"
 end
@@ -302,7 +325,7 @@ render = function()
   end
 
   local ready = socket ~= nil and noctalia.fileExists(socket .. ".ready")
-  local still = stillPath(cam)
+  local still = freshStill(cam)
 
   local body
   if socket ~= nil and ready then
@@ -360,8 +383,8 @@ render = function()
         end
       end,
     })
-  elseif noctalia.fileExists(still) then
-    -- The feed's last frame: a live session takes seconds, a stale still does not.
+  elseif still ~= nil then
+    -- A recent frame: a live session takes seconds, a still does not.
     body = ui.column({ gap = 4 }, {
       ui.image({ key = cam.id .. ":still", path = still, width = WIDTH, height = HEIGHT, radius = 8, fit = "contain" }),
       ui.label({ text = "Last frame — connecting…", fontSize = 10, color = "on_surface_variant" }),
