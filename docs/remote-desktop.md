@@ -235,6 +235,9 @@ Failures:
 - **Too many wrong passwords.** All tunnelled logins share the `127.0.0.1` lockout bucket: more
   than 6 failures in a minute blocks for that minute, more than 30 blocks until
   `systemctl --user restart rustdesk`.
+- **A window is black in the remote view but fine on the host.** Expected: it carries a
+  `no_screen_share` rule, so every capture — including this one — sees it black. See
+  [screen-share-privacy.md](screen-share-privacy.md).
 - **Session stuck.** `rd <host> --stop` on the client, `systemctl --user restart rustdesk` on the
   host. Idle sessions end on their own after 10 minutes.
 - **Sessions hang at "waiting for image", or typed characters use the wrong layout.** Known in
