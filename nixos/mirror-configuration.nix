@@ -246,9 +246,9 @@
     git
     curl
     htop
-    # Diagnostics for a headless-ish display: grim captures the running
-    # compositor (if cage exposes wlr-screencopy), wlr-randr reports/edits
-    # output state (if cage exposes wlr-output-management).
+    # Diagnostics for a display with no keyboard: grim captures the running
+    # compositor (cage exposes wlr-screencopy; verified 1080x1920), wlr-randr
+    # reports and edits output state (cage exposes wlr-output-management).
     grim
     wlr-randr
     # gpioset/gpioget drive the backlight board's ON line (P001 pin 12).

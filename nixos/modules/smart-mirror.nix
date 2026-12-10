@@ -119,6 +119,44 @@
       exec ${pkgs.cage}/bin/cage -s -- ${lib.getExe client}
     '';
   };
+
+  # Attaches wayvnc to whichever compositor owns the kiosk output. The socket is
+  # discovered, not hardcoded: cage creates wayland-<n> in the session's runtime
+  # dir, and kanshi's own socket is named fr.emersion.kanshi.wayland-<n>, which
+  # the glob does not match. The highest number wins, which is the newest
+  # compositor — a killed session's socket is left behind unlinked but a newer
+  # one takes the next number. Waiting up to 120 s covers the window where the
+  # unit starts before cage has created its socket.
+  #
+  # --max-fps caps software encoding: this board has no video encoder, so every
+  # frame is CPU work. --render-cursor puts the pointer into the captured frame,
+  # which a screencopy of a kiosk compositor otherwise omits.
+  wayvncLauncher = pkgs.writeShellApplication {
+    name = "smart-mirror-wayvnc";
+    runtimeInputs = [pkgs.coreutils pkgs.wayvnc];
+    text = ''
+      runtime_dir="/run/user/$(id -u)"
+      wayland_display=""
+      for _ in $(seq 1 120); do
+        for candidate in "$runtime_dir"/wayland-[0-9]; do
+          if [ -S "$candidate" ]; then
+            wayland_display=$candidate
+          fi
+        done
+        if [ -n "$wayland_display" ]; then
+          break
+        fi
+        sleep 1
+      done
+      if [ -z "$wayland_display" ]; then
+        echo "smart-mirror-wayvnc: no Wayland socket in $runtime_dir after 120s" >&2
+        exit 1
+      fi
+      export XDG_RUNTIME_DIR="$runtime_dir"
+      export WAYLAND_DISPLAY="''${wayland_display##*/}"
+      exec wayvnc --config /etc/wayvnc/config --max-fps 10 --render-cursor
+    '';
+  };
 in {
   options.services.smart-mirror = {
     enable = lib.mkEnableOption "the Home Assistant smart-mirror kiosk";
@@ -206,6 +244,32 @@ in {
       settings.default_session = {
         command = lib.getExe kiosk;
         user = cfg.user;
+      };
+    };
+
+    # wayvnc listens on loopback only; the sole way in is `rd mirror`, an SSH
+    # tunnel whose host key is pinned in nixos/rustdesk-tunnel.nix. No VNC
+    # password is set, deliberately: the only scheme macOS Screen Sharing
+    # accepts is DES, and that secret cannot live in the nix store. Same shape
+    # as the RustDesk whitelist rule — SSH is the gate.
+    environment.etc."wayvnc/config".text = ''
+      address=127.0.0.1
+      port=5900
+    '';
+
+    # A user unit, not a system one: greetd starts the kiosk as cfg.user, so a
+    # user manager is already running (user@<uid>.service) and the compositor
+    # socket lives in that same runtime dir.
+    systemd.user.services.smart-mirror-vnc = {
+      description = "wayvnc for the smart-mirror kiosk (loopback only; reach it with rd mirror)";
+      wantedBy = ["default.target"];
+      # greetd restarts a crashed kiosk; the VNC server must survive those
+      # restarts without hitting systemd's default start limit.
+      startLimitIntervalSec = 0;
+      serviceConfig = {
+        ExecStart = lib.getExe wayvncLauncher;
+        Restart = "always";
+        RestartSec = 5;
       };
     };
 
