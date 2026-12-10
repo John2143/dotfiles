@@ -1,9 +1,12 @@
-# Remote desktop into arch and office (RustDesk behind SSH)
+# Remote desktop into arch, office and mirror (RustDesk; VNC for the kiosk)
 
 `rd office` on arch (or `rd arch` on office, or either from the MacBook) opens an SSH tunnel
 and starts a RustDesk session to that host's screen. RustDesk is not reachable from any network:
 the only way in is the SSH tunnel, so getting to the RustDesk password prompt first costs an SSH
 key and a pinned host key.
+
+mirror has no desktop portal, so it is reached with wayvnc over the same kind of tunnel, and
+`rd mirror` opens a VNC viewer instead of RustDesk.
 
 The Mac is a **client only**. Nothing connects into the Mac.
 
@@ -16,7 +19,8 @@ The Mac is a **client only**. Nothing connects into the Mac.
 | arch, office | `rustdesk` user service: RustDesk with no arguments, policy re-pinned before every start | `nixos/modules/remote-desktop.nix` |
 | arch, office | Firewall: TCP 21118 dropped on every interface except `lo` | `nixos/modules/remote-desktop.nix` |
 | arch, office | tmpfiles: `/tmp/RustDesk-service` (root, 0711) and `/tmp/RustDesk-1000` (john, 0700) exist from boot | `nixos/modules/remote-desktop.nix` |
-| arch, office, Mac | `rd` helper | `nixos/rustdesk-tunnel.nix` |
+| arch, office, mirror, Mac | `rd` helper: RustDesk over the tunnel, and on mirror a VNC viewer instead | `nixos/rustdesk-tunnel.nix` |
+| mirror | `smart-mirror-vnc` user service: `wayvnc` on `127.0.0.1:5900`, loopback only, no password | `nixos/modules/smart-mirror.nix` |
 | Mac | Homebrew cask `rustdesk`, service declined, incoming off | `nixos/darwin-macbook.nix` + manual steps below |
 | every NixOS host | sshd refuses keyboard-interactive (password) logins; keys only | `nixos/shared-cli-configuration.nix` |
 
@@ -54,6 +58,12 @@ turned off.
 
 - `rd arch` / `rd office`: opens the tunnel if it is not up, then opens the RustDesk session.
   Tick "remember password" the first time; later connects skip the prompt.
+- `rd mirror`: opens the tunnel to the kiosk and, on macOS, opens Screen Sharing at
+  `vnc://127.0.0.1:21205`. The picture is the portrait framebuffer, 1080×1920. Input goes to
+  chromium, so clicking and typing drive the dashboard; browser chrome is not reachable.
+  There is no VNC password — the SSH tunnel, with the host key pinned in
+  `nixos/rustdesk-tunnel.nix`, is the gate. Any VNC client works; on a Linux box with no
+  viewer installed, `rd mirror` prints the address to point one at.
 - `rd <host> --stop`: closes that host's tunnel. Otherwise it lasts until logout or until the
   network drops (keepalive every 15 s).
 - If the session does not open by itself, connect RustDesk by hand to the address `rd` prints:
