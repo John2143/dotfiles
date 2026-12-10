@@ -72,6 +72,11 @@
       # A service worker or code cache left by an older Home Assistant frontend
       # can pin the page to its white pre-JS body forever. Cookies and local
       # storage live outside these directories, so the login survives.
+      #
+      # The cost, accepted deliberately: the service worker is Home Assistant's
+      # offline cache, so with HA unreachable the kiosk now shows nothing where
+      # it could once show a cached dashboard. A mirror with no HA has nothing
+      # worth showing, and a stale frontend is a failure it never recovers from.
       profile="$HOME/${cfg.userDataDir}"
       case "$profile" in
         "$HOME"/?*)
