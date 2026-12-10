@@ -308,6 +308,64 @@ in
               maxTokens: 262144
               compat:
                 requiresReasoningContentForToolCalls: true
+            # Inkling 2 Mini — same Tinker Serving route as Inkling 2 Small.
+            # Ladder accepted like Small's; `none` is the lowest level (not a
+            # true off), so --thinking off sends reasoning_effort: none.
+            - id: tinker/thinkingmachines/Inkling-2-Mini
+              name: Inkling 2 Mini (Tinker)
+              api: openai-completions
+              reasoning: true
+              supportsTools: true
+              input: [text, image]
+              cost: { input: 0.15, output: 0.5, cacheRead: 0.015, cacheWrite: 0 }
+              contextWindow: 262144
+              maxTokens: 262144
+              thinking:
+                mode: effort
+                efforts: [minimal, low, medium, high, xhigh, max]
+                defaultLevel: high
+                requiresEffort: true
+              compat:
+                requiresReasoningContentForToolCalls: true
+                reasoningDisableMode: none-effort
+            # GLM-5.3-Flash — Reasoning+Vision card, but Tinker inference APIs
+            # return 400 for images on non-Inkling models; declare text-only.
+            # Ladder low/high/max, default max; reasoning cannot be turned off.
+            - id: tinker/zai-org/GLM-5.3-Flash
+              name: GLM-5.3 Flash (Tinker)
+              api: openai-completions
+              reasoning: true
+              supportsTools: true
+              input: [text]
+              cost: { input: 0.6, output: 1.4, cacheRead: 0.12, cacheWrite: 0 }
+              contextWindow: 262144
+              maxTokens: 262144
+              thinking:
+                mode: effort
+                efforts: [low, high, max]
+                defaultLevel: max
+                requiresEffort: true
+              compat:
+                requiresReasoningContentForToolCalls: true
+            # DeepSeek-V4.1-Flash-1017 — only V4.1 Flash build on Tinker
+            # Serving (the 1017 snapshot; $0.35/$1.40). Text-only on
+            # Tinker inference APIs. Ladder low/high/max, default high.
+            - id: tinker/deepseek-ai/DeepSeek-V4.1-Flash-1017
+              name: DeepSeek V4.1 Flash 1017 (Tinker)
+              api: openai-completions
+              reasoning: true
+              supportsTools: true
+              input: [text]
+              cost: { input: 0.35, output: 1.4, cacheRead: 0.035, cacheWrite: 0 }
+              contextWindow: 262144
+              maxTokens: 262144
+              thinking:
+                mode: effort
+                efforts: [low, high, max]
+                defaultLevel: high
+                requiresEffort: true
+              compat:
+                requiresReasoningContentForToolCalls: true
             # Gemini 4 Neon through the proxy's `gemini/*` wildcard
             # (workloads/llm-proxy/configmap.yaml). Pinned for the same reason
             # as the OpenRouter entry above: discovery reports the row (the
