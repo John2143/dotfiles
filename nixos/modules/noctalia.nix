@@ -29,6 +29,17 @@
   haUrl = "https://home.ts.2143.me";
   haWsUrl = "wss://home.ts.2143.me/api/websocket";
 
+  # Cameras whose stills are preloaded for the panel; keep in step with CAMERAS
+  # in noctalia-plugins/dotfiles-bar/camera_panel.luau.
+  camEntities = [
+    "camera.back_yard_fluent_2"
+    "camera.front_door_fluent"
+    "camera.front_driveway_fluent"
+    "camera.front_gate_fluent"
+    "camera.garage_fluent_2"
+    "camera.side_yard_fluent"
+  ];
+
   # The camera feed pulls the camera over WebRTC from the go2rtc instance Home
   # Assistant embeds. HLS is not usable here: Home Assistant serves it in 8 s
   # segments, and a player has to wait for a whole segment, so the picture runs
@@ -243,6 +254,36 @@
       jq -nc --arg entity "$entity" '{entity_id: $entity}' |
         curl -sf --max-time 10 -H @<(header) -H 'Content-Type: application/json' \
           --data-binary @- "${haUrl}/api/services/light/turn_$2" >/dev/null
+    '';
+  };
+
+  # One fresh frame per camera, so the panel's cold-open placeholder is never a
+  # picture from another time of day. The feed overwrites these while it runs;
+  # the timer below covers the long gaps between views.
+  hass-camera-still = pkgs.writeShellApplication {
+    name = "hass-camera-still";
+    runtimeInputs = [pkgs.coreutils pkgs.curl];
+    text = ''
+      umask 077
+      dir="''${XDG_STATE_HOME:-$HOME/.local/state}/noctalia-camera"
+      mkdir -p "$dir"
+      chmod 0700 "$dir"
+      auth=$(mktemp)
+      trap 'rm -f "$auth"' EXIT
+      printf 'Authorization: Bearer %s\n' "$(tr -d '[:space:]' < /run/agenix/hass-credentials)" >"$auth"
+      # One process per camera: a snapshot can take a second, and six in series
+      # would outlast the timer interval. The .part name means a half-written
+      # JPEG never reaches the panel.
+      for entity in ${lib.concatStringsSep " " camEntities}; do
+        (
+          if curl -sf --max-time 10 -H @"$auth" -o "$dir/$entity.jpg.part" "${haUrl}/api/camera_proxy/$entity"; then
+            mv -f "$dir/$entity.jpg.part" "$dir/$entity.jpg"
+          else
+            rm -f "$dir/$entity.jpg.part"
+          fi
+        ) &
+      done
+      wait
     '';
   };
 
@@ -827,6 +868,7 @@ in {
     hass-camera-preset
     hass-camera-ptz
     hass-camera-snapshot
+    hass-camera-still
   ];
 
   # Autoloaded beside config.toml and not checked by checkConfig, so the include of a
@@ -850,6 +892,28 @@ in {
       run install -m 0600 ${hassioPins} "$pins"
     fi
   '');
+
+  # The stills in ~/.local/state/noctalia-camera are what the panel paints while a
+  # camera dials in; keeping them under a minute old is what stops a night view
+  # from flashing the morning's frame. OnBootSec also repairs a suspend gap.
+  systemd.user.services.hass-camera-stills = lib.mkIf hasHass {
+    Unit.Description = "Refresh the camera stills the Noctalia panel preloads";
+    Service = {
+      Type = "oneshot";
+      ExecStart = lib.getExe hass-camera-still;
+      TimeoutStartSec = 90;
+    };
+  };
+
+  systemd.user.timers.hass-camera-stills = lib.mkIf hasHass {
+    Unit.Description = "Keep one recent frame per camera for the Noctalia panel";
+    Timer = {
+      OnBootSec = "1min";
+      OnUnitActiveSec = "1min";
+      AccuracySec = "10s";
+    };
+    Install.WantedBy = ["timers.target"];
+  };
 
   # Plugins resolve helper binaries (media-player, tailscale-status,
   # nix-update-status, ...) through `runAsync`/`runStream`, which inherit this

@@ -317,8 +317,14 @@ undo the fast open, so the session uses host candidates and no STUN.
   own after ten minutes without a viewer, and a camera switch replaces it.
 - Because the feed keeps writing `<entity>.jpg` while it runs, selecting that
   camera paints its last frame immediately ("Last frame — connecting…") and the
-  live picture replaces it when frames arrive. A stale still beats an empty
-  box, and the file survives `--stop` (and a reboot) on purpose.
+  live picture replaces it when frames arrive. The file survives `--stop` and a
+  reboot, but the panel ignores one older than ten minutes: a daylight frame
+  under a night view reads as a lie, which is worse than no frame at all.
+- `hass-camera-stills` is a `systemd --user` timer (`OnUnitActiveSec = 1min`)
+  that refreshes every camera's still through `camera_proxy`, so the placeholder
+  stays current even when nobody has watched for hours, and `OnBootSec` repairs
+  the gap after a suspend. Stills are written to a `.part` name and renamed, so
+  the panel never decodes a half-written JPEG.
 
 **PTZ.** `hass-camera-ptz` wraps two Home Assistant calls:
 
