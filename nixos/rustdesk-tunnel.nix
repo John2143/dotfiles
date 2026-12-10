@@ -69,9 +69,11 @@ in
         if [ -x /usr/bin/open ]; then
           /usr/bin/open "vnc://127.0.0.1:$port"
         elif command -v vncviewer >/dev/null 2>&1; then
-          vncviewer "127.0.0.1:$port" &
+          # "::port", not ":port": TigerVNC (like vncdotool) reads a single
+          # colon as a display number and dials 5900+21205 instead.
+          vncviewer "127.0.0.1::$port" &
         else
-          echo "rd: connect a VNC client to 127.0.0.1:$port"
+          echo "rd: connect a VNC client to 127.0.0.1:$port (TigerVNC/vncdotool: 127.0.0.1::$port)"
         fi
         exit 0
       fi
