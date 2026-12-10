@@ -366,6 +366,17 @@
           {
             services.tailscale.extraUpFlags = ["--hostname=mullvad-us-vpin-deccam"];
           }
+          # BCM2835 hardware watchdog + panic=10; see nixos/modules/crash-capture.nix.
+          ({lib, ...}: {
+            custom.crashCapture = {
+              enable = true;
+              notify = false; # no ntfy-topic-url secret on this host
+            };
+            # crash-capture syncs journald every 1s; on an SD card 30s is the better trade.
+            services.journald.settings.Journal.SyncIntervalSec = lib.mkForce "30s";
+            # crash-capture.nix relies on panic_on_oops=1; the Pi kernel defaults to 0.
+            boot.kernel.sysctl."kernel.panic_on_oops" = 1;
+          })
         ];
       })
       // (mkHost {

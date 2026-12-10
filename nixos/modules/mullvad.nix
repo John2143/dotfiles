@@ -144,6 +144,11 @@
 
   watchdogFailFile = "/run/mullvad-watchdog-first-failure";
 
+  # Persistent watchdog state (StateDirectory = "mullvad-watchdog").
+  watchdogStateDir = "/var/lib/mullvad-watchdog";
+  quarantineFile = "${watchdogStateDir}/quarantined";
+  rebootLogFile = "${watchdogStateDir}/reboots";
+
   connectivityWatchdog = pkgs.writeShellScript "mullvad-connectivity-watchdog" ''
     set -uo pipefail
     export PATH="${lib.makeBinPath [
@@ -163,6 +168,10 @@
 
     FAIL_FILE="${watchdogFailFile}"
     GUARD_TABLE="watchdog_leak_guard"
+    QUARANTINE_FILE="${quarantineFile}"
+    QUARANTINE_TABLE="watchdog_quarantine"
+    REBOOT_LOG="${rebootLogFile}"
+    MAX_REBOOTS_PER_DAY=1
 
     log() { echo "watchdog: $*"; }
 
@@ -182,15 +191,54 @@
       nft delete table inet "$GUARD_TABLE" 2>/dev/null || true
     }
 
+    # Quarantine: a node the recovery ladder cannot fix stops offering itself
+    # (no exit node, no SOCKS, no forwarding) until a full health check passes.
+    # The marker lives in /var/lib so a failure reboot comes back still closed.
+    quarantine() {
+      if [ ! -f "$QUARANTINE_FILE" ]; then
+        log "QUARANTINE: recovery exhausted; withdrawing exit node, SOCKS proxy and forwarding"
+        date +%s > "$QUARANTINE_FILE"
+      fi
+      nft add table inet "$QUARANTINE_TABLE" 2>/dev/null || true
+      nft 'add chain inet '"$QUARANTINE_TABLE"' forward { type filter hook forward priority -1; policy drop; }' \
+        2>/dev/null || true
+      tailscale set --advertise-exit-node=false 2>/dev/null || true
+      systemctl stop mullvad-socks-proxy.service 2>/dev/null || true
+    }
+
+    lift_quarantine() {
+      if [ ! -f "$QUARANTINE_FILE" ] && ! nft list table inet "$QUARANTINE_TABLE" >/dev/null 2>&1; then
+        return 0
+      fi
+      log "Healthy again: lifting quarantine"
+      nft delete table inet "$QUARANTINE_TABLE" 2>/dev/null || true
+      tailscale set --advertise-exit-node || true
+      rm -f "$QUARANTINE_FILE"
+      systemctl start mullvad-socks-proxy.service || true
+    }
+
     check_reboot_timeout() {
+      quarantine
       if [ ! -f "$FAIL_FILE" ]; then
         date +%s > "$FAIL_FILE"
       fi
       ELAPSED=$(( $(date +%s) - $(cat "$FAIL_FILE") ))
-      log "Sustained failure for ''${ELAPSED}s (reboot at 600s)"
+      log "Sustained failure for ''${ELAPSED}s (reboot at 600s, max $MAX_REBOOTS_PER_DAY per 24h)"
       if [ "$ELAPSED" -ge 600 ]; then
-        log "CRITICAL: 10 minutes of sustained failure -- rebooting"
+        NOW=$(date +%s)
+        touch "$REBOOT_LOG"
+        # Keep reboots from the last 24h; a future timestamp (clock jump) counts as recent.
+        awk -v now="$NOW" '$1 ~ /^[0-9]+$/ && now - $1 < 86400' "$REBOOT_LOG" > "$REBOOT_LOG.tmp"
+        mv "$REBOOT_LOG.tmp" "$REBOOT_LOG"
+        RECENT=$(wc -l < "$REBOOT_LOG")
+        if [ "$RECENT" -ge "$MAX_REBOOTS_PER_DAY" ]; then
+          log "CRITICAL: reboot cap reached ($RECENT in 24h); staying quarantined, not rebooting"
+          return 0
+        fi
+        echo "$NOW" >> "$REBOOT_LOG"
+        log "CRITICAL: 10 minutes of sustained failure -- rebooting (quarantine persists until healthy)"
         disable_leak_guard
+        sync
         systemctl reboot
       fi
     }
@@ -216,6 +264,7 @@
     TS_ONLINE=$(tailscale status --json 2>/dev/null | jq -r '.Self.Online // false') || TS_ONLINE="false"
 
     if [ "$PING_FAIL" -lt 2 ] && [ "$TS_ONLINE" = "true" ]; then
+      lift_quarantine
       reset_failure
       exit 0
     fi
@@ -226,17 +275,29 @@
     MULLVAD_STATUS=$(mullvad status 2>&1) || true
     log "mullvad status: $MULLVAD_STATUS"
 
-    END0_STATE=$(ip -j link show end0 2>/dev/null | jq -r '.[0].operstate // "UNKNOWN"') || END0_STATE="MISSING"
-    WLAN0_STATE=$(ip -j link show wlan0 2>/dev/null | jq -r '.[0].operstate // "UNKNOWN"') || WLAN0_STATE="MISSING"
-    log "interfaces: end0=$END0_STATE wlan0=$WLAN0_STATE"
-
-    END0_IP=$(ip -j addr show end0 2>/dev/null | jq -r '.[0].addr_info[]? | select(.family=="inet") | .local // empty' | head -1) || END0_IP=""
-    WLAN0_IP=$(ip -j addr show wlan0 2>/dev/null | jq -r '.[0].addr_info[]? | select(.family=="inet") | .local // empty' | head -1) || WLAN0_IP=""
-    log "IPs: end0=$END0_IP wlan0=$WLAN0_IP"
-
     GATEWAY=$(ip route show default 2>/dev/null | awk '/default/{print $3; exit}') || GATEWAY=""
     GW_IFACE=$(ip route show default 2>/dev/null | awk '/default/{for(i=1;i<=NF;i++) if($i=="dev") print $(i+1); exit}') || GW_IFACE=""
     log "gateway=$GATEWAY via $GW_IFACE"
+
+    # NIC names differ per board (end0 on a Pi 4/5, enu1u1 on vpin's Pi 3):
+    # ask NetworkManager, falling back to the default-route device.
+    WIRED_IFACE=$(nmcli -t -f DEVICE,TYPE device 2>/dev/null | awk -F: '$2=="ethernet"{print $1; exit}') || WIRED_IFACE=""
+    [ -n "$WIRED_IFACE" ] || WIRED_IFACE="$GW_IFACE"
+    WIFI_IFACE=$(nmcli -t -f DEVICE,TYPE device 2>/dev/null | awk -F: '$2=="wifi"{print $1; exit}') || WIFI_IFACE=""
+    WIFI_PROFILES=$(nmcli -t -f TYPE connection show 2>/dev/null | grep -c '^802-11-wireless$') || WIFI_PROFILES=0
+
+    iface_state() {
+      [ -n "$1" ] || { echo "NONE"; return 0; }
+      ip -j link show "$1" 2>/dev/null | jq -r '.[0].operstate // "UNKNOWN"' || echo "MISSING"
+    }
+    iface_ip() {
+      [ -n "$1" ] || return 0
+      ip -j addr show "$1" 2>/dev/null | jq -r '.[0].addr_info[]? | select(.family=="inet") | .local // empty' | head -1 || true
+    }
+    WIRED_STATE=$(iface_state "$WIRED_IFACE")
+    WIFI_STATE=$(iface_state "$WIFI_IFACE")
+    log "interfaces: wired=''${WIRED_IFACE:-none}:$WIRED_STATE wifi=''${WIFI_IFACE:-none}:$WIFI_STATE wifi_profiles=$WIFI_PROFILES"
+    log "IPs: wired=$(iface_ip "$WIRED_IFACE") wifi=$(iface_ip "$WIFI_IFACE")"
 
     GW_REACHABLE="false"
     if [ -n "$GATEWAY" ]; then
@@ -279,14 +340,17 @@
 
     # Step 3: Bring up interfaces if DOWN
     IFACE_FIXED="false"
-    if [ "$END0_STATE" != "UP" ]; then
-      log "Step 3: end0 is $END0_STATE, attempting to bring up"
-      nmcli device connect end0 2>/dev/null || true
+    if [ -n "$WIRED_IFACE" ] && [ "$WIRED_STATE" != "UP" ]; then
+      log "Step 3: $WIRED_IFACE (wired) is $WIRED_STATE, attempting to bring up"
+      nmcli device connect "$WIRED_IFACE" 2>/dev/null || true
       IFACE_FIXED="true"
     fi
-    if [ "$WLAN0_STATE" != "UP" ]; then
-      log "Step 3: wlan0 is $WLAN0_STATE, attempting to bring up"
-      nmcli device connect wlan0 2>/dev/null || true
+    # Wi-Fi is a fallback only: never while the wired link is up, and only
+    # when NetworkManager has a Wi-Fi profile to connect with.
+    if [ -n "$WIFI_IFACE" ] && [ "$WIFI_STATE" != "UP" ] && [ "$WIRED_STATE" != "UP" ] \
+       && [ "$WIFI_PROFILES" -gt 0 ]; then
+      log "Step 3: $WIFI_IFACE (wifi) is $WIFI_STATE and wired is down, attempting to bring up"
+      nmcli device connect "$WIFI_IFACE" 2>/dev/null || true
       IFACE_FIXED="true"
     fi
     if [ "$IFACE_FIXED" = "true" ]; then
@@ -353,7 +417,7 @@
       log "Step 6: Restarting tailscaled"
       systemctl restart tailscaled || true
       sleep 5
-      tailscale set --advertise-exit-node || true
+      [ -f "$QUARANTINE_FILE" ] || tailscale set --advertise-exit-node || true
       ${reapplySplitTunnel} || true
     fi
 
@@ -594,6 +658,7 @@ in {
       wants = ["network-online.target"];
       serviceConfig = {
         Type = "oneshot";
+        StateDirectory = "mullvad-watchdog";
       };
       script = ''
         ${connectivityWatchdog}
@@ -620,6 +685,10 @@ in {
       };
       script = ''
         sleep 5
+        if [ -f ${quarantineFile} ]; then
+          echo "mullvad watchdog quarantine active; not advertising exit node"
+          exit 0
+        fi
         tailscale set --advertise-exit-node
       '';
     };
@@ -636,6 +705,7 @@ in {
       wants = ["tailscaled.service"];
       wantedBy = ["multi-user.target"];
       path = [pkgs.tailscale pkgs.coreutils];
+      unitConfig.ConditionPathExists = "!${quarantineFile}";
       serviceConfig = {
         Restart = "always";
         RestartSec = 3;
