@@ -66,6 +66,15 @@ turned off.
   viewer installed, `rd mirror` prints the address to point one at.
 - `rd <host> --stop`: closes that host's tunnel. Otherwise it lasts until logout or until the
   network drops (keepalive every 15 s).
+- Checking mirror with no viewer and no screen, from any host that can reach the tunnel:
+  `nc 127.0.0.1 21205 | head -c 12` prints `RFB 003.008` — the server is up and speaking VNC.
+  That is also how far this was verified without a GUI: a minimal RFB client, talking to the
+  server through the tunnel, gets the session setup, "WayVNC", 1080×1920, and a full raw frame
+  (8 294 400 bytes). vncdotool's `capture` is **not** a usable check here: it connects and
+  negotiates, then hangs instead of finishing.
+- Port syntax in a client: TigerVNC and vncdotool want a **double** colon (`127.0.0.1::21205`);
+  a single one is read as a display number and dials 27105 instead. macOS Screen Sharing takes
+  the `vnc://127.0.0.1:21205` URL that `rd mirror` hands it.
 - If the session does not open by itself, connect RustDesk by hand to the address `rd` prints:
   `127.0.0.1:21201` (arch) or `127.0.0.1:21203` (office).
 - The Mac cannot be connected into.
