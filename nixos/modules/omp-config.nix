@@ -288,9 +288,15 @@ in
             # not Together: Together rejects a Tinker key. Tinker's
             # serving-beta prices are $0.30 in / $1.00 out / $0.03 cached per
             # M, and this serving id (`:peft:262144`) is 256K context.
-            # Reasoning effort rides the top-level `reasoning_effort` on the
-            # litellm provider type; unverified against Tinker Serving, so no
-            # effort ladder or reasoning-content round-trip is pinned yet.
+            #
+            # Measured through the proxy on 2026-12-10: the whole effort
+            # ladder (minimal/low/medium/high/xhigh/max, plus `none`) is
+            # accepted as top-level `reasoning_effort`, a tool call comes back
+            # as `finish_reason: tool_calls` with `reasoning_content` attached,
+            # and a base64 `image_url` part is understood. So the ladder needs
+            # no remap, and the reasoning round trip is required rather than
+            # synthesised - Tinker documents replaying it and never rejects a
+            # turn that omits it.
             - id: tinker/thinkingmachines/Inkling-2-Small
               name: Inkling 2 Small (Tinker)
               api: openai-completions
@@ -300,6 +306,8 @@ in
               cost: { input: 0.3, output: 1.0, cacheRead: 0.03, cacheWrite: 0 }
               contextWindow: 262144
               maxTokens: 262144
+              compat:
+                requiresReasoningContentForToolCalls: true
             # Gemini 4 Neon through the proxy's `gemini/*` wildcard
             # (workloads/llm-proxy/configmap.yaml). Pinned for the same reason
             # as the OpenRouter entry above: discovery reports the row (the
