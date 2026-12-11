@@ -64,8 +64,9 @@ Measured intake: ~234 scenes/day, 162 must-keep, worst day 294.
 
 ## The per-scene workflow (`GenAIWorkflow`)
 
-1. Model chosen when the scene is admitted from the backlog (12b by default,
-   26b for must-keep scenes when the card is free).
+1. Model chosen when the scene is admitted from the backlog. One tag
+   (`gemma4:12b`) serves every priority; it comes from
+   `nixos/lib/local-model.nix`.
 2. ffmpeg frames from the recording. No snapshot: the
    event snapshot has the detector box and class burned in
    (`snapshots.bounding_box` is true), which both leaks the answer and measured
@@ -84,21 +85,31 @@ Measured intake: ~234 scenes/day, 162 must-keep, worst day 294.
    needs_review=true`; they never raise.
 6. `record_result` → `_state/results/<scene_id>.json`, **before** the Frigate
    write, then the description (retry 24×, 30 s → 30 min).
-7. Weak must-keep results queue one retry on the 26b model (`retry_of` set, no
+7. Weak must-keep results queue one retry on the same model (`retry_of` set, no
    second retry).
 8. Frames and crop are deleted from S3.
 
 ## Model and provider config
 
-Baked into both images at `/var/lib/frigate-genai-sidecar/provider.json`
-(`nixos/modules/frigate-genai-config.nix`): models `ollama/gemma4:12b` and
-`ollama/gemma4:26b`, `ollama_base_url = http://office.ts.2143.me:11434/v1`.
-Inference goes straight to the host — LiteLLM is not in the path. The
-`frigate-genai` LiteLLM key is a tripwire (allow-list + $1/day budget): any
-traffic on it is a bug and alerts.
+The model is named in exactly one place: `nixos/lib/local-model.nix` holds the
+Ollama tag, its measured VRAM footprint, and the slack the seat gate keeps below
+that footprint. Everything else derives from it — `provider.json`'s model list,
+`config.MODEL` / `STRONG_MODEL` / `MIN_FREE_VRAM_MB` (baked into the genai
+image's environment as `FRIGATE_GENAI_MODEL` and
+`FRIGATE_GENAI_MIN_FREE_VRAM_MB`), and omp's `tiny` role.
+
+`provider.json` is baked into both images at
+`/var/lib/frigate-genai-sidecar/provider.json`
+(`nixos/modules/frigate-genai-config.nix`), with
+`ollama_base_url = http://office.ts.2143.me:11434/v1`. Inference goes straight to
+the host — LiteLLM is not in the path. The `frigate-genai` LiteLLM key is a
+tripwire (allow-list + $1/day budget): any traffic on it is a bug and alerts.
 
 Prompt templates live beside it in `prompts.json` (per-camera note, per-label
-hints). A prompt or model change is a rebuild + CI tag bump, not a config edit.
+hints). A prompt change is a rebuild + CI tag bump. A model change is a `tag`
+and `footprintMib` edit in `nixos/lib/local-model.nix` (the workflow triggers on
+that file), followed by `ollama pull <tag>` on the host and a host rebuild so
+omp's `tiny` role follows.
 
 ## Seat gate
 
@@ -114,8 +125,11 @@ Batch inference only runs while the workstation is idle. The office host runs a
 | `frigate_genai_gate_idle_seconds` | current idle streak |
 
 The dispatcher reads them from Mimir and fails **closed**: missing series,
-stale file (> 300 s), `free_vram_mb < 12000` or more than one resident model all
-mean "no work". A 26b call additionally needs ≥ 21500 MiB free.
+stale file (> 300 s), free VRAM below the floor, or more than one resident model
+all mean "no work". The floor is `footprintMib - gateSlackMib` from
+`nixos/lib/local-model.nix` — 10003 MiB for the current 12b (10303 measured at
+32K context, 300 slack) — so a resident model no longer closes the gate on
+itself, and a future model carries its own floor.
 Manual override: `~/.local/state/frigate-genai/seated` containing `1` or `0`,
 honoured for 30 minutes.
 
@@ -130,7 +144,9 @@ aws --endpoint-url "$S3_ENDPOINT" s3 cp /dev/null s3://frigate-genai/_state/paus
 aws --endpoint-url "$S3_ENDPOINT" s3 rm s3://frigate-genai/_state/paused/genai
 ```
 
-`_state/paused/ollama` keeps the 12b model in use and never touches the 26b.
+`_state/paused/ollama` used to pin the pipeline to the small model so an
+interactive session kept it resident. With one model configured the flag selects
+the same tag either way, so it is a no-op kept for the dashboard toggle.
 
 Pausing stops admission, not intake: new scenes are still classified and stored
 as `PendingSceneWorkflow` executions in Temporal, and unpausing describes them
