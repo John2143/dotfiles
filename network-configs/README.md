@@ -14,6 +14,11 @@ MikroTik firmware and device configurations for the home network.
 - `scripts/ingress-follow.rsc` — RouterOS script source that keeps the WAN 80/443
   dst-nat on the current ingress VIP (`/system script ingress-follow`, run by
   `/tool netwatch ingress-follow` every minute).
+- `scripts/reolink-ip-refresh.rsc` — RouterOS script source that rebuilds address-list
+  `reolink-update` (Reolink firmware/update hosts, from the DNS cache) for the forward
+  rule `reolink auto-update egress`, the only WAN egress the camera subnet
+  192.168.1.0/24 has (`/system script reolink-ip-refresh`, run by
+  `/tool netwatch reolink-ip-refresh` every 15 minutes).
 
 Each device also has a `.verbose.rsc` twin (`/export verbose` — includes protocol-mode,
 bridge and default settings) for full-fidelity restore.
