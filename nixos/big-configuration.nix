@@ -174,6 +174,9 @@
 
   # === k3s node identity (flags live in modules/k3s-net.nix) ===
   custom.k3sNet = {
+    ipv4 = "192.168.5.68";
+    # stable-privacy SLAAC ULA; pinned so k3s cannot autodetect a temporary or global address
+    ipv6 = "fd00:1::26ee:a5c8:cc0c:9639";
     nodeLabels = ["workload-type=general" "node.longhorn.io/create-default-disk=true"];
   };
 
