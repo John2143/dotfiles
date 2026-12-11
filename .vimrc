@@ -409,7 +409,7 @@ set cmdheight=1
 set signcolumn=number
 " when I make mistakes, I only do 699 in a row at most.
 set history=700
-set undolevels=700
+set undolevels=10000
 " not sure why this isn't default
 set wildmenu
 set wildignore=*.o,~*,*.pyc,*.luac
@@ -452,28 +452,39 @@ set autoindent
 set laststatus=2
 "set noshowmode
 
-" move swapfiles
-set nobackup
-set noswapfile
-
-" recovery: undo trees survive across sessions, and buffers with unsaved changes
-" are copied out on quit (`:q!` deletes the swap file and keeps nothing)
+" persistence: swap files, backups, undo trees, rescue snapshots, scratch files
+" and session snapshots all live under the state dir, so a killed editor leaves
+" something to recover and a saved file keeps its previous version. The trailing
+" '//' makes swap and backup names unique for the full path.
 if exists('*stdpath')
   let s:statedir = stdpath('state')
 else
   let s:statedir = (empty($XDG_STATE_HOME) ? $HOME . '/.local/state' : $XDG_STATE_HOME) . '/vim'
 endif
 
+for s:subdir in ['swap', 'backup', 'undo', 'rescue', 'scratch', 'sessions']
+  silent! call mkdir(s:statedir . '/' . s:subdir, 'p', 0700)
+endfor
+
+set swapfile
+let &directory = s:statedir . '/swap//'
+set backup
+let &backupdir = s:statedir . '/backup//'
+
 if has('persistent_undo')
   let &undodir = s:statedir . '/undo//'
-  silent! call mkdir(expand(&undodir), 'p', 0700)
   set undofile
 endif
 
 let g:rescue_dir = s:statedir . '/rescue'
-let g:rescue_keep_days = 14
+let g:rescue_keep_days = 30
+let g:rescue_interval_ms = 60000
 
-function! RescueUnsavedBuffers()
+" Snapshot every changed, listed, normal buffer. The file name carries the pid and
+" buffer number so two editors -- or two unnamed buffers in one editor -- can never
+" share a path, and each snapshot is written to a temp file and renamed, so a
+" truncated write can never replace a good one.
+function! RescueUnsavedBuffers(...) abort
   call mkdir(g:rescue_dir, 'p', 0700)
   for l:old in glob(g:rescue_dir . '/*', 0, 1)
     if localtime() - getftime(l:old) > g:rescue_keep_days * 86400
@@ -481,17 +492,77 @@ function! RescueUnsavedBuffers()
     endif
   endfor
   for l:buf in getbufinfo({'buflisted': 1})
-    if get(l:buf, 'changed', 0) && empty(getbufvar(l:buf.bufnr, '&buftype'))
-      let l:name = l:buf.name ==# '' ? 'unnamed' : fnamemodify(l:buf.name, ':t')
-      let l:out = g:rescue_dir . '/' . strftime('%Y%m%d-%H%M%S') . '-' . l:name
+    if !get(l:buf, 'changed', 0) || !empty(getbufvar(l:buf.bufnr, '&buftype'))
+      continue
+    endif
+    let l:name = l:buf.name ==# '' ? 'unnamed' : fnamemodify(l:buf.name, ':t')
+    let l:name = substitute(l:name, '[^A-Za-z0-9._-]', '_', 'g')
+    let l:out = printf('%s/live-%d-%d-%s', g:rescue_dir, getpid(), l:buf.bufnr, l:name)
+    let l:tmp = l:out . '.tmp'
+    call writefile(getbufline(l:buf.bufnr, 1, '$'), l:tmp)
+    if rename(l:tmp, l:out) != 0
+      " Some platforms refuse to rename onto an existing file. Fall back to a
+      " direct write rather than leaving the snapshot stale.
       call writefile(getbufline(l:buf.bufnr, 1, '$'), l:out)
+      call delete(l:tmp)
     endif
   endfor
 endfunction
 
 augroup RescueUnsavedBuffers
   autocmd!
-  autocmd VimLeavePre * call RescueUnsavedBuffers()
+  autocmd VimLeavePre,FocusLost,BufLeave * call RescueUnsavedBuffers()
+  autocmd VimEnter * call timer_start(g:rescue_interval_ms, function('RescueUnsavedBuffers'), {'repeat': -1})
+augroup END
+
+let s:scratchdir = s:statedir . '/scratch'
+
+" An unnamed buffer gets a real name the moment it holds text, which is what
+" lets it be written to a path of its own and gain an undo file: 'undofile'
+" saves history when a file is written (doc/undo.txt, undo-persistence), and
+" the save below performs that write. An untouched blank buffer stays
+" [No Name]. Naming runs before the save because autocmds fire in definition
+" order.
+function! NameScratchBuffer() abort
+  if bufname('%') !=# '' || !empty(&buftype) || get(b:, 'scratch_named', 0)
+    return
+  endif
+  let b:scratch_named = 1
+  execute 'file ' . fnameescape(printf('%s/%s-%d.md', s:scratchdir, strftime('%Y%m%d-%H%M%S'), bufnr('%')))
+endfunction
+
+" Scratch buffers are written on the way out of insert, so the text is a real
+" file as soon as it is typed, not only a rescue snapshot.
+function! SaveScratchBuffer() abort
+  if &modified && bufname('%') !=# ''
+        \ && stridx(fnamemodify(bufname('%'), ':p'), s:scratchdir) == 0
+    silent write
+  endif
+endfunction
+
+augroup ScratchBuffers
+  autocmd!
+  autocmd InsertLeave,TextChanged * call NameScratchBuffer()
+  autocmd InsertLeave,CursorHold,BufLeave * call SaveScratchBuffer()
+augroup END
+
+let g:session_dir = s:statedir . '/sessions'
+
+" Keep the list of what each editor instance had open, so a session that dies
+" can still be reopened by name with `:source <file>`. This restores filenames,
+" not unsaved text -- swap, rescue and scratch files cover that.
+function! SessionSave() abort
+  for l:old in glob(g:session_dir . '/*.vim', 0, 1)
+    if localtime() - getftime(l:old) > 7 * 86400
+      call delete(l:old)
+    endif
+  endfor
+  execute 'silent! mksession! ' . fnameescape(printf('%s/%d.vim', g:session_dir, getpid()))
+endfunction
+
+augroup SessionSnapshot
+  autocmd!
+  autocmd VimLeavePre * call SessionSave()
 augroup END
 
 " clear highlights with C-l and add "cd to current file" when vim-rooter doesn't
