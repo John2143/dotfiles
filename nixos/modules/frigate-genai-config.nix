@@ -6,6 +6,8 @@
   lib ? pkgs.lib,
 }:
 let
+  localModel = import ../lib/local-model.nix;
+
   # ── Object labels ─────────────────────────────────────────────────
   objectLabels = rec {
     all = [
@@ -118,8 +120,7 @@ let
   frigateGenaiProviderFile = pkgs.writeText "frigate-genai-provider.json" (builtins.toJSON {
     provider = "litellm";
     model = [
-      "ollama/gemma4:12b"
-      "ollama/gemma4:26b"
+      "ollama/${localModel.tag}"
     ];
     ollama_base_url = "http://office.ts.2143.me:11434/v1";
     api_key_env = "";
@@ -139,7 +140,11 @@ let
       cp ${frigateGenaiProviderFile} var/lib/frigate-genai-sidecar/provider.json
     '';
     config.Entrypoint = [ "${pythonEnv}/bin/python" "-m" "frigate_genai" ];
-    config.Env = [ "PYTHONPATH=/lib" ];
+    config.Env = [
+      "PYTHONPATH=/lib"
+      "FRIGATE_GENAI_MODEL=ollama/${localModel.tag}"
+      "FRIGATE_GENAI_MIN_FREE_VRAM_MB=${toString (localModel.footprintMib - localModel.gateSlackMib)}"
+    ];
   };
 
   frigateGenaiFfmpegImage = pkgs.dockerTools.buildLayeredImage {

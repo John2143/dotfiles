@@ -4,6 +4,7 @@ on:
   push:
     paths:
       - .github/workflows/build-frigate-genai.yml
+      - nixos/lib/local-model.nix
       - nixos/modules/frigate_genai/**
       - nixos/modules/frigate-genai-config.nix
       - nixos/modules/frigate.nix
