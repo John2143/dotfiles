@@ -95,13 +95,13 @@
       pkgs.uv
       pkgs.attic-client
       inputs.llm-agents.packages.${pkgs.stdenv.hostPlatform.system}.antigravity-cli
-      # omp wrapper: nixpkgs *master*'s `omp` (newest release; Hydra may not have
-      # built it yet, so the first host compiles it and attic shares it) behind the
-      # agenix credential check and the Anthropic OAuth pin below. The weekly
-      # fleet-patch bump of `nixpkgs-master` moves it.
+      # omp wrapper: the omp fork's `omp` (branch `john`, pinned by flake.lock)
+      # behind the agenix credential check and the Anthropic OAuth pin below.
+      # `pkgs-master.omp` was the released build, which has no `secrets.backend`
+      # and none of the portability fixes.
       (
         let
-          omp-unwrapped = pkgs-master.omp;
+          omp-unwrapped = inputs.oh-my-pi.packages.${pkgs.stdenv.hostPlatform.system}.omp;
         in
           pkgs.writeShellScriptBin "omp" ''
             # Provider credentials are NOT exported here. omp resolves them at

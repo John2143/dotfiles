@@ -551,6 +551,14 @@ in
       symbolPreset: nerd
       composer:
         shape: rail
+      # Named `@s:` secrets live in OpenBao's `agents/` KV mount instead of this
+      # machine's agent.db, so any host reads the same values and the vault's
+      # audit log records each read. Credentials come from the same AppRole file
+      # `omp-secret` already uses (~/.local/bin/omp-secret), which is why that
+      # role needs read-write rather than read-only. With the backend unset
+      # (`local`) these secrets stay in agent.db and nothing is shared.
+      secrets:
+        backend: openbao
       modelRoles:
         # Explicit `:high` pins the session's startup effort. The global
         # `defaultThinkingLevel` is also "high" today, but the role suffix

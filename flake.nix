@@ -41,6 +41,14 @@
       url = "github:alonso-herreros/hyprcap";
       inputs.nixpkgs.follows = "nixpkgs";
     };
+    # The omp fork. Branch `john` carries the NixOS portability fixes, the
+    # secret-paste freeze fix and OpenBao-backed named secrets; `flake.lock`
+    # pins the exact revision, so a rebuild only moves when the lock is
+    # refreshed. The released `nixpkgs-master.omp` knows none of that.
+    oh-my-pi = {
+      url = "github:John2143/oh-my-pi/john";
+      inputs.nixpkgs.follows = "nixpkgs";
+    };
 
     waytop = {
       url = "github:vevota/waytop";
