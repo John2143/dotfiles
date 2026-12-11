@@ -9,6 +9,8 @@ MikroTik firmware and device configurations for the home network.
 - `upstairs.rsc` — Config export from the upstairs switch (CRS310-8G+2S+IN, 192.168.5.3)
 - `office.rsc` — Config export from the office switch (CRS310-8G+2S+IN, 192.168.5.2)
 - `upstairs-core.rsc` — Config export from the upstairs-core switch (CRS305-1G-4S+ r2, 192.168.5.5)
+- `scripts/lan-hairpin.rsc` — RouterOS script source for the LAN→WAN hairpin
+  (`/system script lan-hairpin`, run by `/tool netwatch lan-hairpin` every minute).
 
 Each device also has a `.verbose.rsc` twin (`/export verbose` — includes protocol-mode,
 bridge and default settings) for full-fidelity restore.

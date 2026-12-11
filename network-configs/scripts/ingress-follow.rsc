@@ -7,7 +7,10 @@
 # answer) keep the current target. Install/verify: argo docs/2026-10-15-fungible-ingress.md.
 :local ok false
 :local ip
-:do { :set ip [:resolve "john2143.com"]; :set ok true } on-error={}
+# Ask lan-dns directly: the router no longer forwards the zones for clients, so
+# a plain :resolve returns the public address and this script would stop
+# following. 192.168.6.30 is lan-dns; the answer is validated below.
+:do { :set ip [:resolve "john2143.com" server=192.168.6.30]; :set ok true } on-error={}
 :if (!$ok) do={
   :log warning "ingress-follow: cannot resolve john2143.com; keeping current dst-nat target"
 } else={
