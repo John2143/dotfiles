@@ -1,4 +1,4 @@
-# 2026-12-10 21:15:33 by RouterOS 7.24.5
+# 2026-12-10 21:26:41 by RouterOS 7.24.5
 # software id = 7RHC-3MMG
 #
 # model = RB5009UPr+S+
@@ -1179,6 +1179,16 @@ add action=dst-nat chain=dstnat comment=\
 add action=src-nat chain=srcnat comment=\
     "lan hairpin v6: src-nat hairpin connections" connection-mark=\
     lan-hairpin6 to-address=fd00:1::1/128 !to-ports
+add action=dst-nat chain=dstnat comment="minecraft (tcp/25565) -> fd00:6::29" \
+    dst-port=25565 protocol=tcp to-address=fd00:6::29/128 !to-ports
+add action=dst-nat chain=dstnat comment="factorio (udp/34197) -> fd00:6::28" \
+    dst-port=34197 protocol=udp to-address=fd00:6::28/128 !to-ports
+add action=dst-nat chain=dstnat comment=\
+    "teamspeak voice (udp/9987) -> fd00:6::15" dst-port=9987 protocol=udp \
+    to-address=fd00:6::15/128 !to-ports
+add action=dst-nat chain=dstnat comment=\
+    "teamspeak file transfer (tcp/30033) -> fd00:6::15" dst-port=30033 \
+    protocol=tcp to-address=fd00:6::15/128 !to-ports
 /ipv6 nd
 set [ find default=yes ] advertise-dns=no advertise-mac-address=yes disabled=\
     no !dns hop-limit=unspecified interface=all \
