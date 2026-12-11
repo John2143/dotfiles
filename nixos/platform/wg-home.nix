@@ -1,7 +1,9 @@
-# wg-home exists only on the two cloud voters. pite dials them on UDP 51821
-# and they learn its endpoint from the handshake. plat-home has no wg-home
-# interface: the single Alloy on a cloud node scrapes its node-exporter over
-# wg-plat, so no home-LAN direction is needed.
+# wg-home exists only on the two cloud voters and carries two peers:
+#   - pite (10.97.0.1), which dials the voters and is learned from the
+#     handshake: metrics and the node-exporter scrapes.
+#   - the home router's wg-platform (10.98.0.1) on UDP 51821, which the
+#     voters dial: the platform's path to SeaweedFS, Temporal and Typesense.
+# plat-home has no wg-home interface: it is already on the home LAN.
 {
   config,
   lib,
@@ -18,13 +20,25 @@ in {
       listenPort = 51821;
       privateKeyFile = "/var/lib/wireguard/wg-home.key";
       generatePrivateKeyFile = true;
-      # The /24 on the interface already routes the peers.
-      allowedIPsAsRoutes = false;
-      # One home peer, no endpoint: pite initiates and the voter learns it.
-      peers = lib.optional (homePeers.homePeer.wgPublicKey != null) {
-        publicKey = homePeers.homePeer.wgPublicKey;
-        allowedIPs = ["${homePeers.homePeer.wgAddress}/32"];
-      };
+      # pite sits on the interface's connected /24, but the router peer
+      # carries the home LAN's service /32s, which need routes of their own.
+      # NixOS adds one route per peer allowedIP when this is true.
+      allowedIPsAsRoutes = true;
+      # pite: no endpoint, it initiates and the voter learns it.
+      # router: the voters initiate, because the router holds the policy.
+      peers =
+        lib.optional (homePeers.homePeer.wgPublicKey != null) {
+          publicKey = homePeers.homePeer.wgPublicKey;
+          allowedIPs = ["${homePeers.homePeer.wgAddress}/32"];
+        }
+        ++ [
+          {
+            publicKey = homePeers.routerPeer.wgPublicKey;
+            endpoint = "${homePeers.routerPeer.endpoint}:51821";
+            allowedIPs = homePeers.routerPeer.allowedIPs;
+            persistentKeepalive = homePeers.routerPeer.persistentKeepalive;
+          }
+        ];
     };
   };
 

@@ -61,7 +61,9 @@ fd00:6::/64      MetalLB v6 pool
 10.43.0.0/16     k3s services (v6 fd42:42:43::/112)
 10.66.0.0/24     MacBook cable, host-local on arch/office (nixos/modules/macbook-link.nix)
 10.77.0.0/24     iPad cable, host-local (docs/ipad-second-display.md)
-10.98.1.0/24     platform cluster wg-plat mesh (nixos/platform); 10.98.0.0/24 reserved for wg-home
+10.97.0.0/24     platform wg-home → pite (pite .1, voters .11/.12)
+10.98.0.0/24     platform wg-home → home router wg-platform (router .1, voters dial 51821)
+10.98.1.0/24     platform cluster wg-plat mesh (nixos/platform)
 10.99.0.0/24     WireGuard tunnel to DOKS (router .1, DOKS .2)
 10.244.0.0/16    DOKS pods, routed into the tunnel (peer allowed-address)
 ```
