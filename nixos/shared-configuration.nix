@@ -472,5 +472,10 @@ in {
     })
   ];
 
-  environment.systemPackages = [pkgs.autoclicker vast-waybar-status vast-render-metrics pkgs.voxtype-osd-native];
+  # voxtype itself is only installed by arch-configuration.nix; every other host
+  # was getting the OSD with nothing to drive it. On aarch64 that dead package
+  # also drags a full wgpu/vello Rust build into the closure (term).
+  environment.systemPackages =
+    [pkgs.autoclicker vast-waybar-status vast-render-metrics]
+    ++ lib.optionals pkgs.stdenv.hostPlatform.isx86_64 [pkgs.voxtype-osd-native];
 }
