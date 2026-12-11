@@ -5,7 +5,9 @@ fork (`john`), not from `pkgs.omp`. The released build has no `secrets.backend`
 setting and none of the NixOS portability fixes, so the point of the pin is that
 named `@s:` secrets come from the `agents/` OpenBao mount instead of each host's
 `agent.db`, and pasting a secret while an ask dialog is open no longer hangs the
-TUI (fixed in the fork's `73e86d6100`).
+TUI (fixed in the fork's `73e86d6100`). It also carries the `@agent:` (agent
+definitions) and `@tmux:` (pane reads through the exec-tier `tmux://` scheme)
+mention scopes.
 
 ## What is pinned, and where
 
@@ -30,7 +32,7 @@ rebuilt branch reaches a host only when the lock moves:
 
 ```bash
 cd ~/dotfiles
-nix flake lock --update-input oh-my-pi
+nix flake update oh-my-pi
 sudo --preserve-env=SSH_AUTH_SOCK nixos-rebuild switch --flake .#office
 ```
 
@@ -71,10 +73,10 @@ adds before diffing, so keep one on the file or the check fails on that alone.)
 
 - Address `https://openbao.ts.2143.me`, KV v2 mount `agents/`, one field per key:
   `value`.
-- Credentials `~/.config/omp/openbao-approle` (0600), `role_id=`/`secret_id=`
-  lines — the same AppRole and file that `~/.local/bin/omp-secret` reads.
-- The role is `agent-secrets` with read-write on `agents/data/*`, so omp can save
-  from the TUI; `omp-secret` only reads, so widening it did not disturb it.
+- Credentials `~/.config/omp/openbao-approle` (0600), `role_id=`/`secret_id=` lines.
+- The role is `agent-secrets` with read-write on `agents/data/*` and
+  `agents/metadata/*`, so omp can save from the TUI. Provider API keys are not
+  in OpenBao; they stay in agenix (`/run/agenix/llm-runtime-keys`).
 - Listing uses `?list=true`, **not** `X-HTTP-Method-Override: LIST` (200 vs 403 on
   this vault). Deletes target `metadata/`, not `data/`, so ids leave the listing.
 
