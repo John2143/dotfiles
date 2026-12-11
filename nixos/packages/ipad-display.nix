@@ -41,6 +41,13 @@ writeShellApplication {
 
     log() { printf 'ipad-display: %s\n' "$*" >&2; }
 
+    # hyprctl blocks forever once the compositor stops servicing its socket, so
+    # every call gets a deadline: on 2026-12-10 a frozen Hyprland left `watch`
+    # parked in `hyprctl monitors` for eight hours. Callers that need a one-shot
+    # environment bypass this with `env VAR=... timeout 5 hyprctl ...`, since a
+    # `VAR=x func` prefix would leak the assignment into this shell.
+    hyprctl() { timeout 5 hyprctl "$@"; }
+
     # Home Manager exports HYPRLAND_INSTANCE_SIGNATURE and WAYLAND_DISPLAY into the
     # systemd user environment, so this normally succeeds untouched. The discovery
     # below is what makes prep work when Sunshine's hook inherits neither. Crashed
@@ -53,14 +60,14 @@ writeShellApplication {
       pid=$(pgrep -x Hyprland | head -n1 || true)
       if [ -n "$pid" ] && [ -r "/proc/$pid/environ" ]; then
         sig=$(tr '\0' '\n' <"/proc/$pid/environ" | sed -n 's/^HYPRLAND_INSTANCE_SIGNATURE=//p' | head -n1)
-        if [ -n "$sig" ] && HYPRLAND_INSTANCE_SIGNATURE="$sig" hyprctl monitors >/dev/null 2>&1; then
+        if [ -n "$sig" ] && env HYPRLAND_INSTANCE_SIGNATURE="$sig" timeout 5 hyprctl monitors >/dev/null 2>&1; then
           export HYPRLAND_INSTANCE_SIGNATURE="$sig"
           return 0
         fi
       fi
       while IFS= read -r dir; do
         sig=$(basename "$dir")
-        if HYPRLAND_INSTANCE_SIGNATURE="$sig" hyprctl monitors >/dev/null 2>&1; then
+        if env HYPRLAND_INSTANCE_SIGNATURE="$sig" timeout 5 hyprctl monitors >/dev/null 2>&1; then
           export HYPRLAND_INSTANCE_SIGNATURE="$sig"
           return 0
         fi
