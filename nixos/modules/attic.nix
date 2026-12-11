@@ -14,6 +14,7 @@
   endpoint = "http://nas:8280";
 
   cfg = config.attic.pushHook;
+  cfgToken = config.attic.adminToken;
 
   queueDir = "/var/lib/attic-push-queue";
   queueFile = "${queueDir}/paths";
@@ -110,7 +111,25 @@ in {
     description = "Upload paths built on this host to the Attic cache from Nix's post-build-hook.";
   };
 
+  options.attic.adminToken.enable = lib.mkOption {
+    type = lib.types.bool;
+    default = true;
+    description = ''
+      Fetch the Attic admin token on this host. Turn it off on a host whose key
+      is not a recipient of the token and that neither pushes nor administers
+      the cache: agenix otherwise fails activation trying to decrypt a secret
+      that was never meant for it.
+    '';
+  };
+
   config = {
+    assertions = [
+      {
+        assertion = !cfg.enable || cfgToken.enable;
+        message = "attic.pushHook.enable requires attic.adminToken.enable: the flush hook reads /etc/attic/config.toml, which points at the token.";
+      }
+    ];
+
     # ── Nix substituter ──────────────────────────────────────────────
     # Our Attic cache is primary (first in list = highest priority).
     # cache.nixos.org is a fallback so we can still build when the
@@ -125,7 +144,10 @@ in {
     ];
 
     # ── Admin token (age-encrypted) ──────────────────────────────────
-    age.secrets.attic-admin-token = {
+    # Only hosts that push need the token. Declaring it everywhere makes a
+    # host whose key is not a recipient (term) fail activation in
+    # agenixInstall, where the secret simply cannot be decrypted.
+    age.secrets.attic-admin-token = lib.mkIf cfgToken.enable {
       file = ../../secrets/attic-admin-token.age;
       mode = "0400";
       owner = "john";
@@ -135,13 +157,16 @@ in {
     # ── Push hook ────────────────────────────────────────────────────
     # The CI runner's job process runs as `github-runner` (home
     # /var/empty), so it cannot keep a per-user attic config; this shared
-    # file is what both it and the root hook read.
-    environment.etc."attic/config.toml".text = ''
-      default-server = "${server}"
-      [servers.${server}]
-      endpoint = "${endpoint}"
-      token-file = "${config.age.secrets.attic-admin-token.path}"
-    '';
+    # file is what both it and the root hook read. It exists only where the
+    # hook does — it points at the token above.
+    environment.etc."attic/config.toml" = lib.mkIf cfgToken.enable {
+      text = ''
+        default-server = "${server}"
+        [servers.${server}]
+        endpoint = "${endpoint}"
+        token-file = "${config.age.secrets.attic-admin-token.path}"
+      '';
+    };
 
     nix.settings.post-build-hook = lib.mkIf cfg.enable (toString queueHook);
 
@@ -176,7 +201,7 @@ in {
     };
 
     # ── attic login (oneshot, for interactive `attic push` in a shell) ─
-    systemd.user.services.attic-login = {
+    systemd.user.services.attic-login = lib.mkIf cfgToken.enable {
       description = "Attic cache login";
       after = [ "network-online.target" ];
       wants = [ "network-online.target" ];
@@ -192,9 +217,9 @@ in {
     };
 
     # ── netrc (nix binary-cache auth) ───────────────────────────────
-    nix.settings.netrc-file = "/run/agenix/attic-netrc";
+    nix.settings.netrc-file = lib.mkIf cfgToken.enable "/run/agenix/attic-netrc";
 
-    system.activationScripts.atticNetrc = {
+    system.activationScripts.atticNetrc = lib.mkIf cfgToken.enable {
       deps = [ "agenix" ];
       text = ''
         printf 'machine %s password %s\nmachine nas.local password %s\nmachine localhost password %s\n' \

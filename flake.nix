@@ -403,6 +403,12 @@
           {
             services.observability-agent.enable = true;
             services.nixos-metrics.enable = true;
+            # term's host key is deliberately not a recipient of
+            # attic-admin-token, so it cannot authenticate a push. It is also
+            # a 4 GB Pi that builds almost nothing. Keep the read-side
+            # substituter, drop the hook and the token it needs.
+            attic.pushHook.enable = false;
+            attic.adminToken.enable = false;
           }
         ];
       })
