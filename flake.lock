@@ -608,11 +608,11 @@
         "rust-overlay": "rust-overlay"
       },
       "locked": {
-        "lastModified": 1796967216,
-        "narHash": "sha256-w9OaNzFhZL65TK4ZbXPEsauRIg/hYs+p/VufPmbooms=",
+        "lastModified": 1796971500,
+        "narHash": "sha256-qur3WfmdAod7psRumCNYR3Cj6Bhf8WTV3MEElmDIPFg=",
         "owner": "John2143",
         "repo": "oh-my-pi",
-        "rev": "a3aad2f8cee1a246a26be085c7c9c1456d8bfea7",
+        "rev": "f77c72061acf6227f34ee1f236c2d16c83e15fdb",
         "type": "github"
       },
       "original": {
