@@ -1,4 +1,4 @@
-# 2026-11-29 21:55:39 by RouterOS 7.24.5
+# 2026-12-10 21:15:33 by RouterOS 7.24.5
 # software id = 7RHC-3MMG
 #
 # model = RB5009UPr+S+
@@ -260,31 +260,13 @@ add add-topics-string=no name=loki remote=192.168.6.25 remote-log-format=\
     syslog-facility=local0 syslog-severity=auto syslog-time-format=bsd-syslog \
     target=remote vrf=main
 /system script
-add comment=\
-    "lan-dns failover: starts lan-dns-watch once; see argo docs/lan-dns.md" \
-    dont-require-permissions=no name=lan-dns-down owner=admin policy=\
-    read,write,test source=":if ([:len [/system script job find where script=\
-    \"lan-dns-watch\"]] = 0) do={ :execute script=\"/system script run lan-dns\
-    -watch\" }"
-add comment="lan-dns failover; see argo docs/lan-dns.md" \
-    dont-require-permissions=no name=lan-dns-up owner=admin policy=\
-    read,write,test source="/ip dns static enable [find comment=\"lan-dns forw\
-    ard\"]; /ip dns cache flush; :log warning \"lan-dns up: LAN forwards enabl\
-    ed\""
-add comment="lan-dns failover loop, started by lan-dns-down; see argo docs/lan\
-    -dns.md" dont-require-permissions=no name=lan-dns-watch owner=admin \
-    policy=read,write,test source=":local bad 0; :local done false; :log info \
-    \"lan-dns watch: netwatch down, re-checking\"; :while ((!\$done) && ([/too\
-    l netwatch get [find name=\"lan-dns\"] status] = \"down\")) do={ :local ok\
-    \_false; :do { :if ([:resolve john2143.com server=192.168.6.30] in 192.168\
-    .0.0/16) do={ :set ok true } } on-error={ :set ok false }; :if (\$ok) do={\
-    \_:set bad 0 } else={ :set bad (\$bad + 1) }; :if (\$bad >= 3) do={ /ip dn\
-    s static disable [find comment=\"lan-dns forward\"]; /ip dns cache flush; \
-    :log warning \"lan-dns down: LAN forwards disabled\"; :set done true } els\
-    e={ :delay 5s } }; :if (!\$done) do={ :log info \"lan-dns watch: netwatch \
-    up again, no failover\" }"
-add comment="ingress-follow; see argo docs/2026-10-15-fungible-ingress.md" \
-    dont-require-permissions=no name=ingress-follow owner=admin policy=\
+add comment=disarmed dont-require-permissions=no name=fe-revert-pite owner=\
+    admin policy=read,write,test source=":delay 6m; :if ([/system script get [\
+    find name=\"fe-revert-pite\"] comment] != \"disarmed\") do={ /routing bgp \
+    connection enable [find name=\"metallb-pite\"]; :log warning \"fe-revert-p\
+    ite: dead-man fired, metallb-pite re-enabled\" } else={ :log info \"fe-rev\
+    ert-pite: disarmed\" }"
+add dont-require-permissions=no name=ingress-follow owner=admin policy=\
     read,write,test source="# ingress-follow - RouterOS script source (not an \
     /export). Installed as\
     \n# /system script \"ingress-follow\"; run every minute by the test-script\
@@ -301,7 +283,12 @@ add comment="ingress-follow; see argo docs/2026-10-15-fungible-ingress.md" \
     fungible-ingress.md.\
     \n:local ok false\
     \n:local ip\
-    \n:do { :set ip [:resolve \"john2143.com\"]; :set ok true } on-error={}\
+    \n# Ask lan-dns directly: the router no longer forwards the zones for clie\
+    nts, so\
+    \n# a plain :resolve returns the public address and this script would stop\
+    \n# following. 192.168.6.30 is lan-dns; the answer is validated below.\
+    \n:do { :set ip [:resolve \"john2143.com\" server=192.168.6.30]; :set ok t\
+    rue } on-error={}\
     \n:if (!\$ok) do={\
     \n  :log warning \"ingress-follow: cannot resolve john2143.com; keeping cu\
     rrent dst-nat target\"\
@@ -328,12 +315,163 @@ add comment="ingress-follow; see argo docs/2026-10-15-fungible-ingress.md" \
     \n  }\
     \n}\
     \n"
-add comment=disarmed dont-require-permissions=no name=fe-revert-pite owner=\
-    admin policy=read,write,test source=":delay 6m; :if ([/system script get [\
-    find name=\"fe-revert-pite\"] comment] != \"disarmed\") do={ /routing bgp \
-    connection enable [find name=\"metallb-pite\"]; :log warning \"fe-revert-p\
-    ite: dead-man fired, metallb-pite re-enabled\" } else={ :log info \"fe-rev\
-    ert-pite: disarmed\" }"
+add dont-require-permissions=no name=lan-hairpin owner=admin policy=\
+    read,write,test source="# lan-hairpin - RouterOS script source (not an /ex\
+    port). Installed as\
+    \n# /system script \"lan-hairpin\"; run every minute by the test-script of\
+    \n# /tool netwatch \"lan-hairpin\" (device-mode home blocks /system schedu\
+    ler and\
+    \n# /tool fetch).\
+    \n# Purpose: a LAN client that resolves a public name to the WAN address m\
+    ust\
+    \n# still reach the service. The CR1000B loops UDP back to this router but\
+    \_not\
+    \n# TCP, so every WAN dst-nat rule is mirrored for in-interface-list=LAN a\
+    gainst\
+    \n# address-list \"wan-public\".\
+    \n# The mirrors alone are not enough: the translated target sits on the sa\
+    me\
+    \n# bridge as the client, so its SYN-ACK is switched straight back to the \
+    client\
+    \n# without crossing this router - conntrack then never rewrites the sourc\
+    e back\
+    \n# to the public IPv4 and the client rejects the answer. Hairpin connecti\
+    ons are\
+    \n# therefore connection-marked in prerouting (before dstnat, while the pr\
+    e-NAT\
+    \n# public destination is still visible) and src-nat'd to a dedicated addr\
+    ess,\
+    \n# which forces the reply through here. The service sees that address, no\
+    t the\
+    \n# client's.\
+    \n# Mirrors are derived, never pinned: their to-addresses is copied from t\
+    he WAN\
+    \n# rule on every run, so ingress-follow moving the VIP moves them too.\
+    \n# See argo docs/network-edge.md, section \"LAN path to the WAN address\"\
+    .\
+    \n\
+    \n:local prefix \"lan hairpin: \"\
+    \n:local snat \"192.168.5.49\"\
+    \n\
+    \n# 1. Keep address-list wan-public equal to the public IPv4.\
+    \n:local pub \"\"\
+    \n:do { :set pub [:resolve \"john2143.com\" server=1.1.1.1] } on-error={ :\
+    set pub \"\" }\
+    \n:if ([:len \$pub] = 0) do={\
+    \n  :log warning \"lan-hairpin: could not resolve the public IPv4; leaving\
+    \_wan-public unchanged\"\
+    \n} else={\
+    \n  :if ([:find \$pub \"192.168.\"] = 0 or [:find \$pub \"10.\"] = 0 or [:\
+    find \$pub \"127.\"] = 0) do={\
+    \n    :log warning (\"lan-hairpin: resolved a private address (\" . \$pub \
+    . \"); leaving wan-public unchanged\")\
+    \n  } else={\
+    \n    :local cur [/ip firewall address-list find where list=wan-public]\
+    \n    :if ([:len \$cur] = 0) do={\
+    \n      /ip firewall address-list add list=wan-public address=\$pub commen\
+    t=\"WAN IPv4, kept by script lan-hairpin\"\
+    \n      :log warning (\"lan-hairpin: wan-public -> \" . \$pub)\
+    \n    } else={\
+    \n      :if ([/ip firewall address-list get (\$cur->0) address] != \$pub) \
+    do={\
+    \n        /ip firewall address-list set (\$cur->0) address=\$pub\
+    \n        :log warning (\"lan-hairpin: wan-public -> \" . \$pub)\
+    \n      }\
+    \n    }\
+    \n  }\
+    \n}\
+    \n\
+    \n# 1b. Keep the hairpin SNAT plumbing in place: the dedicated source addr\
+    ess,\
+    \n# the prerouting connection mark, and the srcnat rule that applies it. T\
+    hese\
+    \n# are fixed configuration, not derived from the WAN table, but they are \
+    repaired\
+    \n# here so a lost address or disabled rule does not silently break every \
+    mirror.\
+    \n:local snatPfx (\$snat . \"/32\")\
+    \n:if ([:len [/ip address find where address=\$snatPfx]] = 0) do={\
+    \n  /ip address add address=\$snatPfx interface=bridge comment=\"LAN hairp\
+    in SNAT source; see argo docs/network-edge.md\"\
+    \n  :log warning (\"lan-hairpin: added address \" . \$snatPfx . \" on brid\
+    ge\")\
+    \n}\
+    \n:local markCmt \"lan hairpin: mark hairpin connections\"\
+    \n:local mk [/ip firewall mangle find where comment=\$markCmt]\
+    \n:if ([:len \$mk] = 0) do={\
+    \n  /ip firewall mangle add chain=prerouting action=mark-connection new-co\
+    nnection-mark=lan-hairpin passthrough=yes in-interface-list=LAN dst-addres\
+    s-list=wan-public comment=\$markCmt\
+    \n  :log warning \"lan-hairpin: added the prerouting mark rule\"\
+    \n} else={\
+    \n  :if ([/ip firewall mangle get (\$mk->0) disabled]) do={\
+    \n    /ip firewall mangle enable (\$mk->0)\
+    \n    :log warning \"lan-hairpin: re-enabled the prerouting mark rule\"\
+    \n  }\
+    \n}\
+    \n:local snatCmt \"lan hairpin: src-nat hairpin connections\"\
+    \n:local sn [/ip firewall nat find where comment=\$snatCmt]\
+    \n:if ([:len \$sn] = 0) do={\
+    \n  /ip firewall nat add chain=srcnat action=src-nat to-addresses=\$snat c\
+    onnection-mark=lan-hairpin comment=\$snatCmt\
+    \n  :log warning (\"lan-hairpin: added the srcnat rule to \" . \$snat)\
+    \n} else={\
+    \n  :if ([/ip firewall nat get (\$sn->0) to-addresses] != \$snat) do={\
+    \n    /ip firewall nat set (\$sn->0) to-addresses=\$snat\
+    \n    :log warning (\"lan-hairpin: srcnat rule now -> \" . \$snat)\
+    \n  }\
+    \n}\
+    \n\
+    \n# 2. Mirror every WAN dst-nat rule into a LAN rule.\
+    \n# The list names are quoted on purpose: an unquoted in-interface-list=WA\
+    N in a\
+    \n# find filter matches nothing (measured on 7.24.5), which would silently\
+    \_create\
+    \n# zero mirrors.\
+    \n:foreach r in=[/ip firewall nat find where chain=dstnat in-interface-lis\
+    t=\"WAN\"] do={\
+    \n  :local c [/ip firewall nat get \$r comment]\
+    \n  :local mc (\$prefix . \$c)\
+    \n  :local ta [/ip firewall nat get \$r to-addresses]\
+    \n  :local tp [/ip firewall nat get \$r to-ports]\
+    \n  :local dp [/ip firewall nat get \$r dst-port]\
+    \n  :local pr [/ip firewall nat get \$r protocol]\
+    \n  :local hasTp false\
+    \n  :if ([:typeof \$tp] = \"str\") do={ :if ([:len \$tp] > 0) do={ :set ha\
+    sTp true } }\
+    \n  :local m [/ip firewall nat find where comment=\$mc]\
+    \n  :if ([:len \$m] = 0) do={\
+    \n    :if (\$hasTp) do={\
+    \n      /ip firewall nat add chain=dstnat action=dst-nat in-interface-list\
+    =LAN dst-address-list=wan-public protocol=\$pr dst-port=\$dp to-addresses=\
+    \$ta to-ports=\$tp comment=\$mc\
+    \n    } else={\
+    \n      /ip firewall nat add chain=dstnat action=dst-nat in-interface-list\
+    =LAN dst-address-list=wan-public protocol=\$pr dst-port=\$dp to-addresses=\
+    \$ta comment=\$mc\
+    \n    }\
+    \n    :log warning (\"lan-hairpin: added \" . \$mc)\
+    \n  } else={\
+    \n    :if ([/ip firewall nat get (\$m->0) to-addresses] != \$ta) do={\
+    \n      /ip firewall nat set (\$m->0) to-addresses=\$ta\
+    \n      :log warning (\"lan-hairpin: \" . \$mc . \" now -> \" . \$ta)\
+    \n    }\
+    \n  }\
+    \n}\
+    \n\
+    \n# 3. Remove mirrors whose WAN rule no longer exists.\
+    \n:foreach m in=[/ip firewall nat find where chain=dstnat in-interface-lis\
+    t=\"LAN\"] do={\
+    \n  :local c [/ip firewall nat get \$m comment]\
+    \n  :if ([:find \$c \$prefix] = 0) do={\
+    \n    :local src [:pick \$c [:len \$prefix] [:len \$c]]\
+    \n    :if ([:len [/ip firewall nat find where comment=\$src]] = 0) do={\
+    \n      /ip firewall nat remove \$m\
+    \n      :log warning (\"lan-hairpin: removed stale mirror for \" . \$src)\
+    \n    }\
+    \n  }\
+    \n}\
+    \n"
 /user group
 set read name=read policy="local,telnet,ssh,reboot,read,test,winbox,password,w\
     eb,sniff,sensitive,api,romon,rest-api,!ftp,!write,!policy" skin=default
@@ -502,6 +640,9 @@ add address=10.99.0.1/24 comment="wg-remote tunnel subnet" disabled=no \
     interface=wg-remote network=10.99.0.0
 add address=192.168.5.1/24 comment=defconf disabled=no interface=bridge \
     network=192.168.5.0
+add address=192.168.5.49/32 comment=\
+    "LAN hairpin SNAT source; see argo docs/network-edge.md" disabled=no \
+    interface=bridge network=192.168.5.49
 /ip arp
 add address=192.168.5.36 disabled=no interface=bridge mac-address=\
     0C:C4:7A:BD:63:3D published=no
@@ -622,18 +763,6 @@ set address-list-extra-time=0s allow-remote-requests=yes cache-max-ttl=1w \
 /ip dns static
 add address=192.168.5.1 comment=defconf disabled=no name=router.lan ttl=1d \
     type=A
-add comment="lan-dns forward" disabled=no forward-to=192.168.6.30 \
-    match-subdomain=yes name=2143.me ttl=1d type=FWD
-add comment="lan-dns forward" disabled=no forward-to=192.168.6.30 \
-    match-subdomain=yes name=aross.studio ttl=1d type=FWD
-add comment="lan-dns forward" disabled=no forward-to=192.168.6.30 \
-    match-subdomain=yes name=balabusta.homes ttl=1d type=FWD
-add comment="lan-dns forward" disabled=no forward-to=192.168.6.30 \
-    match-subdomain=yes name=chess.dsstar.us ttl=1d type=FWD
-add comment="lan-dns forward" disabled=no forward-to=192.168.6.30 \
-    match-subdomain=yes name=mm.b.hero.rehab ttl=1d type=FWD
-add comment="lan-dns forward" disabled=no forward-to=192.168.6.30 \
-    match-subdomain=yes name=john2143.com ttl=1d type=FWD
 /ip firewall address-list
 add address=192.168.5.36 comment=closet disabled=no dynamic=no list=k8s-nodes
 add address=192.168.5.76 comment=arch disabled=no dynamic=no list=k8s-nodes
@@ -645,6 +774,8 @@ add address=192.168.5.209 comment=office disabled=no dynamic=no list=\
 add address=192.168.5.40 comment=np1 disabled=no dynamic=no list=k8s-nodes
 add address=192.168.5.41 comment=np2 disabled=no dynamic=no list=k8s-nodes
 add address=192.168.5.42 comment=np3 disabled=no dynamic=no list=k8s-nodes
+add address=108.56.153.222 comment="WAN IPv4, kept by script lan-hairpin" \
+    disabled=no dynamic=no list=wan-public
 /ip firewall filter
 add action=accept chain=forward comment="allow inter-subnet routing" \
     dst-address=192.168.0.0/16 src-address=192.168.0.0/16
@@ -701,6 +832,10 @@ add action=accept chain=forward comment="wg: doks -> typesense" dst-address=\
 add action=drop chain=forward comment=\
     "wg: deny tunnel traffic not allowed above" in-interface=wg-remote log=\
     yes log-prefix=wg-drop
+/ip firewall mangle
+add action=mark-connection chain=prerouting comment=\
+    "lan hairpin: mark hairpin connections" dst-address-list=wan-public \
+    in-interface-list=LAN new-connection-mark=lan-hairpin passthrough=yes
 /ip firewall nat
 add action=dst-nat chain=dstnat comment="teamspeak voice (udp/9987) -> .6.15" \
     !connection-bytes !connection-limit !connection-mark !connection-rate \
@@ -789,6 +924,64 @@ add action=dst-nat chain=dstnat comment=\
     "rots previews gameservers (udp/31000-34999) -> .6.33" dst-port=\
     31000-34999 in-interface-list=WAN protocol=udp to-addresses=192.168.6.33 \
     !to-ports
+add action=dst-nat chain=dstnat comment="terraria (tcp/7777) -> .6.35" \
+    dst-port=7777 in-interface-list=WAN protocol=tcp to-addresses=\
+    192.168.6.35 to-ports=7777
+add action=dst-nat chain=dstnat comment=\
+    "lan hairpin: teamspeak voice (udp/9987) -> .6.15" dst-address-list=\
+    wan-public dst-port=9987 in-interface-list=LAN protocol=udp to-addresses=\
+    192.168.6.15 to-ports=9987
+add action=dst-nat chain=dstnat comment=\
+    "lan hairpin: teamspeak file transfer (tcp/30033) -> .6.15" \
+    dst-address-list=wan-public dst-port=30033 in-interface-list=LAN \
+    protocol=tcp to-addresses=192.168.6.15 to-ports=30033
+add action=dst-nat chain=dstnat comment=\
+    "lan hairpin: ingress http (tcp/80) -> traefik VIP (ingress-follow)" \
+    dst-address-list=wan-public dst-port=80 in-interface-list=LAN protocol=\
+    tcp to-addresses=192.168.6.6 to-ports=80
+add action=dst-nat chain=dstnat comment=\
+    "lan hairpin: ingress https (tcp/443) -> traefik VIP (ingress-follow)" \
+    dst-address-list=wan-public dst-port=443 in-interface-list=LAN protocol=\
+    tcp to-addresses=192.168.6.6 to-ports=443
+add action=dst-nat chain=dstnat comment=\
+    "lan hairpin: mail-smtp (tcp/25) -> .6.13" dst-address-list=wan-public \
+    dst-port=25 in-interface-list=LAN protocol=tcp to-addresses=192.168.6.13 \
+    to-ports=25
+add action=dst-nat chain=dstnat comment=\
+    "lan hairpin: mail-submission (tcp/587) -> .6.13" dst-address-list=\
+    wan-public dst-port=587 in-interface-list=LAN protocol=tcp to-addresses=\
+    192.168.6.13 to-ports=587
+add action=dst-nat chain=dstnat comment=\
+    "lan hairpin: mail-imaps (tcp/993) -> .6.13" dst-address-list=wan-public \
+    dst-port=993 in-interface-list=LAN protocol=tcp to-addresses=192.168.6.13 \
+    to-ports=993
+add action=dst-nat chain=dstnat comment=\
+    "lan hairpin: livekit webrtc tcp (tcp/7881) -> .6.22" dst-address-list=\
+    wan-public dst-port=7881 in-interface-list=LAN protocol=tcp to-addresses=\
+    192.168.6.22 to-ports=7881
+add action=dst-nat chain=dstnat comment=\
+    "lan hairpin: factorio (udp/34197) -> .6.28" dst-address-list=wan-public \
+    dst-port=34197 in-interface-list=LAN protocol=udp to-addresses=\
+    192.168.6.28 to-ports=34197
+add action=dst-nat chain=dstnat comment=\
+    "lan hairpin: minecraft (tcp/25565) -> .6.29" dst-address-list=wan-public \
+    dst-port=25565 in-interface-list=LAN protocol=tcp to-addresses=\
+    192.168.6.29 to-ports=25565
+add action=dst-nat chain=dstnat comment=\
+    "lan hairpin: rots prod gameservers (udp/36000-37999) -> .6.32" \
+    dst-address-list=wan-public dst-port=36000-37999 in-interface-list=LAN \
+    protocol=udp to-addresses=192.168.6.32 !to-ports
+add action=dst-nat chain=dstnat comment=\
+    "lan hairpin: rots previews gameservers (udp/31000-34999) -> .6.33" \
+    dst-address-list=wan-public dst-port=31000-34999 in-interface-list=LAN \
+    protocol=udp to-addresses=192.168.6.33 !to-ports
+add action=dst-nat chain=dstnat comment=\
+    "lan hairpin: terraria (tcp/7777) -> .6.35" dst-address-list=wan-public \
+    dst-port=7777 in-interface-list=LAN protocol=tcp to-addresses=\
+    192.168.6.35 to-ports=7777
+add action=src-nat chain=srcnat comment=\
+    "lan hairpin: src-nat hairpin connections" connection-mark=lan-hairpin \
+    to-addresses=192.168.5.49 !to-ports
 /ip firewall service-port
 set ftp disabled=no ports=21
 set tftp disabled=no ports=69
@@ -956,11 +1149,36 @@ add action=accept chain=forward comment="defconf: accept ipsec ESP" protocol=\
     ipsec-esp
 add action=accept chain=forward comment=\
     "defconf: accept all that matches ipsec policy" ipsec-policy=in,ipsec
+add action=accept chain=forward comment=\
+    "rots prod gameservers v6 (udp/36000-37999) -> fd00:6::32" \
+    connection-nat-state=dstnat dst-address=fd00:6::32/128 dst-port=\
+    36000-37999 in-interface-list=WAN protocol=udp
+add action=accept chain=forward comment="v6: any dst-nat flow is admitted (sam\
+    e shape as IPv4 rule: drop WAN not DSTNATed)" connection-nat-state=dstnat \
+    in-interface-list=WAN
 add action=drop chain=forward comment=\
     "defconf: drop everything else not coming from LAN" in-interface-list=\
     !LAN
+/ipv6 firewall mangle
+add action=mark-connection chain=prerouting comment=\
+    "lan hairpin v6: mark hairpin connections" dst-address-type=local \
+    in-interface-list=LAN new-connection-mark=lan-hairpin6 passthrough=yes
 /ipv6 firewall nat
 add action=masquerade chain=srcnat out-interface=2GWAN !to-address !to-ports
+add action=dst-nat chain=dstnat comment=\
+    "rots prod gameservers v6 (udp/36000-37999) -> fd00:6::32" dst-port=\
+    36000-37999 !in-interface-list protocol=udp to-address=fd00:6::32/128 \
+    !to-ports
+add action=dst-nat chain=dstnat comment=\
+    "ingress http+https (tcp/80,443) -> fd00:6::6" dst-port=80,443 \
+    !in-interface-list protocol=tcp to-address=fd00:6::6/128 !to-ports
+add action=dst-nat chain=dstnat comment=\
+    "mail smtp+submission+imap (tcp/25,587,993) -> fd00:6::13" dst-port=\
+    25,587,993 !in-interface-list protocol=tcp to-address=fd00:6::13/128 \
+    !to-ports
+add action=src-nat chain=srcnat comment=\
+    "lan hairpin v6: src-nat hairpin connections" connection-mark=\
+    lan-hairpin6 to-address=fd00:1::1/128 !to-ports
 /ipv6 nd
 set [ find default=yes ] advertise-dns=no advertise-mac-address=yes disabled=\
     no !dns hop-limit=unspecified interface=all \
@@ -1132,14 +1350,14 @@ set allowed-interface-list=LAN
 /tool mac-server ping
 set enabled=yes
 /tool netwatch
-add comment="lan-dns failover" dns-server=192.168.6.30 down-script=\
-    "/system script run lan-dns-down" host=john2143.com interval=10s name=\
-    lan-dns record-type=A timeout=3s type=dns up-script=\
-    "/system script run lan-dns-up"
 add comment="ingress-follow: runs the follower every minute (test-script; devi\
     ce-mode home blocks scheduler); see argo docs/2026-10-15-fungible-ingress.\
     md" host=john2143.com interval=1m name=ingress-follow test-script=\
     "/system script run ingress-follow" timeout=3s type=dns
+add comment="lan-hairpin: keeps address-list wan-public and the LAN mirrors cu\
+    rrent; see argo docs/network-edge.md" host=john2143.com interval=1m name=\
+    lan-hairpin test-script="/system script run lan-hairpin" timeout=3s type=\
+    dns
 /tool romon
 # inactivated, not allowed by device-mode
 set enabled=no id=00:00:00:00:00:00
