@@ -264,6 +264,76 @@ add dont-require-permissions=no name=lan-hairpin owner=admin policy=\
     \n  }\
     \n}\
     \n"
+add dont-require-permissions=no name=reolink-ip-refresh owner=admin policy=\
+    read,write,test source="# reolink-ip-refresh - RouterOS script source (not\
+    \_an /export). Installed as\
+    \n# /system script \"reolink-ip-refresh\"; run every 15 minutes by the tes\
+    t-script\
+    \n# of /tool netwatch \"reolink-ip-refresh\" (device-mode home blocks\
+    \n# /system scheduler).\
+    \n# Purpose: the camera subnet 192.168.1.0/24 (NVR + cameras) is cut off f\
+    rom the\
+    \n# internet by the forward rule \"block camera subnet WAN egress\". The r\
+    ule\
+    \n# \"reolink auto-update egress\" placed just above it accepts TCP 80/443\
+    \_to\
+    \n# address-list \"reolink-update\", which this script rebuilds from the r\
+    outer's\
+    \n# DNS cache so the NVR can reach Reolink's firmware/update endpoints onl\
+    y.\
+    \n# The cache, not the :resolve return value, is the source: :resolve retu\
+    rns one\
+    \n# address, the cache holds every A record, including those of CNAME targ\
+    ets\
+    \n# (apis/api/cdn.reolink.com -> *.cdn.cloudflare.net). The devices resolv\
+    e\
+    \n# through this same cache, so they cannot pick an address missing from t\
+    he list.\
+    \n# p2p.reolink.com is deliberately absent: Reolink cloud/P2P stays blocke\
+    d.\
+    \n# Accepted trade-off: the Cloudflare addresses are shared edges, so the \
+    subnet\
+    \n# can reach any TCP 80/443 service on them.\
+    \n\
+    \n/ip firewall address-list remove [find list=reolink-update]\
+    \n:local hosts {\"reolink.com\";\"www.reolink.com\";\"apis.reolink.com\";\
+    \"api.reolink.com\";\"cdn.reolink.com\";\"home-cdn.reolink.us\";\"reolink.\
+    us\"}\
+    \n:foreach host in=\$hosts do={\
+    \n  :do {\
+    \n    :resolve \$host\
+    \n    :foreach id in=[/ip dns cache find where name=\$host] do={\
+    \n      :local typ [/ip dns cache get \$id type]\
+    \n      :if (\$typ = \"A\") do={\
+    \n        :local addr [/ip dns cache get \$id data]\
+    \n        :if ([:len [/ip firewall address-list find where list=reolink-up\
+    date address=\$addr]] = 0) do={\
+    \n          /ip firewall address-list add list=reolink-update address=\$ad\
+    dr comment=\$host\
+    \n        }\
+    \n      }\
+    \n      :if (\$typ = \"CNAME\") do={\
+    \n        :local target [/ip dns cache get \$id data]\
+    \n        :if ([:pick \$target ([:len \$target] - 1)] = \".\") do={\
+    \n          :set target [:pick \$target 0 ([:len \$target] - 1)]\
+    \n        }\
+    \n        :foreach id2 in=[/ip dns cache find where name=\$target] do={\
+    \n          :if ([/ip dns cache get \$id2 type] = \"A\") do={\
+    \n            :local addr2 [/ip dns cache get \$id2 data]\
+    \n            :if ([:len [/ip firewall address-list find where list=reolin\
+    k-update address=\$addr2]] = 0) do={\
+    \n              /ip firewall address-list add list=reolink-update address=\
+    \$addr2 comment=\$host\
+    \n            }\
+    \n          }\
+    \n        }\
+    \n      }\
+    \n    }\
+    \n  } on-error={\
+    \n    :log warning \"reolink-ip-refresh: resolution failed for \$host\"\
+    \n  }\
+    \n}\
+    \n"
 /disk settings
 set auto-media-interface=bridge auto-media-sharing=yes auto-smb-sharing=yes
 /interface bridge port
@@ -360,6 +430,12 @@ add address=192.168.5.41 comment=np2 list=k8s-nodes
 add address=192.168.5.42 comment=np3 list=k8s-nodes
 add address=108.56.153.222 comment="WAN IPv4, kept by script lan-hairpin" \
     list=wan-public
+add address=184.193.7.168 comment=reolink.com list=reolink-update
+add address=34.197.208.236 comment=reolink.com list=reolink-update
+add address=104.18.25.250 comment=apis.reolink.com list=reolink-update
+add address=104.18.24.250 comment=apis.reolink.com list=reolink-update
+add address=104.18.31.228 comment=home-cdn.reolink.us list=reolink-update
+add address=104.18.30.228 comment=home-cdn.reolink.us list=reolink-update
 /ip firewall filter
 add action=accept chain=forward comment="allow inter-subnet routing" \
     dst-address=192.168.0.0/16 src-address=192.168.0.0/16
@@ -399,6 +475,9 @@ add action=drop chain=forward comment="defconf: drop invalid" \
 add action=drop chain=forward comment=\
     "defconf: drop all from WAN not DSTNATed" connection-nat-state=!dstnat \
     connection-state=new in-interface-list=WAN
+add action=accept chain=forward comment="reolink auto-update egress" \
+    dst-address-list=reolink-update dst-port=80,443 protocol=tcp src-address=\
+    192.168.1.0/24
 add action=drop chain=forward comment="block camera subnet WAN egress" \
     dst-address=!192.168.0.0/16 src-address=192.168.1.0/24
 add action=accept chain=forward comment="wg: doks -> postgres" dst-address=\
@@ -712,5 +791,10 @@ add comment="lan-hairpin: keeps address-list wan-public and the LAN mirrors cu\
     rrent; see argo docs/network-edge.md" host=john2143.com interval=1m name=\
     lan-hairpin test-script="/system script run lan-hairpin" timeout=3s type=\
     dns
+add comment="reolink-ip-refresh: rebuilds address-list reolink-update every 15\
+    m (test-script; device-mode home blocks scheduler); see dotfiles network-c\
+    onfigs/scripts/reolink-ip-refresh.rsc" host=reolink.com interval=15m \
+    name=reolink-ip-refresh test-script=\
+    "/system script run reolink-ip-refresh" timeout=3s type=dns
 /tool sniffer
 set filter-ip-address=108.56.153.222/32
