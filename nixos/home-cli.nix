@@ -347,7 +347,20 @@ in {
       crates-nvim
 
       refactoring-nvim
-      rustaceanvim
+      # nixpkgs builds this from its luarocks package, and 9.2.2's bundled
+      # busted suite fails against neovim 0.12.x (lsp_spec.lua: E95 "Buffer
+      # with this name already exists", then "Invalid 'buf'"); that failure
+      # takes the whole system build with it. Same upstream tree, same
+      # require-check, minus the rockspec test harness.
+      (pkgs.vimUtils.buildVimPlugin {
+        pname = "rustaceanvim";
+        version = "9.2.2";
+        src = pkgs.fetchzip {
+          url = "https://github.com/mrcjkb/rustaceanvim/archive/refs/tags/v9.2.2.zip";
+          sha256 = "1ygwwxd4vn6q0mi5qhyzaylq9jpyjqz9w29ck1xf4p58zbdk2ysw";
+        };
+        checkInputs = [neotest];
+      })
       vim-which-key
       #(vimPluginFromGithub "frankroeder/parrot.nvim" "c992483dd0cf9d7481b55714d52365d1f7a66f91")
     ];
