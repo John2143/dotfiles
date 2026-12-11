@@ -639,10 +639,24 @@ in {
               ;;
           esac
 
+          # The fallback keeps one push path alive when the self-hosted ntfy is
+          # down: it is the public topic, which no failure of the slot can take
+          # with it. Missing means the secret was not re-encrypted yet — fail
+          # loudly rather than come up with a single, single-point-of-failure path.
+          NTFY_FALLBACK_URL=$(. "$CREDENTIALS_DIRECTORY/ntfy-topic-url" 2>/dev/null && printf '%s' "''${NTFY_FALLBACK_URL:-}")
+          if [ -z "$NTFY_FALLBACK_URL" ]; then
+            echo "alertmanager: ntfy-topic-url has no NTFY_FALLBACK_URL" >&2
+            exit 1
+          fi
+
           # ntfy renders Alertmanager's webhook JSON into a readable push.
           case "$NTFY_URL" in
             *\?*) NTFY_URL="$NTFY_URL&template=alertmanager" ;;
             *) NTFY_URL="$NTFY_URL?template=alertmanager" ;;
+          esac
+          case "$NTFY_FALLBACK_URL" in
+            *\?*) NTFY_FALLBACK_URL="$NTFY_FALLBACK_URL&template=alertmanager" ;;
+            *) NTFY_FALLBACK_URL="$NTFY_FALLBACK_URL?template=alertmanager" ;;
           esac
 
           cat > /run/alertmanager/config.yml <<CONFIGEOF
@@ -662,6 +676,8 @@ in {
         - name: ntfy
           webhook_configs:
             - url: "$NTFY_URL"
+              send_resolved: true
+            - url: "$NTFY_FALLBACK_URL"
               send_resolved: true
         - name: blackhole
       CONFIGEOF
