@@ -1,6 +1,7 @@
 use axum::{Json, Router, routing::post};
 use serde::{Deserialize, Serialize};
-use std::process::Command;
+use std::process::{Command, Output, Stdio};
+use std::time::{Duration, Instant};
 
 #[derive(Serialize)]
 struct ScreenResponse {
@@ -44,6 +45,38 @@ fn find_hyprland_instance() -> Option<String> {
     Some(entry.file_name().to_string_lossy().into_owned())
 }
 
+/// How long a single hyprctl call may block before it is killed.
+///
+/// hyprctl blocks indefinitely once Hyprland stops servicing its socket. On
+/// 2026-12-10 a frozen compositor left this service's `dispatch dpms` child
+/// parked for eight hours, so every call now carries a deadline.
+const HYPRCTL_TIMEOUT: Duration = Duration::from_secs(5);
+
+/// Run `cmd`, killing it and failing if it outlives `limit`.
+fn run_bounded(cmd: &mut Command, limit: Duration) -> std::io::Result<Output> {
+    let mut child = cmd
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()?;
+
+    let deadline = Instant::now() + limit;
+    loop {
+        if child.try_wait()?.is_some() {
+            return child.wait_with_output();
+        }
+        if Instant::now() >= deadline {
+            let _ = child.kill();
+            let _ = child.wait();
+            return Err(std::io::Error::new(
+                std::io::ErrorKind::TimedOut,
+                format!("no exit within {}s", limit.as_secs()),
+            ));
+        }
+        std::thread::sleep(Duration::from_millis(25));
+    }
+}
+
 fn run_hyprctl(args: &[&str]) -> ScreenResponse {
     let xdg = std::env::var("XDG_RUNTIME_DIR").unwrap_or("/run/user/1000".into());
 
@@ -61,12 +94,12 @@ fn run_hyprctl(args: &[&str]) -> ScreenResponse {
 
     eprintln!("hyprctl: HYPRLAND_INSTANCE_SIGNATURE={instance}");
 
-    match Command::new("hyprctl")
-        .args(args)
+    let mut cmd = Command::new("hyprctl");
+    cmd.args(args)
         .env("XDG_RUNTIME_DIR", &xdg)
-        .env("HYPRLAND_INSTANCE_SIGNATURE", &instance)
-        .output()
-    {
+        .env("HYPRLAND_INSTANCE_SIGNATURE", &instance);
+
+    match run_bounded(&mut cmd, HYPRCTL_TIMEOUT) {
         Ok(output) if output.status.success() => {
             let msg = String::from_utf8_lossy(&output.stdout).trim().to_string();
             eprintln!("hyprctl: success: {msg}");
@@ -86,7 +119,7 @@ fn run_hyprctl(args: &[&str]) -> ScreenResponse {
             }
         }
         Err(e) => {
-            eprintln!("hyprctl: failed to launch: {e}");
+            eprintln!("hyprctl: failed: {e}");
             ScreenResponse {
                 success: false,
                 message: format!("failed to run hyprctl: {e}"),

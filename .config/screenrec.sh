@@ -117,7 +117,7 @@ cmd_start() {
 
     local ts cls size name mkv
     ts=$(date +%Yy-%mm-%dd_%0Hh-%Mm-%Ss_)
-    cls=$(hyprctl activewindow -j 2>/dev/null | jq -r '.class // ""' | tr -c 'A-Za-z0-9._-' '_' | cut -c1-24) || cls=""
+    cls=$(timeout 5 hyprctl activewindow -j 2>/dev/null | jq -r '.class // ""' | tr -c 'A-Za-z0-9._-' '_' | cut -c1-24) || cls=""
     size=$(printf '%s' "${geom#* }" | tr -cd '0-9x')
     if [ -n "$cls" ]; then
         name="${ts}${cls}_${size}"
