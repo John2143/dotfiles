@@ -8,17 +8,28 @@
 # "Base template"), so nothing k3s generates is copied here. All three nodes
 # get it, so the config is identical even though tenants never run on
 # plat-home.
-{
-  pkgs,
-  inputs,
-  ...
-}: let
-  # gVisor from nixos-26.05, not unstable. Unstable's gvisor 20261116.0 runsc
-  # starts a separate gvisor_sentry binary that the package does not install,
-  # so every sandbox fails with: sidecar "gvisor_sentry" not usable: stat
-  # .../bin/gvisor-bin/gvisor_sentry: no such file or directory. Move back to
-  # pkgs.gvisor once nixpkgs ships the sentry.
-  gvisor = inputs.nixpkgs-stable.legacyPackages.${pkgs.stdenv.hostPlatform.system}.gvisor;
+{pkgs, ...}: let
+  # gVisor 20260714.0, built from the unstable recipe. Two constraints pin it:
+  # - >= 20260609: older runsc (e.g. nixos-26.05's 20260406.0) has no ambient
+  #   capabilities, so prctl(PR_CAP_AMBIENT, PR_CAP_AMBIENT_CLEAR_ALL) returns
+  #   EINVAL and Fluxer's fluxerd exits ("clear ambient capabilities: invalid
+  #   argument"). gVisor added them in 4886c6690 (2026-06-09).
+  # - before 20260731: later releases run the sentry and other helpers as
+  #   separate gvisor-bin/ sidecars, which nixpkgs does not install, so every
+  #   sandbox fails with: sidecar "gvisor_sentry" not usable. That is why
+  #   unstable's 20261116.0 cannot be used yet.
+  # rev is the go-branch merge of release-20260714.0-19 (the branch nixpkgs
+  # builds from). Move back to pkgs.gvisor once nixpkgs ships the sidecars.
+  gvisor = pkgs.gvisor.overrideAttrs (_: {
+    version = "20260714.0";
+    src = pkgs.fetchFromGitHub {
+      owner = "google";
+      repo = "gvisor";
+      rev = "59b60cdf8c45b9ac74058d59a989dac4fd7fa611";
+      hash = "sha256-lBhWYuitInZa9/vr+KpOnXfEN1dL5fNtkr0xg7kG8ZE=";
+    };
+    vendorHash = "sha256-5k2fJofQ1Wu3WVorGBuolvW2dgHPuQFErONCwQuAves=";
+  });
 in {
   # containerd runs as a child of k3s and finds containerd-shim-runsc-v1 (and
   # the shim finds runsc) on the k3s service's PATH.
