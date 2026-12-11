@@ -357,9 +357,11 @@ class GateTests(unittest.TestCase):
             "gate_open": 1.0, "mtime": NOW - 60, "free_vram": 13000.0, "loaded": 0.0,
         })
         self.assertTrue(status["open"])
-        self.assertFalse(status["strong_ok"])
+        # One model serves both tiers, so the strong floor is the gate floor and
+        # 13000 MiB covers it.
+        self.assertTrue(status["strong_ok"])
 
-    def test_strong_model_threshold(self):
+    def test_strong_ok_with_ample_vram_and_one_loaded(self):
         status = self._gate({
             "gate_open": 1.0, "mtime": NOW - 60, "free_vram": 22000.0, "loaded": 1.0,
         })

@@ -4,11 +4,10 @@ import logging
 
 from temporalio import activity
 
+from frigate_genai.config import DEFAULT_MODEL
 from frigate_genai.s3_helpers import _s3_get, load_json
 
 log = logging.getLogger("frigate-genai-sidecar")
-
-DEFAULT_MODEL = "ollama/gemma4:12b"
 
 
 @activity.defn(name="select_model")

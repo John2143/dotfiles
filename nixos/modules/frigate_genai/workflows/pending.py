@@ -49,7 +49,7 @@ def pending_model(input_data: dict, strong_ok: bool) -> str:
     """Model to describe with, decided when the scene is admitted.
 
     A pause can last days, so the choice belongs at admission: the free VRAM
-    that decides whether the 26b model fits is only known then.
+    is only known then.
     """
     if input_data.get("model"):
         return input_data["model"]

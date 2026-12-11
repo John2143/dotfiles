@@ -14,6 +14,7 @@ import time
 from temporalio import activity
 
 from frigate_genai.activities.llm import _resolve_provider, _run_with_heartbeat
+from frigate_genai.config import MODEL
 from frigate_genai.intake import MUST_KEEP_LABELS
 from frigate_genai.s3_helpers import _first_line, _s3_get, load_json
 
@@ -255,7 +256,7 @@ def _call_model(client, model_name: str, messages: list[dict], structured: bool)
 async def run_describe_scene(arg: dict) -> dict:
     """Describe one scene with a single local LLM call."""
     scene_id = arg.get("scene_id", "?")
-    model = arg.get("model") or "ollama/gemma4:12b"
+    model = arg.get("model") or MODEL
 
     provider_cfg = load_json(arg.get("provider_path",
         "/var/lib/frigate-genai-sidecar/provider.json"))

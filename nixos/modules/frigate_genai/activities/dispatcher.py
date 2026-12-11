@@ -36,6 +36,8 @@ from frigate_genai.activities.records import (
 )
 from frigate_genai.config import (
     DISPATCHER_TASK_QUEUE,
+    MIN_FREE_VRAM_MB,
+    MIN_FREE_VRAM_MB_STRONG,
     _SEARCH_SCENE_LABELS,
     _SEARCH_SCENE_PRIORITY,
     _frigate_url,
@@ -59,8 +61,6 @@ MIMIR_URL = "http://192.168.6.23:8080/prometheus/api/v1/query"
 OLLAMA_URL = "http://office.ts.2143.me:11434"
 PAGE_LIMIT = 10000
 GATE_STALE_SECONDS = 300
-MIN_FREE_VRAM_MB = 12000
-MIN_FREE_VRAM_MB_STRONG = 21500
 MAX_LOADED_MODELS = 1
 OLLAMA_TIMEOUT = 5
 # An event still in progress has no end_time, so the watermark must not move

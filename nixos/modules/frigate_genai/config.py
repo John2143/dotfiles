@@ -26,9 +26,16 @@ DISPATCHER_TASK_QUEUE = "genai-dispatcher"
 FFMPEG_THREADS = "4"
 
 # ── Models ────────────────────────────────────────────────────────────
-# Default lives with the activity that selects a model; the strong one is
-# needed by the backlog too, which must not import a workflow module.
-STRONG_MODEL = "ollama/gemma4:26b"
+# The deployed values are generated from nixos/lib/local-model.nix into the
+# genai image's environment. The literals below are the bare-checkout default
+# used by the unit tests and local runs, and must match that file.
+MODEL = os.environ.get("FRIGATE_GENAI_MODEL", "ollama/gemma4:12b")
+DEFAULT_MODEL = MODEL
+STRONG_MODEL = MODEL
+MIN_FREE_VRAM_MB = int(os.environ.get("FRIGATE_GENAI_MIN_FREE_VRAM_MB", "10003"))
+# One model means one floor; the strong/weak split returns only if a second
+# model is ever configured.
+MIN_FREE_VRAM_MB_STRONG = MIN_FREE_VRAM_MB
 
 # ── Worker deployment identity ────────────────────────────────────────
 DEPLOYMENT_NAME = os.environ.get("TEMPORAL_DEPLOYMENT_NAME", "local-dev")

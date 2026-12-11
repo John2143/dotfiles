@@ -1,5 +1,9 @@
 { lib, config, osConfig, pkgs, ... }:
 let
+  # The one local model every GPU consumer shares; the frigate-genai image
+  # derives its model from the same file.
+  localModel = import ../lib/local-model.nix;
+
   # Skills — source of truth at ~/dotfiles/.claude/skills/. Every file is linked
   # recursively, so nested assets (humanizer/personas/*.md, helper scripts)
   # travel with the skill. OMP reads the raw files as a native provider
@@ -581,14 +585,16 @@ in
         # sends as this same lowest tier.
         smol: litellm/deepseek/deepseek-flash:low
         # Local tier for titles, skill descriptions, and other background
-        # text. gemma4:e4b is a 7.5B model (131K ctx, tools + vision) served by
-        # the office Ollama; `:low` keeps the cheap tier from thinking through
-        # a one-line title. Only set on hosts that enable services.ollama —
-        # elsewhere the role stays unset and resolves through `smol`, so a
-        # laptop without Ollama keeps the DeepSeek route. The model comes from
-        # OMP's implicit `ollama` provider (127.0.0.1:11434), so models.yml
-        # needs no provider block.
-        ${lib.optionalString (osConfig.services.ollama.enable or false) "tiny: ollama/gemma4:e4b:low"}
+        # text. The tag comes from nixos/lib/local-model.nix, the same file the
+        # frigate-genai pipeline derives its model from, so at most one model is
+        # ever resident (OLLAMA_MAX_LOADED_MODELS=1) and neither evicts the
+        # other. `:low` keeps the cheap tier from thinking through a one-line
+        # title. Only set on hosts that enable services.ollama — elsewhere the
+        # role stays unset and resolves through `smol`, so a laptop without
+        # Ollama keeps the DeepSeek route. The model comes from OMP's implicit
+        # `ollama` provider (127.0.0.1:11434), so models.yml needs no provider
+        # block.
+        ${lib.optionalString (osConfig.services.ollama.enable or false) "tiny: ollama/${localModel.tag}:low"}
         # Pinned to Claude's `high` effort. Role suffixes outrank an agent's
         # thinking-level, so agents that need another level (oracle: xhigh)
         # pin their own model selector instead of routing through this role.
