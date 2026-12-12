@@ -1,0 +1,19 @@
+/dts-v1/;
+/plugin/;
+
+/*
+ * vc4-kms-dsi-7inch names the panel "raspberrypi,7inch-dsi", which only the
+ * Raspberry Pi downstream kernel's panel-simple knows. The mainline kernel
+ * drives the same panel as "powertip,ph800480t013-idf02". Apply after
+ * vc4-kms-dsi-7inch in config.txt.
+ */
+/ {
+	compatible = "brcm,bcm2711";
+
+	fragment@0 {
+		target-path = "/panel_disp@1";
+		__overlay__ {
+			compatible = "powertip,ph800480t013-idf02";
+		};
+	};
+};

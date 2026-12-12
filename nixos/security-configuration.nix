@@ -24,6 +24,27 @@
   boot.loader = {
     grub.enable = false;
     generic-extlinux-compatible.enable = true;
+    # The firmware must own the DTB. term's DISPLAY (DSI) panel — the official
+    # 7" touchscreen — is enabled by overlays in config.txt on the firmware
+    # partition, and FDTDIR makes u-boot reload a bare generation DTB,
+    # discarding what the firmware merged. Without FDTDIR, u-boot passes the
+    # firmware's DTB through and the overlays survive. This is the same
+    # setting nixos-hardware uses for Pi boards.
+    #
+    # NixOS does not manage the firmware partition (/dev/mmcblk0p1). Its
+    # [all] section ends with, in this order:
+    #   dtoverlay=vc4-kms-v3d,noaudio
+    #   dtoverlay=vc4-kms-dsi-7inch
+    #   dtoverlay=rpi-7inch-mainline-panel
+    # and overlays/ holds overlay_map.dtb, vc4-kms-v3d{,-pi4}.dtbo and
+    # vc4-kms-dsi-7inch.dtbo from pkgs.raspberrypifw, plus
+    # rpi-7inch-mainline-panel.dtbo compiled from
+    # ./term-rpi-7inch-mainline-panel.dts (dtc -@). The original is
+    # config.txt.bak. `noaudio` is required: on this mainline kernel HDMI
+    # audio defers forever (-517), vc4's bind loops, the DSI bridge never
+    # attaches, and the looping driver hangs shutdown until the 10-minute
+    # reboot watchdog fires.
+    generic-extlinux-compatible.useGenerationDeviceTree = false;
     #systemd-boot.enable = true;
   };
 
