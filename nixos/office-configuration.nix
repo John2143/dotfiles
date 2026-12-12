@@ -146,6 +146,8 @@
   # below the 5.7 GHz top bins; lowered stepwise when scripts/office-cpu-test.sh fails.
   powerManagement.cpufreq.max = 5400000;
 
+  custom.k3sNet.autoNodeIp = true;
+
   # office's only uplink is wifi. These taints keep every network-storage pod and
   # every Longhorn component off it (Longhorn tolerates wifi=true, not this value);
   # storage-free pods get the toleration automatically from the argo app

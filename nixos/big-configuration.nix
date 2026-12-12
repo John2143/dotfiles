@@ -174,6 +174,7 @@
 
   # === k3s node identity (flags live in modules/k3s-net.nix) ===
   custom.k3sNet = {
+    autoNodeIp = true;
     nodeLabels = ["workload-type=general" "node.longhorn.io/create-default-disk=true"];
   };
 
