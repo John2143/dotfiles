@@ -66,7 +66,8 @@ TCP half is forwarded and dropped. The prod range was widened from
 |---|---|---|---|
 | 80, 443 | TCP | `.6.6` (traefik) | ingress; kept current by the router script `ingress-follow` |
 | 25, 587, 993 | TCP | `.6.13` | stalwart |
-| 7881 | TCP | `.6.22` | livekit signal — **dark**: the Deployment is at 0 replicas and the Verizon forward is gone, so the rule forwards into a closed door |
+| 7881 | TCP | `.5.50` (plat-home) | Fluxer `dc` voice server (cloud-argo `livekit/livekit-dc`, hostNetwork) media over TCP; admitted by plat-home's Proxmox firewall (bigp-tofu `platform/main.tf`) |
+| 7882 | UDP | `.5.50` (plat-home) | same, media UDP |
 | 9987 | UDP | `.6.15` | TeamSpeak voice |
 | 30033 | TCP | `.6.16` | TeamSpeak files |
 | 25565 | TCP | `.6.29` | Minecraft |
