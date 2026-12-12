@@ -21,14 +21,21 @@ mention scopes.
 
 ## The branch moves; your hosts do not
 
-`john` is the fork's **default branch** and maintains itself: a daily 05:17 UTC
-run of `.github/workflows/fork-sync.yml` rebases it onto upstream's newest
-*green* commit, runs the typecheck and the full suite, regenerates `nix/bun.nix`
-and force-pushes. Only the default branch's schedules run, which is why this
+`john` is the fork's **default branch**. It is kept current by **merging**
+`upstream/main` into it (a merge commit, then a fast-forward push; resolve
+conflicts in the merge), and it is **never force-pushed**. Fork changes land as
+PRs into `john`; John2143/oh-my-pi#13 was the first upstream merge under
+this rule.
+
+`.github/workflows/fork-sync.yml` predates that rule: a daily 05:17 UTC run
+rebases `john` onto upstream's newest *green* commit and force-pushes when its
+gate passes, which would flatten the merge commits. Until it is disabled or
+rewritten to merge (board card #826), it stays harmless only while its rebase
+fails on conflicts. Only the default branch's schedules run, which is why it
 cannot live on a side branch.
 
-That loop does **not** update any machine. `flake.lock` pins a revision, so a
-rebuilt branch reaches a host only when the lock moves:
+None of this updates any machine. `flake.lock` pins a revision, so a new `john`
+reaches a host only when the lock moves:
 
 ```bash
 cd ~/dotfiles
@@ -36,9 +43,10 @@ nix flake update oh-my-pi
 sudo --preserve-env=SSH_AUTH_SOCK nixos-rebuild switch --flake .#office
 ```
 
-Expect a `omp-19.4.9` rebuild per host on a new revision (~1 min, or a
-substitution if the path is already in `attic`). The binary's version only moves
-when the fork bumps it.
+Expect an `omp-<version>` rebuild per host on a new revision (the native
+addon is compiled from source: ~15 min cold, or a substitution if the path is
+already in `attic`). The binary's version follows upstream's (19.5.1 as of
+2026-12-12).
 
 ## Two things that will bite
 
@@ -65,9 +73,10 @@ nix develop -c bun2nix -l bun.lock -c ../ -o nix/bun.nix   # run in the fork's r
 nix build .#checks.x86_64-linux.bun-lock                   # verifies the result
 ```
 
-The fork's sync workflow does this automatically after a rebase; the check in
-`nix.yml` is what proves it. (bun2nix omits a trailing newline that the check
-adds before diffing, so keep one on the file or the check fails on that alone.)
+The fork's sync workflow does this after its rebase; after a manual upstream
+merge, run it yourself. The check in `nix.yml` is what proves it. (bun2nix
+omits a trailing newline that the check adds before diffing, so keep one on
+the file or the check fails on that alone.)
 
 ## Secrets
 
@@ -80,5 +89,5 @@ adds before diffing, so keep one on the file or the check fails on that alone.)
 - Listing uses `?list=true`, **not** `X-HTTP-Method-Override: LIST` (200 vs 403 on
   this vault). Deletes target `metadata/`, not `data/`, so ids leave the listing.
 
-Verify a host with `omp --version` (`omp/19.4.9`) and `omp secrets list`
-(`storage: OpenBao (agents)` plus the shared keys).
+Verify a host with `omp --version` (`omp/19.5.1` as of 2026-12-12) and
+`omp secrets list` (`storage: OpenBao (agents)` plus the shared keys).
