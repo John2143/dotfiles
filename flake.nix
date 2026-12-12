@@ -6,6 +6,12 @@
     # Bleeding edge, for single packages only (`pkgs-master.<name>`). Hydra may not have built a
     # master package yet, so whatever comes from here can compile locally. Never base a host on it.
     nixpkgs-master.url = "github:NixOS/nixpkgs/master";
+    # Raspberry Pi board support (firmware partition, config.txt, u-boot
+    # chainload). Pinned: it only feeds the SD image outputs below.
+    nixos-hardware = {
+      url = "github:NixOS/nixos-hardware/0837393fc236f9decb96b58db40e637cef852410";
+      inputs.nixpkgs.follows = "nixpkgs";
+    };
 
     home-manager = {
       url = "github:nix-community/home-manager";
@@ -343,7 +349,10 @@
           ({...}: {
             services.avahi = {
               settings.reflector.enable-reflector = true;
-              settings.server.allow-interfaces = ["end0" "wlan0"];
+              # aman is a Pi 3B+: its Ethernet is the USB lan78xx, named
+              # enu1u1u1 (end0 is the Pi 4 name). Keep both so the reflector
+              # works on either board.
+              settings.server.allow-interfaces = ["end0" "enu1u1u1" "wlan0"];
             };
           })
           ./nixos/modules/observability-agent.nix
@@ -658,6 +667,50 @@
             config.yaml: |
         ''
         + indent4 configContent);
+
+    # Build artifacts, not deployable hosts. nixos-hardware supplies the Pi
+    # firmware partition, config.txt rendering and the u-boot chainload; the
+    # generic kernel is kept because the aarch64 kernel already ships the
+    # bcm2837/2711 device trees and term runs it, avoiding a from-source build.
+    # Boots the Pi 3B and 3B+ alike. Build: nix build .#images.aman-sd
+    images = let
+      amanImage = nixosConfigurations.aman.extendModules {
+        modules = [
+          inputs.nixos-hardware.nixosModules.raspberry-pi-3
+          "${inputs.nixpkgs}/nixos/modules/installer/sd-card/sd-image-aarch64.nix"
+          ({
+            lib,
+            pkgs,
+            ...
+          }: {
+            boot.kernelPackages = lib.mkForce pkgs.linuxPackages;
+            hardware.raspberry-pi.firmware.uboot.enable = true;
+
+            # nixpkgs' expand-root-partition reads the partition number from
+            # `lsblk -npo MAJ:MIN`, which util-linux 2.42 pads ("179:2  "), so
+            # sfdisk fails with "failed to parse partition number: '2  '" and
+            # root never grows past the image's 5G. The minor number is also
+            # only the partition number by coincidence (true for mmcblk, not
+            # loop/nvme), so read lsblk's PARTN column in raw (-r) mode instead.
+            systemd.services.expand-root-partition.script = lib.mkForce ''
+              rootPart=$(${lib.getExe' pkgs.util-linux "findmnt"} -n -o SOURCE /)
+              bootDevice=$(${lib.getExe' pkgs.util-linux "lsblk"} -nrpo PKNAME "$rootPart")
+              partNum=$(${lib.getExe' pkgs.util-linux "lsblk"} -nro PARTN "$rootPart")
+
+              echo ",+," | ${lib.getExe' pkgs.util-linux "sfdisk"} -N"$partNum" --no-reread "$bootDevice"
+              ${lib.getExe' pkgs.parted "partprobe"} "$bootDevice"
+              ${lib.getExe' pkgs.e2fsprogs "resize2fs"} "$rootPart"
+            '';
+            # The image's root is full at build time; the 4G /swapfile
+            # (remote-cli-config.nix) must wait for the grown filesystem, or it
+            # fills root and NetworkManager, sshd and logind all fail ENOSPC.
+            systemd.services.mkswap-swapfile.after = ["expand-root-partition.service"];
+          })
+        ];
+      };
+    in {
+      aman-sd = amanImage.config.system.build.sdImage;
+    };
 
     darwinConfigurations.mac = inputs.nix-darwin.lib.darwinSystem {
       system = "aarch64-darwin";
