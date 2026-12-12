@@ -43,7 +43,7 @@ mikrotik-connect r '/ip route print where dst-address=192.168.6.6/32'
 | headscale-stun | `.6.18` | `::18` |
 | mosquitto | `.6.19` | `::19` |
 | temporal | `.6.20` | — |
-| matrix coturn / livekit | `.6.21` / `.6.22` | `::21` / `::22` |
+| matrix coturn | `.6.21` | `::21` |
 | mimir / loki | `.6.23:8080` / `.6.24:3100` | `::23` / `::24` |
 | syslog | `.6.25:514/udp` | `::25` |
 | frigate | `.6.26` | `::26` |
