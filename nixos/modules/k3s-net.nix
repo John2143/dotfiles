@@ -66,6 +66,7 @@
       mktemp=${pkgs.coreutils}/bin/mktemp
       mv=${pkgs.coreutils}/bin/mv
       sleep=${pkgs.coreutils}/bin/sleep
+      chmod=${pkgs.coreutils}/bin/chmod
 
       dir=${lib.escapeShellArg dropinDir}
       v4prefix=${lib.escapeShellArg cfg.ipv4Prefix}
@@ -99,6 +100,9 @@
       $mkdir -p "$dir"
       tmp=$($mktemp "$dir/.10-node-ip.XXXXXX")
       printf 'node-ip: "%s,%s"\n' "$v4" "$v6" > "$tmp"
+      # World-readable like config.yaml: the k3s kubectl wrapper reads every drop-in
+      # and warns "permission denied" for non-root users on a 0600 file.
+      $chmod 0644 "$tmp"
       $mv -f "$tmp" "$dir/10-node-ip.yaml"
       echo "k3s-node-ip: node-ip $v4,$v6 -> $dir/10-node-ip.yaml"
     '';
