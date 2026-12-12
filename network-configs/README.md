@@ -19,6 +19,11 @@ MikroTik firmware and device configurations for the home network.
   rule `reolink auto-update egress`, the only WAN egress the camera subnet
   192.168.1.0/24 has (`/system script reolink-ip-refresh`, run by
   `/tool netwatch reolink-ip-refresh` every 15 minutes).
+- `scripts/v6-routed-prefix-guard.rsc` — RouterOS script source that deprecates the
+  routed LAN /64 2600:4040:25fc:8df0::/64 (static `/ipv6 nd prefix`, preferred-lifetime
+  0s) when the WAN address leaves Verizon's 2600:4040:25fc:8d00::/56, and restores 1h
+  when it returns (`/system script v6-routed-prefix-guard`, run by
+  `/tool netwatch v6-routed-prefix-guard` every minute).
 
 Each device also has a `.verbose.rsc` twin (`/export verbose` — includes protocol-mode,
 bridge and default settings) for full-fidelity restore.

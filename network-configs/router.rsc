@@ -1,4 +1,4 @@
-# 2026-12-10 21:26:40 by RouterOS 7.24.5
+# 2026-12-12 04:58:27 by RouterOS 7.24.5
 # software id = 7RHC-3MMG
 #
 # model = RB5009UPr+S+
@@ -26,6 +26,8 @@ set [ find default-name=ether5 ] comment=\
     "U7 Lite AP, PoE. U7 Mesh uplinks wirelessly to it" l2mtu=1514 name=\
     u7-lite
 /interface wireguard
+add comment="wg-platform: platform cluster" listen-port=51821 mtu=1420 name=\
+    wg-platform
 add comment="WireGuard remote access" listen-port=51820 mtu=1420 name=\
     wg-remote
 /interface list
@@ -334,6 +336,52 @@ add dont-require-permissions=no name=reolink-ip-refresh owner=admin policy=\
     \n  }\
     \n}\
     \n"
+add dont-require-permissions=no name=v6-routed-prefix-guard owner=admin \
+    policy=ftp,reboot,read,write,policy,test,password,sniff,sensitive,romon \
+    source="# v6-routed-prefix-guard - RouterOS script source (not an /export)\
+    . Installed as\
+    \n# /system script \"v6-routed-prefix-guard\"; run every minute by the tes\
+    t-script of\
+    \n# /tool netwatch \"v6-routed-prefix-guard\" (device-mode home blocks /sy\
+    stem scheduler).\
+    \n# Purpose: the LAN /64 2600:4040:25fc:8df0::/64 is advertised from a sta\
+    tic\
+    \n# /ipv6 nd prefix and works only while the CR1000B routes 8df0::/60 to t\
+    his\
+    \n# router's WAN address inside Verizon's 2600:4040:25fc:8d00::/56. If the\
+    \_WAN\
+    \n# address leaves that /56 (Verizon renumbered), set preferred-lifetime=0\
+    s so hosts\
+    \n# deprecate their 8df0:: addresses at the next RA and fall back to IPv4 \
+    (there is\
+    \n# no NAT66). Restores 1h when the WAN address is back. No WAN global add\
+    ress\
+    \n# (SLAAC gap) changes nothing. Renumber runbook: argo docs/network-edge.\
+    md.\
+    \n:local lanPrefix 2600:4040:25fc:8df0::/64\
+    \n:local wanNet \"2600:4040:25fc:8d00:\"\
+    \n:local wan \"\"\
+    \n:foreach a in=[/ipv6 address find where interface=2GWAN] do={\
+    \n  :local x [:tostr [/ipv6 address get \$a address]]\
+    \n  :if ([:pick \$x 0 4] != \"fe80\") do={ :set wan \$x }\
+    \n}\
+    \n:local np [/ipv6 nd prefix find where prefix=\$lanPrefix and !dynamic]\
+    \n:if ([:len \$np] != 1) do={\
+    \n  :log warning (\"v6-routed-prefix-guard: expected 1 static nd prefix \"\
+    \_. \$lanPrefix . \", found \" . [:len \$np])\
+    \n} else={\
+    \n  :if ([:len \$wan] > 0) do={\
+    \n    :local want 1h\
+    \n    :if ([:find \$wan \$wanNet] != 0) do={ :set want 0s }\
+    \n    :if ([/ipv6 nd prefix get (\$np->0) preferred-lifetime] != [:totime \
+    \$want]) do={\
+    \n      /ipv6 nd prefix set (\$np->0) preferred-lifetime=\$want\
+    \n      :log warning (\"v6-routed-prefix-guard: WAN \" . \$wan . \" -> pre\
+    ferred-lifetime \" . \$want)\
+    \n    }\
+    \n  }\
+    \n}\
+    \n"
 /disk settings
 set auto-media-interface=bridge auto-media-sharing=yes auto-smb-sharing=yes
 /interface bridge port
@@ -356,6 +404,12 @@ add interface=2GWAN list=WAN
 add allowed-address=10.99.0.2/32,10.244.0.0/16 comment=\
     "2143-k8s cluster: postgres client + tunnel" interface=wg-remote name=\
     peer1 public-key="jUMIaOQP8hPqzw3t//WZrpt/WTFkRzkD18LBM27RlEE="
+add allowed-address=10.97.0.11/32 comment="platform: plat-bos (wg-home)" \
+    interface=wg-platform name=peer2 public-key=\
+    "FrJZVzXw2aN6NvZs2cyatvXfNkzQjem++SsvdNx+zzU="
+add allowed-address=10.97.0.12/32 comment="platform: plat-nyc (wg-home)" \
+    interface=wg-platform name=peer3 public-key=\
+    "PmdpJU7YIwiEc9A82Tex5YagFJ7Hwv2bXHcw6PcTfw8="
 /ip address
 add address=192.168.0.2/24 interface=2GWAN network=192.168.0.0
 add address=192.168.1.1/24 interface=bridge network=192.168.1.0
@@ -367,6 +421,8 @@ add address=192.168.5.1/24 comment=defconf interface=bridge network=\
 add address=192.168.5.49 comment=\
     "LAN hairpin SNAT source; see argo docs/network-edge.md" interface=bridge \
     network=192.168.5.49
+add address=10.98.0.1/24 comment="wg-platform: 10.98.0.1/24" interface=\
+    wg-platform network=10.98.0.0
 /ip arp
 add address=192.168.5.36 interface=bridge mac-address=0C:C4:7A:BD:63:3D
 /ip dhcp-client
@@ -430,12 +486,12 @@ add address=192.168.5.41 comment=np2 list=k8s-nodes
 add address=192.168.5.42 comment=np3 list=k8s-nodes
 add address=108.56.153.222 comment="WAN IPv4, kept by script lan-hairpin" \
     list=wan-public
-add address=184.193.7.168 comment=reolink.com list=reolink-update
 add address=34.197.208.236 comment=reolink.com list=reolink-update
+add address=184.193.7.168 comment=reolink.com list=reolink-update
 add address=104.18.25.250 comment=apis.reolink.com list=reolink-update
 add address=104.18.24.250 comment=apis.reolink.com list=reolink-update
-add address=104.18.31.228 comment=home-cdn.reolink.us list=reolink-update
 add address=104.18.30.228 comment=home-cdn.reolink.us list=reolink-update
+add address=104.18.31.228 comment=home-cdn.reolink.us list=reolink-update
 /ip firewall filter
 add action=accept chain=forward comment="allow inter-subnet routing" \
     dst-address=192.168.0.0/16 src-address=192.168.0.0/16
@@ -459,6 +515,8 @@ add action=drop chain=input comment="no public postgres; log attempts" \
 add action=drop chain=input comment=\
     "bgp: only k8s-nodes (argo docs/node-maintenance.md)" dst-port=179 \
     protocol=tcp src-address-list=!k8s-nodes
+add action=accept chain=input comment="wireguard platform access" dst-port=\
+    51821 in-interface-list=WAN protocol=udp
 add action=drop chain=input comment="defconf: drop all not coming from LAN" \
     in-interface-list=!LAN
 add action=accept chain=forward comment="defconf: accept in ipsec policy" \
@@ -492,6 +550,18 @@ add action=accept chain=forward comment="wg: doks -> loki" dst-address=\
     192.168.6.24 dst-port=3100 protocol=tcp src-address=10.99.0.2
 add action=accept chain=forward comment="wg: doks -> typesense" dst-address=\
     192.168.6.34 dst-port=8108 in-interface=wg-remote protocol=tcp
+add action=accept chain=forward comment="wg: platform -> seaweed s3" \
+    dst-address=192.168.6.31 dst-port=8333 in-interface=wg-platform protocol=\
+    tcp
+add action=accept chain=forward comment="wg: platform -> temporal" \
+    dst-address=192.168.6.20 dst-port=7233 in-interface=wg-platform protocol=\
+    tcp
+add action=accept chain=forward comment="wg: platform -> typesense" \
+    dst-address=192.168.6.34 dst-port=8108 in-interface=wg-platform protocol=\
+    tcp
+add action=drop chain=forward comment=\
+    "wg: platform deny tunnel traffic not allowed above" in-interface=\
+    wg-platform log=yes log-prefix=wg-platform-drop
 add action=drop chain=forward comment=\
     "wg: deny tunnel traffic not allowed above" in-interface=wg-remote log=\
     yes log-prefix=wg-drop
@@ -525,8 +595,9 @@ add action=dst-nat chain=dstnat comment="mail-imaps (tcp/993) -> .6.13" \
     dst-port=993 in-interface-list=WAN protocol=tcp to-addresses=192.168.6.13 \
     to-ports=993
 add action=dst-nat chain=dstnat comment=\
-    "livekit webrtc tcp (tcp/7881) -> .6.22" dst-port=7881 in-interface-list=\
-    WAN protocol=tcp to-addresses=192.168.6.22 to-ports=7881
+    "livekit dc webrtc tcp (tcp/7881) -> .5.50" dst-port=7881 \
+    in-interface-list=WAN protocol=tcp to-addresses=192.168.5.50 to-ports=\
+    7881
 add action=dst-nat chain=dstnat comment="factorio (udp/34197) -> .6.28" \
     dst-port=34197 in-interface-list=WAN protocol=udp to-addresses=\
     192.168.6.28 to-ports=34197
@@ -571,10 +642,6 @@ add action=dst-nat chain=dstnat comment=\
     dst-port=993 in-interface-list=LAN protocol=tcp to-addresses=192.168.6.13 \
     to-ports=993
 add action=dst-nat chain=dstnat comment=\
-    "lan hairpin: livekit webrtc tcp (tcp/7881) -> .6.22" dst-address-list=\
-    wan-public dst-port=7881 in-interface-list=LAN protocol=tcp to-addresses=\
-    192.168.6.22 to-ports=7881
-add action=dst-nat chain=dstnat comment=\
     "lan hairpin: factorio (udp/34197) -> .6.28" dst-address-list=wan-public \
     dst-port=34197 in-interface-list=LAN protocol=udp to-addresses=\
     192.168.6.28 to-ports=34197
@@ -597,6 +664,18 @@ add action=dst-nat chain=dstnat comment=\
 add action=src-nat chain=srcnat comment=\
     "lan hairpin: src-nat hairpin connections" connection-mark=lan-hairpin \
     to-addresses=192.168.5.49
+add action=dst-nat chain=dstnat comment=\
+    "livekit dc webrtc udp (udp/7882) -> .5.50" dst-port=7882 \
+    in-interface-list=WAN protocol=udp to-addresses=192.168.5.50 to-ports=\
+    7882
+add action=dst-nat chain=dstnat comment=\
+    "lan hairpin: livekit dc webrtc tcp (tcp/7881) -> .5.50" \
+    dst-address-list=wan-public dst-port=7881 in-interface-list=LAN protocol=\
+    tcp to-addresses=192.168.5.50 to-ports=7881
+add action=dst-nat chain=dstnat comment=\
+    "lan hairpin: livekit dc webrtc udp (udp/7882) -> .5.50" \
+    dst-address-list=wan-public dst-port=7882 in-interface-list=LAN protocol=\
+    udp to-addresses=192.168.5.50 to-ports=7882
 /ip route
 add disabled=no dst-address=192.168.1.0/24 gateway=bridge routing-table=main
 add blackhole comment="fail-closed: MetalLB v4 pool (unannounced VIPs drop)" \
@@ -608,6 +687,9 @@ add blackhole comment="fail-closed: MetalLB v6 pool (unannounced VIPs drop)" \
     distance=250 dst-address=fd00:6::/64
 add blackhole comment="fail-closed: reserved nonprod v6 pool" distance=250 \
     dst-address=fd00:7::/64
+add blackhole comment=\
+    "fail-closed: CR1000B-routed /60 (unassigned /64s drop)" distance=250 \
+    dst-address=2600:4040:25fc:8df0::/60
 /ip service
 set ftp disabled=yes
 set telnet disabled=yes
@@ -617,6 +699,9 @@ set api disabled=yes
 set api-ssl disabled=yes
 /ipv6 address
 add address=fd00:1::1 interface=bridge
+add address=2600:4040:25fc:8df0::1 advertise=no comment=\
+    "routed /60: LAN /64 router address (advertised via static nd prefix)" \
+    interface=bridge
 /ipv6 dhcp-server
 add dhcp-option=dns-router-ula interface=bridge name=ula-dhcp
 /ipv6 dhcp-server binding
@@ -662,6 +747,9 @@ add action=fasttrack-connection chain=forward comment="defconf: fasttrack6" \
 add action=accept chain=forward comment=\
     "defconf: accept established,related,untracked" connection-state=\
     established,related,untracked
+add action=accept chain=forward comment=\
+    "lan -> routed service VIPs (replies return on-link)" dst-address=\
+    2600:4040:25fc:8df1::/64 in-interface-list=LAN
 add action=drop chain=forward comment="defconf: drop invalid" \
     connection-state=invalid
 add action=drop chain=forward comment=\
@@ -682,45 +770,65 @@ add action=accept chain=forward comment="defconf: accept ipsec ESP" protocol=\
 add action=accept chain=forward comment=\
     "defconf: accept all that matches ipsec policy" ipsec-policy=in,ipsec
 add action=accept chain=forward comment=\
-    "rots prod gameservers v6 (udp/36000-37999) -> fd00:6::32" \
-    connection-nat-state=dstnat dst-address=fd00:6::32/128 dst-port=\
-    36000-37999 in-interface-list=WAN protocol=udp
-add action=accept chain=forward comment="v6: any dst-nat flow is admitted (sam\
-    e shape as IPv4 rule: drop WAN not DSTNATed)" connection-nat-state=dstnat \
-    in-interface-list=WAN
+    "v6 native: ingress http+https (tcp/80,443) -> 8df1::6" dst-address=\
+    2600:4040:25fc:8df1::6/128 dst-port=80,443 in-interface-list=WAN \
+    protocol=tcp
+add action=accept chain=forward comment=\
+    "v6 native: teamspeak voice (udp/9987) -> 8df1::15" dst-address=\
+    2600:4040:25fc:8df1::15/128 dst-port=9987 in-interface-list=WAN protocol=\
+    udp
+add action=accept chain=forward comment=\
+    "v6 native: teamspeak file transfer (tcp/30033) -> 8df1::15" dst-address=\
+    2600:4040:25fc:8df1::15/128 dst-port=30033 in-interface-list=WAN \
+    protocol=tcp
+add action=accept chain=forward comment=\
+    "v6 native: rots prod gameservers (udp/36000-37999) -> 8df1::32" \
+    dst-address=2600:4040:25fc:8df1::32/128 dst-port=36000-37999 \
+    in-interface-list=WAN protocol=udp
+add action=reject chain=forward comment="v6 native: other ports on service VIP\
+    s fail fast (wildcard-AAAA names fall back to IPv4)" dst-address=\
+    2600:4040:25fc:8df1::/64 in-interface-list=WAN reject-with=\
+    icmp-admin-prohibited
+add action=drop chain=forward comment=\
+    "block camera subnet WAN egress (v6, by MAC)" out-interface-list=WAN \
+    src-mac-address=EC:71:DB:65:58:A3
+add action=drop chain=forward comment=\
+    "block camera subnet WAN egress (v6, by MAC)" out-interface-list=WAN \
+    src-mac-address=EC:71:DB:8B:92:93
+add action=drop chain=forward comment=\
+    "block camera subnet WAN egress (v6, by MAC)" out-interface-list=WAN \
+    src-mac-address=EC:71:DB:3E:2F:21
+add action=drop chain=forward comment=\
+    "block camera subnet WAN egress (v6, by MAC)" out-interface-list=WAN \
+    src-mac-address=EC:71:DB:F4:DC:49
+add action=drop chain=forward comment=\
+    "block camera subnet WAN egress (v6, by MAC)" out-interface-list=WAN \
+    src-mac-address=EC:71:DB:89:D8:8B
+add action=drop chain=forward comment=\
+    "block camera subnet WAN egress (v6, by MAC)" out-interface-list=WAN \
+    src-mac-address=94:B3:F7:18:52:CC
+add action=drop chain=forward comment=\
+    "block camera subnet WAN egress (v6, by MAC)" out-interface-list=WAN \
+    src-mac-address=78:93:C3:8E:34:9F
+add action=drop chain=forward comment=\
+    "block camera subnet WAN egress (v6, by MAC)" out-interface-list=WAN \
+    src-mac-address=D0:EA:11:70:B9:EB
+add action=drop chain=forward comment=\
+    "block camera subnet WAN egress (v6, by MAC)" out-interface-list=WAN \
+    src-mac-address=8C:ED:E1:EC:89:CA
 add action=drop chain=forward comment=\
     "defconf: drop everything else not coming from LAN" in-interface-list=\
     !LAN
-/ipv6 firewall mangle
-add action=mark-connection chain=prerouting comment=\
-    "lan hairpin v6: mark hairpin connections" dst-address-type=local \
-    in-interface-list=LAN new-connection-mark=lan-hairpin6
-/ipv6 firewall nat
-add action=masquerade chain=srcnat out-interface=2GWAN
-add action=dst-nat chain=dstnat comment=\
-    "rots prod gameservers v6 (udp/36000-37999) -> fd00:6::32" dst-port=\
-    36000-37999 protocol=udp to-address=fd00:6::32/128
-add action=dst-nat chain=dstnat comment=\
-    "ingress http+https (tcp/80,443) -> fd00:6::6" dst-port=80,443 protocol=\
-    tcp to-address=fd00:6::6/128
-add action=dst-nat chain=dstnat comment=\
-    "mail smtp+submission+imap (tcp/25,587,993) -> fd00:6::13" dst-port=\
-    25,587,993 protocol=tcp to-address=fd00:6::13/128
-add action=src-nat chain=srcnat comment=\
-    "lan hairpin v6: src-nat hairpin connections" connection-mark=\
-    lan-hairpin6 to-address=fd00:1::1/128
-add action=dst-nat chain=dstnat comment="minecraft (tcp/25565) -> fd00:6::29" \
-    dst-port=25565 protocol=tcp to-address=fd00:6::29/128
-add action=dst-nat chain=dstnat comment="factorio (udp/34197) -> fd00:6::28" \
-    dst-port=34197 protocol=udp to-address=fd00:6::28/128
-add action=dst-nat chain=dstnat comment=\
-    "teamspeak voice (udp/9987) -> fd00:6::15" dst-port=9987 protocol=udp \
-    to-address=fd00:6::15/128
-add action=dst-nat chain=dstnat comment=\
-    "teamspeak file transfer (tcp/30033) -> fd00:6::15" dst-port=30033 \
-    protocol=tcp to-address=fd00:6::15/128
+/ipv6 firewall raw
+add action=drop chain=prerouting comment=\
+    "anti-spoof: routed /60 never arrives from WAN" in-interface-list=WAN \
+    src-address=2600:4040:25fc:8df0::/60
 /ipv6 nd
 set [ find default=yes ] other-configuration=yes
+/ipv6 nd prefix
+add comment="routed /60: LAN /64 (preferred-lifetime driven by v6-routed-prefi\
+    x-guard)" interface=bridge preferred-lifetime=1h prefix=\
+    2600:4040:25fc:8df0::/64 valid-lifetime=2h
 /routing bfd configuration
 add addresses=192.168.5.0/24 comment="metallb speakers: BFD for BGP (argo docs\
     /2026-10-15-fungible-ingress.md)" min-rx=300ms min-tx=300ms multiplier=5
@@ -746,6 +854,9 @@ add chain=metallb-in comment="nonprod k3s API VIP" rule=\
     "if (dst == 192.168.7.2/32) { accept }"
 add chain=metallb-in comment="nonprod service /128s" rule=\
     "if (dst in fd00:7::/64 && dst-len == 128) { accept }"
+add chain=metallb-in comment=\
+    "metallb public service /128s (routed 8df1::/64)" rule=\
+    "if (dst in 2600:4040:25fc:8df1::/64 && dst-len == 128) { accept }"
 /snmp
 set enabled=yes
 /system clock
@@ -796,5 +907,10 @@ add comment="reolink-ip-refresh: rebuilds address-list reolink-update every 15\
     onfigs/scripts/reolink-ip-refresh.rsc" host=reolink.com interval=15m \
     name=reolink-ip-refresh test-script=\
     "/system script run reolink-ip-refresh" timeout=3s type=dns
+add comment="v6-routed-prefix-guard: deprecates the routed LAN /64 if the WAN \
+    /56 changes; see dotfiles network-configs/scripts/v6-routed-prefix-guard.r\
+    sc" host=john2143.com interval=1m name=v6-routed-prefix-guard \
+    test-script="/system script run v6-routed-prefix-guard" timeout=3s type=\
+    dns
 /tool sniffer
 set filter-ip-address=108.56.153.222/32

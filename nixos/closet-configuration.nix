@@ -251,7 +251,8 @@ spec:
     # workloads/metallb/ipaddresspool.yaml). Never pin metallb.io/loadBalancerIPs
     # here: a pin naming one family of this PreferDualStack Service makes MetalLB
     # refuse allocation ("does not match the ipFamily"; outages 2026-10-15 and
-    # 10-16). The pool holds exactly one address per family: .6.6 + fd00:6::6.
+    # 10-16). The pool holds exactly one address per family: .6.6 +
+    # 2600:4040:25fc:8df1::6 (public, routed /60; argo docs/network-edge.md).
     service:
       annotations:
         metallb.io/address-pool: ingress
