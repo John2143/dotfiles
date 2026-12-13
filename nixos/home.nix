@@ -305,6 +305,7 @@
     # chat.john.cloud.2143.me (tenant-john/deploy/fluxer). nixpkgs ships the
     # official AppImage as fluxer-bin; only office and arch get this list.
     fluxer-bin
+    fluxer-canary-bin
     wineWow64Packages.stable
     #wineWow64Packages.waylandFull
     #wine64
