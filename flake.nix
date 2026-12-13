@@ -343,8 +343,10 @@
           ./nixos/shared-cli-configuration.nix
           ./nixos/remote-cli-config.nix
           ./nixos/tailscale.nix
-          ./nixos/modules/mullvad.nix
 
+          # No mullvad.nix: aman is a blank slate being considered as the
+          # LAN DNS reflector, not a VPN exit. Adding it re-enables the
+          # firewall override plus the reboot-on-failure watchdog.
           ./nixos/modules/attic.nix
 
           ({...}: {

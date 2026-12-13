@@ -20,6 +20,17 @@
   home-manager.users."john" = import ./home.nix;
   services.getty.autologinUser = "john";
 
+  # term's DSI panel is the only display, so the per-host subpixel order is
+  # unambiguous to override here: BGR, not the RGB default. Wrong order shows
+  # colour fringes on glyph edges (red on one side, blue on the other).
+  fonts.fontconfig.subpixel.rgba = "bgr";
+
+  # The Pi 4's onboard BCM4345C0 is a UART ("serial1") HCI controller. Only the
+  # Pi 4 firmware config enables it — hardware.bluetooth is what creates
+  # bluetooth.service with an ExecStart= and loads the HCI attach at boot.
+  hardware.bluetooth.enable = true;
+  hardware.bluetooth.powerOnBoot = true;
+
   # Use the systemd-boot EFI boot loader.;
   boot.loader = {
     grub.enable = false;
