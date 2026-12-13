@@ -222,6 +222,10 @@
   # not needed for minimal stuff not on security cam
   extensionPackages = with pkgs; [
     discord # discord
+    # Fluxer, the Discord alternative this fleet self-hosts at
+    # chat.john.cloud.2143.me (tenant-john/deploy/fluxer). nixpkgs ships the
+    # official AppImage as fluxer-bin; only office and arch get this list.
+    fluxer-bin
     wineWow64Packages.stable
     #wineWow64Packages.waylandFull
     #wine64
