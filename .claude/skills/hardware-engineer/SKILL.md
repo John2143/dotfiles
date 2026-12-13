@@ -8,6 +8,8 @@ tool-hints: |
   Never add -v/--trace/--trace-ascii to curl against a BMC: it prints the Authorization header.
   Failed logins are rate-limited per source IP; do not retry a rejected request in a loop.
   Read the facts from `~/dotfiles/docs/bigp-housekeeping.md` rather than assuming them.
+  A console screenshot is not live state: a node's tty1 can show scrollback days old — check
+  `uptime`/`who -b` on the host before believing it.
 ---
 
 # Hardware engineer
@@ -27,6 +29,24 @@ curl -sk --netrc-file /run/agenix/<bmc> https://<bmc-ip>/redfish/v1/
 ```
 
 `-k` is required: BMC certificates are self-signed.
+
+## Remote KVM
+
+The JetKVM in front of `nas` is the console of last resort: `192.168.5.187` on the LAN, and
+`serverkvm-1.ts.2143.me` (100.64.0.40) on the tailnet. Not `serverkvm` — that peer
+(100.64.0.4) has been offline since 2026-05-04 and is what `getent hosts serverkvm` still
+resolves to, so the obvious name fails while the device answers fine. The device is named
+`serverkvm`; the machine behind it is `nas`.
+
+Its API is JSON-RPC only (`POST /api/rpc`, `Authorization: Bearer <token>`), there is no method
+discovery and no HTTP still route, and the picture exists only over WebRTC — take a readable
+frame by drawing the UI's `<video>` element into a canvas at native size, and release the control
+lock when done. The token in use carries the `control` role, so anything that reconfigures the
+device needs an admin token or the local-password UI session. Endpoints and the capture recipe:
+`~/dotfiles/docs/jetkvm.md`.
+
+A console screenshot is not evidence by itself: a node's tty1 shows **stale scrollback** and can
+sit unchanged for days. Timestamp what you read against `uptime`/`who -b` on the host first.
 
 ## Discovery order
 
@@ -68,3 +88,5 @@ reset interrupts console access but not the host.
 - `~/dotfiles/docs/bigp-housekeeping.md` — model, service tag, firmware, accounts, known open
   hardware faults, and the deliberate non-actions for that box.
 - `skill://network-engineer` — BMC addressing, credential path and the blocking policy.
+- `~/dotfiles/docs/jetkvm.md` — the JetKVM: addressing, token roles, RPC surface, and how to
+  capture a frame.
