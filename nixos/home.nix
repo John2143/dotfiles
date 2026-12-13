@@ -28,6 +28,85 @@
     '';
   };
 
+  # Bound Hyprland's log, which is a firehose whenever a screencast is live: luminous
+  # drives wlr-screencopy per frame (measured 2026-12-13: ~113 capture sessions/s while
+  # DP-3 was shared) and Hyprland writes five DEBUG lines for each, ~56 KiB/s.
+  # Hyprland opens the log WITHOUT O_APPEND and keeps its fd, so truncating the file in
+  # place frees the tmpfs pages while the writer's offset keeps climbing: the file turns
+  # sparse and `st_size` reads as gigabytes, while `du` (allocated) is the number the cap
+  # applies to. Renaming or deleting the file instead would leave Hyprland writing to an
+  # unlinked inode, and nothing would grow at the path.
+  hypr-log-cap = pkgs.writeShellApplication {
+    name = "hypr-log-cap";
+    runtimeInputs = [ pkgs.coreutils ];
+    text = ''
+      rt="''${XDG_RUNTIME_DIR:-/run/user/$(id -u)}"
+      limit="''${HYPR_LOG_CAP_BYTES:-67108864}" # 64 MiB allocated
+      keep="''${HYPR_LOG_KEEP_BYTES:-8388608}"  # 8 MiB tail per rotation
+      for f in "$rt"/hypr/*/hyprland.log; do
+        [ -f "$f" ] || continue
+        used="$(du -B1 "$f" 2>/dev/null | cut -f1)" || continue
+        [ -n "$used" ] && [ "$used" -gt "$limit" ] || continue
+        sig="$(basename "$(dirname "$f")")"
+        out="/tmp/hyprland-$sig-$(date +%Y%m%d-%H%M%S).tail.log"
+        if tail -c "$keep" "$f" >"$out" 2>/dev/null; then :; else
+          rm -f "$out"
+          out=""
+        fi
+        : >"$f" || continue
+        printf 'hypr-log-cap: %s (%s allocated) -> %s\n' "$f" "$used" "''${out:-no snapshot}"
+      done
+      # Two snapshots are enough to see what preceded a stop date; /tmp is on disk here.
+      find /tmp -maxdepth 1 -name 'hyprland-*.tail.log' -printf '%T@ %p\n' 2>/dev/null |
+        sort -rn | tail -n +3 | cut -d' ' -f2- |
+        while IFS= read -r old; do rm -f "$old"; done || true
+    '';
+  };
+
+  # Hyprland's main thread can wedge on a flapping output and never return to its event
+  # loop. Measured 2026-12-13, twice in two hours: DP-3 at 2560x1440@239.97 dropped, and
+  # each time the compositor sat at 1.0 cores of pure userspace with no IPC — hyprctl
+  # timed out, connections queued on .socket.sock, the log stopped, the screen froze.
+  # Nothing can be dispatched into a wedged main thread, so the only recovery is a
+  # restart. The restart lands on the greetd login prompt, which needs a password at
+  # tty1 (no autologin by design), so this only helps when someone is at the desk.
+  # Three consecutive timeouts before acting, so one slow moment is not a session kill.
+  hyprland-watchdog = pkgs.writeShellApplication {
+    name = "hyprland-watchdog";
+    runtimeInputs = [ pkgs.coreutils pkgs.hyprland pkgs.procps pkgs.systemd ];
+    text = ''
+      state="''${XDG_RUNTIME_DIR:-/run/user/$(id -u)}/hyprland-watchdog.fails"
+      max="''${HYPRLAND_WATCHDOG_FAILS:-3}"
+      pid="$(pgrep -x Hyprland)" || true
+      # No compositor at all: nothing to watch, and a kill would be a no-op.
+      if [ -z "''${pid:-}" ]; then rm -f "$state"; exit 0; fi
+      # hyprctl needs the instance signature, which the user manager carries. Fall back to
+      # the live socket's directory; with neither, stay out of the way rather than guess.
+      sig="''${HYPRLAND_INSTANCE_SIGNATURE:-}"
+      if [ -z "$sig" ]; then
+        dir="$(find "''${XDG_RUNTIME_DIR:-/run/user/$(id -u)}"/hypr -maxdepth 1 -name .socket.sock -printf '%T@ %h\n' 2>/dev/null | sort -rn | head -1 | cut -d' ' -f2)"
+        if [ -n "''${dir:-}" ]; then sig="$(basename "$dir")"; fi
+      fi
+      if [ -z "$sig" ]; then rm -f "$state"; exit 0; fi
+      if HYPRLAND_INSTANCE_SIGNATURE="$sig" timeout 10 hyprctl monitors >/dev/null 2>&1; then
+        rm -f "$state"
+        exit 0
+      fi
+      fails=0
+      # `[ -f ] && x` would return 1 on the first timeout and errexit would end the run
+      # before the counter moves, so this is an if.
+      if [ -f "$state" ]; then fails="$(cat "$state" 2>/dev/null || echo 0)"; fi
+      fails=$((fails + 1))
+      printf '%s\n' "$fails" >"$state"
+      logger -t hyprland-watchdog -p user.warning "hyprctl timed out $fails time(s); Hyprland pid $pid"
+      if [ "$fails" -ge "$max" ]; then
+        rm -f "$state"
+        logger -t hyprland-watchdog -p user.err "Hyprland pid $pid unresponsive on $fails consecutive checks: aborting it so systemd-coredump captures the stack and greetd offers a fresh session"
+        kill -ABRT "$pid" || true
+      fi
+    '';
+  };
+
   # Screen capture: record a region with wf-recorder, upload the MKV, and let the
   # site's Temporal pipeline build the web MP4 (H.264 sources are remuxed with
   # `-c copy`, not re-encoded). The script body lives in .config/screenrec.sh so it
@@ -839,4 +918,44 @@ in {
   # Aggressive stop timeout for the user service that can block home-manager
   # activation (sd-switch hangs waiting for it to stop).
   systemd.user.services.udiskie.Service.TimeoutStopSec = 10;
+
+  # Keeps the runtime tmpfs bounded while a screencast is live (see hypr-log-cap).
+  # The reaper that ran until now was a transient unit writing its script to /tmp, so it
+  # vanished at the next boot and nothing capped the log again.
+  systemd.user.services.hyprland-log-cap = {
+    Unit.Description = "Keep the Hyprland debug log bounded in the runtime tmpfs";
+    Service = {
+      Type = "oneshot";
+      ExecStart = "${hypr-log-cap}/bin/hypr-log-cap";
+    };
+  };
+
+  systemd.user.timers.hyprland-log-cap = {
+    Unit.Description = "Cap the Hyprland debug log once it grows past 64 MiB";
+    Timer = {
+      OnBootSec = "2min";
+      OnUnitActiveSec = "5min";
+    };
+    Install.WantedBy = ["timers.target"];
+  };
+
+  # Restarts a wedged compositor (see hyprland-watchdog). 30 s ticks with 5 s accuracy:
+  # the default timer accuracy of 1 min would stretch the detection window past 3 min.
+  systemd.user.services.hyprland-watchdog = {
+    Unit.Description = "Abort Hyprland when it stops answering IPC";
+    Service = {
+      Type = "oneshot";
+      ExecStart = "${hyprland-watchdog}/bin/hyprland-watchdog";
+    };
+  };
+
+  systemd.user.timers.hyprland-watchdog = {
+    Unit.Description = "Check the Hyprland IPC socket every 30 s";
+    Timer = {
+      OnBootSec = "1min";
+      OnUnitActiveSec = "30s";
+      AccuracySec = "5s";
+    };
+    Install.WantedBy = ["timers.target"];
+  };
 }
