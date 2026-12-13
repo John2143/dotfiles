@@ -48,7 +48,12 @@ LAN = {
 # by pite — for alerting on the droplet — but is not a page component.
 WEB = {
     "https://john2143.com": "john2143-com",
+    # `/` until 2026-12-13, `/status` after it. The S3 gateway answers 403 to an
+    # unauthenticated listing, so `/` could only ever be probed with 403
+    # counted as health. Both spellings stay mapped: a backfill replays history
+    # recorded against the old instance.
     "https://files.john2143.com": "files-john2143-com",
+    "https://files.john2143.com/status": "files-john2143-com",
     "https://2143.me": "2143-me",
     "https://2143.me/user": "2143-me-user",
     "https://i.2143.me": "i-2143-me",

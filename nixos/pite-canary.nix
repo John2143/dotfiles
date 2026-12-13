@@ -233,7 +233,13 @@ in {
           }
         ];
       }
-      # Blackbox probes — public endpoints
+      # Blackbox probes — public endpoints. The verdict must be "the app
+      # answered", never "something answered": 403 is what Traefik's lan-only
+      # allow list, the CrowdSec bouncer and the S3 gateway all return, so it is
+      # not a valid code for this module (see http_2xx below). Accepting it
+      # reported files.john2143.com green through a 27-day outage — 80,368
+      # refused probes, 2026-11-13 → 2026-12-10, while lan-only had no entry for
+      # the household WAN address the probe hairpinned through.
       {
         job_name = "blackbox-http";
         metrics_path = "/probe";
@@ -245,7 +251,11 @@ in {
               "https://2143.me/user"
               "https://2143.me"
               "https://i.2143.me"
-              "https://files.john2143.com"
+              # /status is the S3 gateway's own health path (200, empty body).
+              # `/` cannot be used: an unauthenticated bucket listing answers
+              # 403 AccessDenied by design, which is indistinguishable from the
+              # gateway refusing the probe outright.
+              "https://files.john2143.com/status"
               "https://status.2143.me/healthz" # the droplet itself — pages via BlackboxProbeFailed
             ];
           }
@@ -718,7 +728,12 @@ in {
           prober: http
           timeout: 10s
           http:
-            valid_status_codes: [200, 301, 302, 403]
+            # No 403. Every host on this module answers 200/301/302 when it is
+            # genuinely up (measured 2026-12-13); 403 is an edge refusal —
+            # lan-only, the CrowdSec bouncer, or the S3 gateway's own
+            # AccessDenied — so accepting it is what let a 27-day outage read
+            # as success. A probe that must accept a refusal proves nothing.
+            valid_status_codes: [200, 301, 302]
             tls_config: { insecure_skip_verify: false }
         # attic answers 404 for a hash that cannot exist; that answer requires a
         # DB read, so 404 is health. Do not fold this into http_2xx.
