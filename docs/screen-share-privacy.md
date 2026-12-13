@@ -11,11 +11,19 @@ recordings and remote-desktop sessions do not. All of it lives in `nixos/home.ni
 | TeamSpeak 3 | window, `class = "TeamSpeak 3"` |
 | Discord, Vesktop | window, `class = "^([Dd]iscord|[Vv]esktop)$"` |
 | Obsidian | window, `class = "^[Oo]bsidian$"` |
+| Fluxer | window, `class = "^(app\\.fluxer\\.FluxerDesktop|fluxer(-bin)?)$"` |
 | Bitwarden vault (pop-out window or a Firefox window whose title starts with `Bitwarden`) | window, `class = "^firefox$"`, `title = "^Bitwarden"` |
 | Notification toasts, control centre / panel, attached panel, window switcher, overview launcher | layer, `namespace = "^noctalia-(notification|panel|attached-panel|window-switcher|overview-launcher)$"` (rule `noctalia-share-privacy`) |
 
 The bar (`noctalia-bar-*`) is intentionally left visible. The layer namespaces come from
 Noctalia's own sources — a new surface type needs its namespace added here or it is captured.
+
+Fluxer's row needed measuring rather than copying from the package: the desktop entry promises
+`StartupWMClass=app.fluxer.FluxerDesktop`, and the running client reports exactly that, so the
+nixpkgs bwrap wrapper does not rewrite the app_id (checked on arch 2026-12-12 with
+`hyprctl -j clients`). The rule also accepts `fluxer` and `fluxer-bin` for a binary started
+outside the packaged entry. macOS has no equivalent — the `fluxer` cask there can only be kept
+out of a capture by the app itself.
 
 `no_screen_share` is compositor-side and filters **every** wlr-screencopy client: the luminous
 portal that serves Discord and RustDesk, `grim`, `wf-recorder`, and Noctalia's own capture. The
@@ -53,14 +61,6 @@ Caveats:
   pop-out window is a toplevel and *is* blacked — use it when sharing, not the inline panel.
 - **Anything without a rule.** No generic "black out every window"; a new app that must not be
   shared needs a line in `window_rule`.
-- **Fluxer.** Installed on office and arch (`pkgs.fluxer-bin`) and on macbook (homebrew cask
-  `fluxer`) since dotfiles#153, but no rule yet, so its windows *are* captured. The class cannot
-  be taken from the package: the desktop entry says `StartupWMClass=app.fluxer.FluxerDesktop`
-  while Hyprland matches the Wayland `app_id`, which an Electron app started through the nixpkgs
-  bwrap wrapper may report as `fluxer-bin`. Read it off a running client
-  (`hyprctl -j clients | jq -r '.[].class'`) and add it here and to `screenshot-visible`'s
-  `private=` list, or a local screenshot of Fluxer comes out black. Steps and the firejail
-  question: card #832.
 
 ## Recordings
 
@@ -95,7 +95,7 @@ Firefox, as `discord` already did for screen share (#104) — see
 
 ```
 # which windows carry the blackout right now
-hyprctl -j clients | jq -r '.[] | select(.class|test("^(TeamSpeak 3|[Dd]iscord|[Vv]desktop|[Oo]bsidian)$")) | "\(.class)\t\(.title)"'
+hyprctl -j clients | jq -r '.[] | select(.class|test("^(TeamSpeak 3|[Dd]iscord|[Vv]desktop|[Oo]bsidian|app\\.fluxer\\.FluxerDesktop|fluxer(-bin)?)$")) | "\(.class)\t\(.title)"'
 
 # is a portal share live?
 pw-dump | jq -e 'any(.[]; .info?.props?["node.name"]? == "wayshot-screenshot")'
