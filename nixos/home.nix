@@ -66,7 +66,7 @@
     name = "screenshot-visible";
     runtimeInputs = [ pkgs.coreutils pkgs.hyprland pkgs.jq pkgs.noctalia pkgs.pipewire pkgs.libnotify ];
     text = ''
-      private='^(TeamSpeak 3|[Dd]iscord|[Vv]esktop|[Oo]bsidian)$'
+      private='^(TeamSpeak 3|[Dd]iscord|[Vv]esktop|[Oo]bsidian|app\.fluxer\.FluxerDesktop|fluxer(-bin)?)$'
 
       # Mirrors the window rules: the class list above, plus the Firefox windows the
       # Bitwarden title rule blacks out (its extension panel is a popup, not a window).
@@ -533,6 +533,11 @@ in {
         { match = { class = "TeamSpeak 3"; }; no_screen_share = true; }
         { match = { class = "^([Dd]iscord|[Vv]esktop)$"; }; no_screen_share = true; }
         { match = { class = "^[Oo]bsidian$"; }; no_screen_share = true; }
+        # Fluxer reports the class its desktop entry declares. Read off the running client
+        # 2026-12-12 (`hyprctl -j clients`): the bwrap wrapper does not change the app_id,
+        # so `app.fluxer.FluxerDesktop` is what Hyprland matches, not `fluxer-bin`. The bare
+        # names cover a binary started outside the packaged desktop entry.
+        { match = { class = "^(app\\.fluxer\\.FluxerDesktop|fluxer(-bin)?)$"; }; no_screen_share = true; }
         # Bitwarden's extension panel is a Wayland popup surface of the Firefox window,
         # not a window, so it cannot carry a rule of its own and only appears black when
         # the whole browser is blacked out. This covers the vault's pop-out window (page
