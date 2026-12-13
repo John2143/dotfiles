@@ -53,6 +53,14 @@ Caveats:
   pop-out window is a toplevel and *is* blacked — use it when sharing, not the inline panel.
 - **Anything without a rule.** No generic "black out every window"; a new app that must not be
   shared needs a line in `window_rule`.
+- **Fluxer.** Installed on office and arch (`pkgs.fluxer-bin`) and on macbook (homebrew cask
+  `fluxer`) since dotfiles#153, but no rule yet, so its windows *are* captured. The class cannot
+  be taken from the package: the desktop entry says `StartupWMClass=app.fluxer.FluxerDesktop`
+  while Hyprland matches the Wayland `app_id`, which an Electron app started through the nixpkgs
+  bwrap wrapper may report as `fluxer-bin`. Read it off a running client
+  (`hyprctl -j clients | jq -r '.[].class'`) and add it here and to `screenshot-visible`'s
+  `private=` list, or a local screenshot of Fluxer comes out black. Steps and the firejail
+  question: card #832.
 
 ## Recordings
 
