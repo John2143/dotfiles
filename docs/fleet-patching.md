@@ -448,6 +448,45 @@ Two traps, both hit on 2026-11-02:
 - ArgoCD's `selfHeal` will undo a `kubectl scale --replicas=0` on a managed Deployment, so you
   cannot buy a quiet window that way without changing git.
 
+## Reading `sd*` on a node after a reboot
+
+A node's `sd*` letters are **iSCSI LUNs, not disks, and not stable identities**. Every attached
+Longhorn volume is one target `iqn.2019-10.io.longhorn:pvc-<uuid>`, and the kernel numbers the
+resulting disks in the order sessions log in, so a re-enumeration reassigns them: the `sdg` you
+read at boot need not be the `sdg` you read ten minutes later. Name volumes by `pvc-…`/IQN and map
+the two rather than trusting a letter:
+
+```fish
+sudo iscsiadm -m session -P 3 | grep -E 'Target:|Attached scsi disk'
+sudo k3s kubectl -n longhorn-system get volumes.longhorn.io \
+  -o custom-columns=NAME:.metadata.name,STATE:.status.state,ROBUST:.status.robustness,NODE:.status.currentNodeID
+```
+
+Expect one **scary but harmless** burst in the kernel log when several volumes re-attach at once:
+
+```
+sd 8:0:0:1: [sdg] Sense Key : Medium Error [current]
+sd 8:0:0:1: [sdg] Add. Sense: Unrecovered read error
+critical medium error, dev sdg, sector 0 op 0x0:(READ) flags 0x0 phys_seg 1 prio class 2
+device offline error, dev sdg, sector 0 ...
+sdg: unable to read partition table
+sdg: Attached SCSI disk          # one second later, and possibly a different size
+```
+
+That is one LUN's initial partition-table read stalling past the ~60 s SCSI timeout — the journal
+shows it as `FAILED Result: hostbyte=DID_OK … cmd_age=59s` — not bad media: the target was still
+starting that volume's engine. The kernel drops the device, the session re-logs in, the letters
+reshuffle and the volume is healthy again immediately. Seen once on `nas`, 106 s into the
+2026-12-08 boot; nothing since, and both `tank` and every Longhorn volume were clean.
+
+So a `medium error` on a Longhorn LUN never means "replace a disk" — it means the engine was not
+serving that volume inside the timeout. Real disk failure appears on the *physical* members
+(`sda`–`sdf`, nvme) and in `zpool status`.
+
+Second trap: a node's **tty1 console shows stale scrollback**, not current state. The screen on
+`nas` still displayed that 2026-12-08 boot error three days later because nothing had written to
+the tty since. Timestamp console lines against `uptime`/`who -b` before believing them.
+
 ## Adding a host
 
 1. Add `name:max-jobs:address` to `HOSTS` in `scripts/fleet-patch.sh`, keeping control planes
