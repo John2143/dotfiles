@@ -855,8 +855,15 @@ in {
       context_window_optimization = ${if voxtypeContextWindow then "true" else "false"}
       gpu_wait_secs = 20
       translate = false
-      on_demand_loading = false
-      gpu_isolation = false
+      # Keep VRAM free while voxtype is idle, at the cost of a model load at the
+      # start of each dictation. Both keys are needed: on_demand_loading stops
+      # the model being held between recordings and gpu_isolation transcribes in
+      # a child that exits so the driver actually hands the ~1.5 GiB back —
+      # upstream's settings UI pairs them because either one alone leaves the
+      # memory allocated. micring is unaffected: `voxtype meeting import` already
+      # runs as its own short-lived process.
+      on_demand_loading = true
+      gpu_isolation = true
 
       [output]
       mode = "type"
