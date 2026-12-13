@@ -5,15 +5,4 @@ if test -z "$_token"
   command nix $argv
   return
 end
-
-# Function-scope the value: `set -l` inside an if-block would die with the block.
-set -l _cfg "access-tokens = github.com=$_token"
-if set -q NIX_CONFIG
-  if string match -q -- '*access-tokens*' "$NIX_CONFIG"
-    set _cfg "$NIX_CONFIG"
-  else
-    set _cfg (string join \n -- "$NIX_CONFIG" "$_cfg" | string collect)
-  end
-end
-set -lx NIX_CONFIG "$_cfg"
-command nix $argv
+command nix --option access-tokens github.com=$_token $argv
