@@ -139,6 +139,9 @@
       "voxtype"
       "firefox"
       "discord"
+      # Fluxer (chat.john.cloud.2143.me). The cask is the official notarised
+      # universal build; nixpkgs' fluxer-bin is the Linux AppImage only.
+      "fluxer"
       "prismlauncher"
       "deskflow"
       # Client only: `rd arch` / `rd office` (docs/remote-desktop.md). Decline its
