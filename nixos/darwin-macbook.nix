@@ -114,7 +114,14 @@
   homebrew = {
     enable = true;
     onActivation = {
-      autoUpdate = false;
+      # Metadata refresh only: `onActivation.upgrade` stays false, so nix-darwin
+      # still passes `--no-upgrade` and activation bumps no cask. Leaving this
+      # off freezes Homebrew's cask index at the last manual `brew update`, and
+      # an index that old 404s for any cask whose upstream deletes superseded
+      # builds — fluxer dropped 2026.1112.200211, which is what failed the
+      # 2026-12-12 activation with "Download failed ... 404" (~2 min after
+      # `brew update` picked up 2026.1206.41017 the same cask installed clean).
+      autoUpdate = true;
       cleanup = "none";
     };
     # `trusted = true` is required at tap level: Homebrew refuses untrusted
