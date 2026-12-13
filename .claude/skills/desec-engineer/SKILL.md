@@ -21,9 +21,11 @@ Zone inventory, ownership and known drift: `zones.md`.
 `174.138.108.28`. Most names are CNAMEs into one of them. Work out which before debugging — a name
 pointing at "the wrong" IP is usually deliberate.
 
-**Four zones' A records are not yours.** The CronJob writes `john2143.com @ *`, `2143.me m`,
+**Four zones' A records are not yours.** The CronJob writes `john2143.com @ * ts`, `2143.me m`,
 `dsstar.us @`, `balabusta.homes @ *` every 15 minutes, and only the RRsets it names — other records
-in those zones are safe to edit.
+in those zones are safe to edit. It also owns the AAAA RRsets `john2143.com @ * ts rots6` and
+`balabusta.homes @ *`; those name per-service VIPs on `2600:4040:25fc:8df1::/64`, not the WAN
+address (`zones.md`).
 
 **`correctly_delegated` says nothing about the zone's contents.** It only reflects the parent's NS.
 `9s.pics` reports clean with no apex NS and no apex A at all.

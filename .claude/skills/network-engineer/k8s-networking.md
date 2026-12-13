@@ -35,10 +35,10 @@ mikrotik-connect r '/ip route print where dst-address=192.168.6.6/32'
 
 | Service | v4 | v6 |
 |---|---|---|
-| traefik (ingress) | `.6.6` | `fd00:6::6` |
+| traefik (ingress) | `.6.6` | `8df1::6` (public) |
 | stalwart | `.6.13` | `fd00:6::13` |
 | steam coturn | `.6.14` | `fd00:6::14` |
-| ts-voice / ts-files | `.6.15` / `.6.16` | `::15` / `::16` |
+| ts-voice (9987/udp + 30033/tcp) | `.6.15` | `8df1::15` (public) |
 | openrct2 | `.6.17` | `::17` |
 | headscale-stun | `.6.18` | `::18` |
 | mosquitto | `.6.19` | `::19` |
@@ -50,10 +50,14 @@ mikrotik-connect r '/ip route print where dst-address=192.168.6.6/32'
 | factorio / minecraft | `.6.28:34197` / `.6.29:25565` | `::28` / `::29` |
 | lan-dns | `.6.30:53` | `fd00:6::30` |
 | seaweedfs S3 | `.6.31:8333` | `::31` |
+| rots-prod gameservers (`rots-gs-*-udp`) | `.6.32` | `8df1::32` (public) |
 | typesense (juush search; DO tunnel) | `.6.34:8108` | `::34` |
 | k8s API | `.5.10:6443` (v4 only) | — |
 
-Full inventory with ports: `kubectl get svc -A`.
+`8df1::X` is `2600:4040:25fc:8df1::X`, reached from the internet by plain `v6 native:` forward
+accepts on the MikroTik; every other `::X` is `fd00:6::X` and LAN-only. A new public v6 VIP is
+pinned at the v4 offset in `8df1::/64` and needs its own forward accept (argo
+`docs/network-edge.md`, "Adding a public port"). Full inventory with ports: `kubectl get svc -A`.
 
 ## Traffic flow
 
@@ -61,5 +65,6 @@ Traefik's access log is shipped to Loki by Alloy and is the only usable record o
 what" — `kubectl logs` rotates in seconds. It does not show a single client identity: household
 clients appear as their real `192.168.5.x` when they take the MetalLB path and as the WAN IP
 `108.56.153.222` when they hairpin through the public address, both measured live on 2026-11-05.
-Hairpin NAT has **not** been removed. Query recipes and the full field table live in the
-`observability-engineer` skill (`access-logs.md`).
+Hairpin NAT has **not** been removed for IPv4. IPv6 has no NAT or hairpin at all since
+2026-12-12: a LAN client on IPv6 shows up as its own `2600:4040:25fc:8df0:` address. Query
+recipes and the full field table live in the `observability-engineer` skill (`access-logs.md`).

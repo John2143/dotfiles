@@ -59,6 +59,10 @@ attribute a request to a household device only if you can see its `192.168.5.x`,
 `108.56.153.222` as "some household path, identity unknown". Both paths are live simultaneously —
 split horizon is not universally applied.
 
+Over IPv6 the picture is simpler (since 2026-12-12, no NAT66 or v6 hairpin): a household client
+appears as its own `2600:4040:25fc:8df0:` address, and `fd00:1::1` no longer shows up as a
+household source.
+
 To tell which path a specific client used, look at `ClientAddr`, not the hostname.
 
 ## Status codes
