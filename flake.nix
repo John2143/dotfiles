@@ -685,6 +685,14 @@
           }: {
             boot.kernelPackages = lib.mkForce pkgs.linuxPackages;
             hardware.raspberry-pi.firmware.uboot.enable = true;
+            # uboot.enable defaults this to false so u-boot passes on the
+            # firmware's vendor DTB, which suits nixos-hardware's vendor
+            # kernel. The mainline kernel above does not bind that DTB's USB
+            # node ("brcm,bcm2708-usb"), so the 3B+ came up with no USB and no
+            # Ethernet. FDTDIR makes u-boot load the generation's mainline
+            # broadcom/bcm2837-rpi-3-b{,-plus}.dtb instead, as aman's deployed
+            # config already does.
+            boot.loader.generic-extlinux-compatible.useGenerationDeviceTree = true;
 
             # nixpkgs' expand-root-partition reads the partition number from
             # `lsblk -npo MAJ:MIN`, which util-linux 2.42 pads ("179:2  "), so
