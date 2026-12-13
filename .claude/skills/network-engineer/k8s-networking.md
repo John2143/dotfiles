@@ -68,3 +68,53 @@ clients appear as their real `192.168.5.x` when they take the MetalLB path and a
 Hairpin NAT has **not** been removed for IPv4. IPv6 has no NAT or hairpin at all since
 2026-12-12: a LAN client on IPv6 shows up as its own `2600:4040:25fc:8df0:` address. Query
 recipes and the full field table live in the `observability-engineer` skill (`access-logs.md`).
+
+## MTU and PMTU
+
+Pods are **20 B too large for the IPv6 tunnel**. Measured on arch, 2026-12-13:
+
+| interface | mtu | note |
+|---|---|---|
+| `enp2s0f0` | 1500 | LAN |
+| `flannel.1` | 1450 | v4 outer header — matches the pod veths |
+| `flannel-v6.1` | **1430** | v6 outer header, `local fd00:1::…`, `dstport 8472` |
+| `cni0`, `veth*` | **1450** | what pods are handed, from `FLANNEL_MTU` in `/run/flannel/subnet.env` |
+
+`k3s server --help` has no flannel MTU knob (`--flannel-backend`, `--flannel-iface`,
+`--flannel-conf`, `--flannel-cni-conf` only), so the pod MTU cannot be fixed from the k3s side;
+the MSS is clamped instead.
+
+Symptom it produces: an IPv6-only TLS stall. `curl -4` is instant, `curl -6` connects and then
+dies at ~60 s with `unexpected eof while reading`; small bodies succeed and 1240 B+ stall. Never
+start debugging that from the client side — check the tunnel first:
+
+```fish
+ssh <node> 'ip -d link show flannel-v6.1'          # mtu 1430 with an fd00:1:: local
+ip -6 route get 2600:4040:25fc:8df1::6             # which node the VIP resolves to
+ss -6 -ti dst 2600:4040:25fc:8df1::6               # Send-Q stuck at 1562 B, mss:1378
+```
+
+The fix lives in `nixos/modules/ipv6-pmtu-guard.nix`: `ip6tables -t mangle -A FORWARD
+-p tcp --tcp-flags SYN,RST SYN -d fd42:42:42::/56 -j TCPMSS --set-mss 1360`, plus
+`net.ipv4.tcp_mtu_probing=1`. 1360 + 60 B of IPv6/TCP = 1420 B inner, 1490 B encapsulated.
+
+Three points that cost hours if you get them wrong:
+
+- The rule must match **`-d fd42:42:42::/56`**. kube-proxy DNATs the VIP to a pod address in
+  PREROUTING, so by FORWARD the SYN is already addressed to the pod; a source-side rule changes
+  nothing (A/B: 10/10 with the destination rule, no better with both).
+- Clamping MSS only shrinks what the **pod** sends. A TCP SYN-ACK advertises the sender's own
+  receive MSS, so the client keeps `mss:1378` after the fix — the client is not what was being
+  dropped, the pod's ServerHello and certificate stream was.
+- The MikroTik rules (`/ipv6 firewall mangle`, `cluster-vip6` address list, `new-mss=1360`) cover
+  paths that cross the router, i.e. internet clients. They cannot fix LAN clients: the VIP, the
+  pod and the client share an L2 segment and the SYN-ACK arrives without crossing the router
+  (`/ipv6 firewall connection print`: `orig-packets>0` but `repl-packets=0` for LAN flows).
+
+Verify: `sudo ip6tables -w -t mangle -S FORWARD | grep 1360` on every k3s node,
+`sudo ip6tables -w -t mangle -L FORWARD -v -n` shows packets matching, and ten `curl -6` calls to
+a VIP return ten 200s. Guide: `docs/network-mtu.md`; incident record: `2026-12-13-ipv6-pmtu-blackhole.md`
+in `2143-Labs/argo`.
+
+This file is served to agents from `~/.omp/agent/skills/` through a home-manager symlink into the
+Nix store, so the live copy updates only after the next rebuild of the host running the agent.
