@@ -68,10 +68,20 @@ next time it is opened.
 
 ## Interaction with the firejail sandbox
 
-The Firefox/Chromium firejail wrappers do not currently apply to interactive launches (they are
-shadowed by the home-manager profile — card #3325). If they are ever made authoritative, their
-profiles must allow `org.freedesktop.portal.Desktop`, or screen share and portal dialogs break
-exactly as Discord's did before #104 — see [remote-desktop.md](remote-desktop.md).
+Desktop launches of Firefox **are** jailed: `/run/current-system/sw/bin/firefox` is a
+`firejail-wrapped-binaries` wrapper, and a running browser's argv is
+`firejail --profile=…/firefox.profile -- …/firefox` (verified 2026-12-12 on arch). A `firefox`
+typed in a terminal may resolve to the home-manager package instead, which is the earlier
+"shadowed by the profile" reading (card #3325).
+
+The stock profile's `dbus-user filter` hides the whole desktop portal from the jail — measured the
+same day: 8 portal services on the session bus outside it, 0 inside. Everything Firefox hands to
+another application goes through `org.freedesktop.portal.Desktop`, so `xdg-open` silently did
+nothing, which is how Fluxer's desktop sign-in hung on "logging in": its page returns the session
+with `location.assign("fluxer://handoff?code=…&grant=…")` and that link never left the jail.
+`nixos/firejail-desktop.nix` now passes `--dbus-user.talk=org.freedesktop.portal.Desktop` for
+Firefox, as `discord` already did for screen share (#104) — see
+[remote-desktop.md](remote-desktop.md).
 
 ## Checking it
 
