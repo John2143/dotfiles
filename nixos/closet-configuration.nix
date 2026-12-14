@@ -133,6 +133,9 @@
     systemReserved = "cpu=1,memory=4096Mi";
     # Backup via the old 1GbE NIC (enp6s0), still a valid API endpoint.
     extraTlsSans = ["192.168.5.35"];
+    # host-role=system marks NixOS-managed always-on hosts eligible for
+    # hostNetwork pods with LAN ports (see argo docs/music-assistant.md).
+    nodeLabels = ["host-role=system"];
   };
   services.k3s = {
     enable = true;
@@ -335,6 +338,12 @@ data:
     5432 # Postgres
     5580 # matter-server (hostNetwork pod)
     179 # BGP (MetalLB speaker)
+    # Music Assistant hostNetwork (remove when MA moves to a dedicated Pi;
+    # see argo docs/music-assistant.md).
+    8095 # music-assistant web/API (gateway + HA)
+    8097 # music-assistant streamserver
+    8927 # music-assistant Sendspin server
+    51593 # music-assistant Spotify Connect pairing
   ];
   networking.firewall.allowedUDPPorts = [
     5540 # matter-server (hostNetwork pod)

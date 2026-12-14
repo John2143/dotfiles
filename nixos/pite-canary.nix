@@ -37,7 +37,9 @@ in {
     # Never a MetalLB announcer (1G Pi running Mullvad). Registration-time
     # only: k3s applies --node-label when the node first joins; the running
     # node is labelled with kubectl (argo docs/node-maintenance.md).
-    nodeLabels = ["node.kubernetes.io/exclude-from-external-load-balancers=true"];
+    # host-role=system marks NixOS-managed always-on hosts eligible for
+    # hostNetwork pods with LAN ports (see argo docs/music-assistant.md).
+    nodeLabels = ["node.kubernetes.io/exclude-from-external-load-balancers=true" "host-role=system"];
   };
   # ── Agenix Secrets ─────────────────────────────────────────────
   # ntfy topic URL for Alertmanager notifications.
@@ -132,6 +134,12 @@ in {
     9093 # Alertmanager (internal only — bound to 127.0.0.1)
     9115 # Blackbox exporter probes
     5580 # matter-server (hostNetwork pod)
+    # Music Assistant hostNetwork (remove when MA moves to a dedicated Pi;
+    # see argo docs/music-assistant.md).
+    8095 # music-assistant web/API
+    8097 # music-assistant streamserver
+    8927 # music-assistant Sendspin server
+    51593 # music-assistant Spotify Connect pairing
   ];
   networking.firewall.allowedUDPPorts = [
     5540 # matter-server (hostNetwork pod)

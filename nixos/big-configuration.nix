@@ -175,7 +175,9 @@
   # === k3s node identity (flags live in modules/k3s-net.nix) ===
   custom.k3sNet = {
     autoNodeIp = true;
-    nodeLabels = ["workload-type=general" "node.longhorn.io/create-default-disk=true"];
+    # host-role=system marks NixOS-managed always-on hosts eligible for
+    # hostNetwork pods with LAN ports (see argo docs/music-assistant.md).
+    nodeLabels = ["workload-type=general" "node.longhorn.io/create-default-disk=true" "host-role=system"];
   };
 
   # Kubelet defaults to maxPods=110. big carries most of the cluster's pods
@@ -190,6 +192,12 @@
   # Firewall — k3s ports
   networking.firewall.allowedTCPPorts = [
     10250 # kubelet
+    # Music Assistant hostNetwork (remove when MA moves to a dedicated Pi;
+    # see argo docs/music-assistant.md).
+    8095 # music-assistant web/API
+    8097 # music-assistant streamserver
+    8927 # music-assistant Sendspin server
+    51593 # music-assistant Spotify Connect pairing
   ];
   networking.firewall.allowedUDPPorts = [
     5540 # matter-server (hostNetwork pod)
