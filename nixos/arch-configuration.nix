@@ -23,6 +23,7 @@
     ./modules/blueferry.nix
     ./modules/btproxy.nix
     ./modules/cpu-priority.nix
+    ./modules/vban-send.nix
 
     # inputs.home-manager.nixosModules.default
     ./modules/home-openbao-seal.nix
@@ -260,6 +261,14 @@
       "10.42.0.0/16"
       "192.168.5.36"
     ];
+  };
+
+  # PipeWire "Public (VBAN)" output sink. Selecting it in the sound dialog
+  # streams audio to Music Assistant on closet (UDP 6980). The matching MA
+  # VBAN Receiver expects sender 192.168.5.76, stream name "public".
+  services.vbanSend = {
+    enable = true;
+    destinationPort = 6980;
   };
 
   # Google Drive at ~/gdrive (see nixos/modules/rclone-gdrive.nix).
