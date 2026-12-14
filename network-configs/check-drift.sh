@@ -68,7 +68,25 @@ fi
 # normalised first: mikrotik-connect allocates a pty, so RouterOS returns CRLF
 # on this path while the committed baseline (exported without a pty) is LF.
 # Without the tr, every line differs and the check cries wolf on a clean router.
-diff_out="$(diff <(tail -n +2 "$baseline" | tr -d '\r') <(tail -n +2 "$live" | tr -d '\r'))"
+#
+# RouterOS does not export address-list entries in a stable order either: the
+# same router alternated the position of two reolink-update entries across
+# consecutive exports on 2026-12-13 and 2026-12-14, which is a set with one
+# ordering, not drift. So each export is normalised into one logical line per
+# statement (RouterOS wraps long commands with a trailing backslash) and the
+# lines inside each `/section` block are sorted. A real change in any value
+# still shows in the diff; only the ordering within a section is ignored.
+normalise() {
+    tr -d '\r' < "$1" | tail -n +2 | awk '
+        /\\$/ { buf = buf substr($0, 1, length($0) - 1); next }
+        { print buf $0; buf = "" }
+        END { if (buf != "") print buf }
+    ' | awk '
+        /^\// { sec++ ; print sec "\t" $0; next }
+        { print sec "\t" $0 }
+    ' | sort -t $'\t' -k1,1n -k2 | cut -f2-
+}
+diff_out="$(diff <(normalise "$baseline") <(normalise "$live"))"
 if [[ -z "$diff_out" ]]; then
     echo "OK: no drift between $baseline and the live router config"
     exit 0
