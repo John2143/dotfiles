@@ -178,6 +178,15 @@
     nodeLabels = ["workload-type=general" "node.longhorn.io/create-default-disk=true"];
   };
 
+  # Kubelet defaults to maxPods=110. big carries most of the cluster's pods
+  # and was sitting at the cap. Its pod CIDR is 10.42.4.0/24 (~253 usable
+  # addresses), so 250 is the practical ceiling without widening the node
+  # CIDR; going higher needs a larger node-cidr-mask-size-ipv4 and a node
+  # re-registration, not just a kubelet bump.
+  services.k3s.extraKubeletConfig = {
+    maxPods = 250;
+  };
+
   # Firewall — k3s ports
   networking.firewall.allowedTCPPorts = [
     10250 # kubelet
