@@ -348,6 +348,10 @@ data:
   networking.firewall.allowedUDPPorts = [
     5540 # matter-server (hostNetwork pod)
     8472 # flannel VXLAN (k3s)
+    # Music Assistant VBAN Receiver (remove when MA moves to a dedicated Pi;
+    # see argo docs/music-assistant.md).
+    6980 # music-assistant VBAN public aux (arch)
+    6981 # music-assistant VBAN public aux (office)
   ];
   networking.firewall.allowedTCPPortRanges = [
     { from = 30000; to = 32767; } # Kubernetes NodePort range

@@ -144,6 +144,10 @@ in {
   networking.firewall.allowedUDPPorts = [
     5540 # matter-server (hostNetwork pod)
     51821 # wg-home (home-internal path; no WAN forward)
+    # Music Assistant VBAN Receiver (remove when MA moves to a dedicated Pi;
+    # see argo docs/music-assistant.md).
+    6980 # music-assistant VBAN public aux (arch)
+    6981 # music-assistant VBAN public aux (office)
   ];
   networking.firewall.interfaces.wg-home.allowedTCPPorts = [8080];
 

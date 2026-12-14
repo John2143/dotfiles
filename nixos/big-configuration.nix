@@ -201,6 +201,10 @@
   ];
   networking.firewall.allowedUDPPorts = [
     5540 # matter-server (hostNetwork pod)
+    # Music Assistant VBAN Receiver (remove when MA moves to a dedicated Pi;
+    # see argo docs/music-assistant.md).
+    6980 # music-assistant VBAN public aux (arch)
+    6981 # music-assistant VBAN public aux (office)
     8472 # flannel VXLAN
   ];
   networking.firewall.allowedTCPPortRanges = [
