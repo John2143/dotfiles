@@ -603,8 +603,8 @@ in {
         { match = { class = "^[Ss]potify$"; }; workspace = ws.spotify; no_initial_focus = true; }
         # xwaylandvideobridge (hide)
         { match = { class = "^xwaylandvideobridge$"; }; opacity = "0.0 override 0.0 override"; no_anim = true; no_focus = true; no_initial_focus = true; }
-        # awakened-poe-trade (hide)
-        { match = { class = "^awakened-poe-trade$"; }; no_anim = true; no_focus = true; no_blur = true; no_initial_focus = true; }
+        # PoE trading overlays, old and new fork (hide)
+        { match = { class = "^(awakened-poe-trade|exiled-exchange-2)$"; }; no_anim = true; no_focus = true; no_blur = true; no_initial_focus = true; }
         # Screen-share privacy: Hyprland paints black rectangles over these windows in
         # every capture (wlr-screencopy -- what xdg-desktop-portal-luminous uses -- and
         # ext-image-capture), while the local compositor keeps drawing them normally.
@@ -758,8 +758,8 @@ in {
         { _args = ["KP_Subtract" (mkLua ''hl.dsp.pass({ window = "class:^(discord)$" })'')]; }
         { _args = ["XF86AudioPrev" (mkLua ''hl.dsp.pass({ window = "class:^(discord)$" })'')]; }
 
-        # Pass CTRL+ALT+D to awakened-poe-trade
-        { _args = ["CTRL + ALT + D" (mkLua ''hl.dsp.pass({ window = "class:^(awakened-poe-trade)$" })'')]; }
+        # Pass CTRL+ALT+D to PoE trading overlays, old and new fork
+        { _args = ["CTRL + ALT + D" (mkLua ''hl.dsp.pass({ window = "class:^(awakened-poe-trade|exiled-exchange-2)$" })'')]; }
         { _args = [(mkLua ''mainMod .. " + CTRL + ALT + D"'') (mkLua "hl.dsp.exec_cmd(terminal)")]; }
 
         # PoE shortcuts
