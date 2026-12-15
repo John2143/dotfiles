@@ -13,6 +13,8 @@
   platformNodes = import ./platform/nodes.nix;
   wgHomePeers = lib.filterAttrs (_: n: (n.wgHomeAddress or null) != null) platformNodes;
 in {
+  imports = [./modules/music-assistant-vban-firewall.nix];
+
   # k3s/flannel forwards pod traffic; this was previously enabled indirectly
   # by the Mullvad module's Tailscale routing mode.
   boot.kernel.sysctl = {
@@ -144,10 +146,6 @@ in {
   networking.firewall.allowedUDPPorts = [
     5540 # matter-server (hostNetwork pod)
     51821 # wg-home (home-internal path; no WAN forward)
-    # Music Assistant VBAN Receiver (remove when MA moves to a dedicated Pi;
-    # see argo docs/music-assistant.md).
-    6980 # music-assistant VBAN public aux (arch)
-    6981 # music-assistant VBAN public aux (office)
   ];
   networking.firewall.interfaces.wg-home.allowedTCPPorts = [8080];
 
