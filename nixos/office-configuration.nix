@@ -53,10 +53,11 @@
 
   # PipeWire "Public (VBAN)" output sink. Selecting it in the sound dialog
   # streams audio to Music Assistant on closet (UDP 6981). The matching MA
-  # VBAN Receiver expects sender 192.168.5.209, stream name "public".
+  # VBAN Receiver expects sender 192.168.5.209, stream name "office".
   services.vbanSend = {
     enable = true;
     destinationPort = 6981;
+    streamName = "office";
   };
 
   # Google Drive at ~/gdrive (see nixos/modules/rclone-gdrive.nix).
