@@ -22,7 +22,8 @@
   :if ([:len $wan] > 0) do={
     :local want 1h
     :if ([:find $wan $wanNet] != 0) do={ :set want 0s }
-    :if ([/ipv6 nd prefix get ($np->0) preferred-lifetime] != [:totime $want]) do={
+    # get returns a str ("1h"); compare as time or the set (and its log line) repeats every run
+    :if ([:totime [/ipv6 nd prefix get ($np->0) preferred-lifetime]] != [:totime $want]) do={
       /ipv6 nd prefix set ($np->0) preferred-lifetime=$want
       :log warning ("v6-routed-prefix-guard: WAN " . $wan . " -> preferred-lifetime " . $want)
     }
