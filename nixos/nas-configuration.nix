@@ -129,6 +129,7 @@
     ./modules/disko_nas.nix
     ./modules/nut-ups.nix
     ./modules/nas-disk-health.nix
+    ./modules/music-assistant-vban-firewall.nix
     ./modules/home-openbao-seal.nix
   ];
   fileSystems."/".neededForBoot = lib.mkForce true;
@@ -1302,10 +1303,6 @@
       20048 # rpc.mountd (NFS)
       4002 # NFS lockd/NLM (v3 file locks — PBS datastore needs flock)
       5540 # matter-server (hostNetwork pod)
-      # Music Assistant VBAN Receiver (remove when MA moves to a dedicated Pi;
-      # see argo docs/music-assistant.md).
-      6980 # music-assistant VBAN public aux (arch)
-      6981 # music-assistant VBAN public aux (office)
       8472 # flannel VXLAN
     ];
   };
