@@ -20,6 +20,16 @@
   home-manager.users."john" = import ./home.nix;
   services.getty.autologinUser = "john";
 
+  # Skip tuigreet on this kiosk-ish panel: greetd starts Hyprland directly as
+  # john. If Hyprland exits, greetd falls back to the tuigreet default_session.
+  # The session still runs through greetd's PAM session setup; autologin
+  # bypasses the password prompt, so gnome-keyring's login keyring stays locked
+  # until something unlocks it (fine for the panel; no keyring clients here).
+  services.greetd.settings.initial_session = {
+    command = lib.getExe' config.programs.hyprland.package "start-hyprland";
+    user = "john";
+  };
+
   # term's DSI panel is the only display, so the per-host subpixel order is
   # unambiguous to override here: BGR, not the RGB default. Wrong order shows
   # colour fringes on glyph edges (red on one side, blue on the other).
