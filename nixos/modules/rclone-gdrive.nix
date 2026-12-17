@@ -8,6 +8,11 @@
 # The mount shells out to the setuid fusermount3 helper, and system units get no
 # ambient PATH (rclone then falls back to /bin:/usr/bin, neither of which exists on
 # NixOS), so /run/wrappers/bin is put on PATH explicitly.
+#
+# Mount failures are soft: rclone exits nonzero on an expired OAuth token or a
+# network error, but switch-to-configuration treats a failed/auto-restarting unit
+# as an activation failure. The wrapper logs the error and exits 0, and a timer
+# retries the mount, so a broken Drive token cannot abort `nixos-rebuild switch`.
 {
   config,
   lib,
@@ -15,6 +20,28 @@
   ...
 }: let
   cfg = config.services.rclone-gdrive;
+
+  mountArgs = [
+    "${pkgs.rclone}/bin/rclone"
+    "mount"
+    cfg.remote
+    cfg.mountPoint
+    "--vfs-cache-mode=writes"
+    "--dir-cache-time=1000h"
+    "--cache-dir=/home/${cfg.user}/.cache/rclone"
+    "--umask=002"
+    "--log-level=INFO"
+  ] ++ cfg.extraArgs;
+
+  mountScript = pkgs.writeShellScript "rclone-gdrive-mount" ''
+    set -u
+    rc=0
+    ${lib.escapeShellArgs mountArgs} || rc=$?
+    if [ "$rc" -ne 0 ] && [ "$rc" -ne 143 ]; then
+      echo "rclone-gdrive: mount exited with status $rc; will retry on the next timer tick" >&2
+    fi
+    exit 0
+  '';
 in {
   options.services.rclone-gdrive = {
     enable = lib.mkEnableOption "rclone Google Drive mount";
@@ -84,24 +111,28 @@ in {
         # checked by polling `mountpoint` after start.
         Type = "exec";
         EnvironmentFile = config.age.secrets.rclone-gdrive-env.path;
-        ExecStart = lib.concatStringsSep " " ([
-            "${pkgs.rclone}/bin/rclone"
-            "mount"
-            cfg.remote
-            cfg.mountPoint
-            "--vfs-cache-mode=writes"
-            "--dir-cache-time=1000h"
-            "--cache-dir=/home/${cfg.user}/.cache/rclone"
-            "--umask=002"
-            "--log-level=INFO"
-          ]
-          ++ cfg.extraArgs);
-        Restart = "on-failure";
-        RestartSec = 5;
+        ExecStart = mountScript;
+        # Do not use Restart=on-failure here: a unit in auto-restart is still
+        # reported as failed by switch-to-configuration. The timer below retries
+        # an unmounted/failed mount without leaving the unit in failed state.
+        Restart = "no";
         # rclone catches SIGTERM, unmounts cleanly, then exits with status 143 instead of
         # dying from the signal. Without this, every clean `systemctl stop` is recorded as
         # "Failed with result 'exit-code'" and lands the unit in systemctl --failed.
         SuccessExitStatus = "143";
+      };
+    };
+
+    # Retry the mount when it is not running: after a failure, after the token is
+    # re-authenticated, or after rclone stops for any reason. While the mount is
+    # active, starting it again is a no-op.
+    systemd.timers.rclone-gdrive = {
+      description = "Retry the Google Drive rclone mount";
+      wantedBy = ["timers.target"];
+      timerConfig = {
+        OnBootSec = "30s";
+        OnUnitInactiveSec = "5min";
+        AccuracySec = "30s";
       };
     };
   };

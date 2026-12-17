@@ -151,9 +151,6 @@
       "fluxer"
       "prismlauncher"
       "deskflow"
-      # Client only: `rd arch` / `rd office` (docs/remote-desktop.md). Decline its
-      # service install; nothing connects into the Mac.
-      "rustdesk"
       # PCB design for sunspot. nixpkgs' kicad is marked broken on Darwin; the
       # cask also links kicad-cli into /opt/homebrew/bin.
       "kicad"

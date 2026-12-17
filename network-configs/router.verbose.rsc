@@ -1,4 +1,4 @@
-# 2026-12-12 04:58:28 by RouterOS 7.24.5
+# 2026-12-13 05:30:56 by RouterOS 7.24.5
 # software id = 7RHC-3MMG
 #
 # model = RB5009UPr+S+
@@ -909,13 +909,13 @@ add address=34.197.208.236 comment=reolink.com disabled=no dynamic=no list=\
     reolink-update
 add address=184.193.7.168 comment=reolink.com disabled=no dynamic=no list=\
     reolink-update
-add address=104.18.25.250 comment=apis.reolink.com disabled=no dynamic=no \
-    list=reolink-update
 add address=104.18.24.250 comment=apis.reolink.com disabled=no dynamic=no \
     list=reolink-update
-add address=104.18.30.228 comment=home-cdn.reolink.us disabled=no dynamic=no \
+add address=104.18.25.250 comment=apis.reolink.com disabled=no dynamic=no \
     list=reolink-update
 add address=104.18.31.228 comment=home-cdn.reolink.us disabled=no dynamic=no \
+    list=reolink-update
+add address=104.18.30.228 comment=home-cdn.reolink.us disabled=no dynamic=no \
     list=reolink-update
 /ip firewall filter
 add action=accept chain=forward comment="allow inter-subnet routing" \
@@ -1275,6 +1275,10 @@ add address=2001:10::/28 comment="defconf: ORCHID" disabled=no dynamic=no \
     list=bad_ipv6
 add address=3ffe::/16 comment="defconf: 6bone" disabled=no dynamic=no list=\
     bad_ipv6
+add address=2600:4040:25fc:8df1::/64 comment="Gateway VIPs, public" disabled=\
+    no dynamic=no list=cluster-vip6
+add address=fd00:6::/64 comment="Gateway VIPs, LAN" disabled=no dynamic=no \
+    list=cluster-vip6
 /ipv6 firewall filter
 add action=accept chain=input comment=\
     "defconf: accept established,related,untracked" connection-state=\
@@ -1376,6 +1380,13 @@ add action=drop chain=forward comment=\
 add action=drop chain=forward comment=\
     "defconf: drop everything else not coming from LAN" in-interface-list=\
     !LAN
+/ipv6 firewall mangle
+add action=change-mss chain=forward comment=\
+    "v6: clamp MSS to cluster VIPs (flannel-v6 MTU 1430)" dst-address-list=\
+    cluster-vip6 new-mss=1360 passthrough=yes protocol=tcp tcp-flags=syn
+add action=change-mss chain=forward comment=\
+    "v6: clamp MSS from cluster VIPs (flannel-v6 MTU 1430)" new-mss=1360 \
+    passthrough=yes protocol=tcp src-address-list=cluster-vip6 tcp-flags=syn
 /ipv6 firewall raw
 add action=drop chain=prerouting comment=\
     "anti-spoof: routed /60 never arrives from WAN" in-interface-list=WAN \

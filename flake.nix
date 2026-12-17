@@ -133,6 +133,7 @@
             inputs.home-manager.nixosModules.default
             agenix.nixosModules.default
             ./nixos/modules/crash-capture.nix
+            ./nixos/modules/ipv6-pmtu-guard.nix
             ./nixos/modules/swap-tuning.nix
             {
               system.configurationRevision = inputs.self.rev or inputs.self.dirtyRev or null;
@@ -233,7 +234,6 @@
           ./nixos/modules/ipad-display.nix
           ./nixos/modules/deskflow.nix
           ./nixos/modules/rclone-gdrive.nix
-          ./nixos/modules/remote-desktop.nix
           ./nixos/modules/macbook-link.nix
           ./nixos/modules/fleet-patching.nix
           ./nixos/firejail-desktop.nix
@@ -269,7 +269,6 @@
           ./nixos/modules/ipad-display.nix
           ./nixos/modules/deskflow.nix
           ./nixos/modules/rclone-gdrive.nix
-          ./nixos/modules/remote-desktop.nix
           ./nixos/modules/macbook-link.nix
           ./nixos/firejail-desktop.nix
           ./nixos/modules/k3s-server.nix
@@ -342,8 +341,10 @@
           ./nixos/shared-cli-configuration.nix
           ./nixos/remote-cli-config.nix
           ./nixos/tailscale.nix
-          ./nixos/modules/mullvad.nix
 
+          # No mullvad.nix: aman is a blank slate being considered as the
+          # LAN DNS reflector, not a VPN exit. Adding it re-enables the
+          # firewall override plus the reboot-on-failure watchdog.
           ./nixos/modules/attic.nix
 
           ({...}: {
@@ -685,26 +686,40 @@
           }: {
             boot.kernelPackages = lib.mkForce pkgs.linuxPackages;
             hardware.raspberry-pi.firmware.uboot.enable = true;
+            # uboot.enable defaults this to false so u-boot passes on the
+            # firmware's vendor DTB, which suits nixos-hardware's vendor
+            # kernel. The mainline kernel above does not bind that DTB's USB
+            # node ("brcm,bcm2708-usb"), so the 3B+ came up with no USB and no
+            # Ethernet. FDTDIR makes u-boot load the generation's mainline
+            # broadcom/bcm2837-rpi-3-b{,-plus}.dtb instead, as aman's deployed
+            # config already does.
+            boot.loader.generic-extlinux-compatible.useGenerationDeviceTree = true;
 
             # nixpkgs' expand-root-partition reads the partition number from
             # `lsblk -npo MAJ:MIN`, which util-linux 2.42 pads ("179:2  "), so
             # sfdisk fails with "failed to parse partition number: '2  '" and
-            # root never grows past the image's 5G. The minor number is also
-            # only the partition number by coincidence (true for mmcblk, not
-            # loop/nvme), so read lsblk's PARTN column in raw (-r) mode instead.
+            # root never grows past the image's 5G. lsblk's PARTN/PKNAME are no
+            # better here: they come from the udev database, which has not seen
+            # the SD card yet this early in boot (on the Pi PARTN came back
+            # empty). Read the kernel's own answer from sysfs instead.
             systemd.services.expand-root-partition.script = lib.mkForce ''
               rootPart=$(${lib.getExe' pkgs.util-linux "findmnt"} -n -o SOURCE /)
-              bootDevice=$(${lib.getExe' pkgs.util-linux "lsblk"} -nrpo PKNAME "$rootPart")
-              partNum=$(${lib.getExe' pkgs.util-linux "lsblk"} -nro PARTN "$rootPart")
+              rootName=$(basename "$(readlink -f "$rootPart")")
+              partNum=$(cat "/sys/class/block/$rootName/partition")
+              bootDevice=/dev/$(basename "$(readlink -f "/sys/class/block/$rootName/..")")
 
               echo ",+," | ${lib.getExe' pkgs.util-linux "sfdisk"} -N"$partNum" --no-reread "$bootDevice"
               ${lib.getExe' pkgs.parted "partprobe"} "$bootDevice"
               ${lib.getExe' pkgs.e2fsprogs "resize2fs"} "$rootPart"
             '';
-            # The image's root is full at build time; the 4G /swapfile
-            # (remote-cli-config.nix) must wait for the grown filesystem, or it
-            # fills root and NetworkManager, sshd and logind all fail ENOSPC.
-            systemd.services.mkswap-swapfile.after = ["expand-root-partition.service"];
+            # The image's root is full at build time, so the 4G /swapfile
+            # (remote-cli-config.nix) fills it before or instead of the grow,
+            # and NetworkManager, sshd and logind then fail with ENOSPC.
+            # Ordering mkswap after the grow is a cycle (swapfile.swap ->
+            # mkswap -> expand -> local-fs.target -> run-wrappers.mount ->
+            # swap.target), so the image boots without swap; aman's first
+            # deploy adds it back with the card already grown.
+            swapDevices = lib.mkForce [];
           })
         ];
       };

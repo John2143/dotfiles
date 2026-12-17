@@ -129,6 +129,7 @@
     ./modules/disko_nas.nix
     ./modules/nut-ups.nix
     ./modules/nas-disk-health.nix
+    ./modules/music-assistant-vban-firewall.nix
     ./modules/home-openbao-seal.nix
   ];
   fileSystems."/".neededForBoot = lib.mkForce true;
@@ -479,7 +480,9 @@
     # the 6 GiB ARC cap now has room to fill past its old ~2.9 GiB ceiling.
     systemReserved = "cpu=2,memory=5Gi";
     # Registration-time only: k3s applies --node-label when the node first joins.
-    nodeLabels = ["node.longhorn.io/create-default-disk=true"];
+    # host-role=system marks NixOS-managed always-on hosts eligible for
+    # hostNetwork pods with LAN ports (see argo docs/music-assistant.md).
+    nodeLabels = ["node.longhorn.io/create-default-disk=true" "host-role=system"];
   };
 
   # ================
@@ -1275,6 +1278,12 @@
       2283 # immich (immich-server)
       25565 # minecraft (paperMC)
       5580 # matter-server (hostNetwork pod)
+      # Music Assistant hostNetwork (remove when MA moves to a dedicated Pi;
+      # see argo docs/music-assistant.md).
+      8095 # music-assistant web/API
+      8097 # music-assistant streamserver
+      8927 # music-assistant Sendspin server
+      51593 # music-assistant Spotify Connect pairing
       179 # BGP (MetalLB speaker)
       8280 # attic nix cache — nas-configuration.nix:557
       10250 # kubelet (k3s agent)

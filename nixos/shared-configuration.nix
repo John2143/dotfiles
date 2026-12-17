@@ -191,8 +191,12 @@ in {
     enable = true;
     style = "slight";
   };
+  # A default, not a fact: the stripe order is a property of the panel, and the
+  # kernel does not report it (panel-raspberrypi-touchscreen.c never sets
+  # display_info.subpixel_order, so DRM says SUBPIXEL_UNKNOWN). Hosts whose
+  # panel differs override this; term's does.
   fonts.fontconfig.subpixel = {
-    rgba = "rgb";
+    rgba = lib.mkDefault "rgb";
     lcdfilter = "default";
   };
 
@@ -259,8 +263,7 @@ in {
       # /etc/xdg first: setting this variable at all disables the implicit
       # /etc/xdg default, and system-level configs live there — including
       # /etc/xdg/xdg-desktop-portal/hyprland-portals.conf, without which the
-      # portal ignores its own routing and ScreenCast/RemoteDesktop never reach
-      # luminous (found 2026-11-24, remote-desktop.nix).
+      # portal frontend does not honour its own routing (found 2026-11-24).
       "XDG_CONFIG_DIRS=/etc/xdg:/home/%u/.local/share/flatpak/exports/etc/xdg:/var/lib/flatpak/exports/etc/xdg:/run/current-system/sw/etc/xdg"
       "XDG_RUNTIME_DIR=/run/user/%U"
     ];
@@ -366,7 +369,13 @@ in {
   };
   # Restarting bluetoothd re-powers both controllers; this makes the oneshot
   # run again each time instead of only once at boot.
-  systemd.services.bluetooth.wants = ["bluetooth-hci1-off.service"];
+  # Gated: without hardware.bluetooth.enable there is no packaged
+  # bluetooth.service providing ExecStart=, so adding Wants= to it would leave
+  # an ExecStart-less unit that systemd refuses ("bad-setting") — the unit then
+  # never starts at all.
+  systemd.services.bluetooth.wants = lib.mkIf config.hardware.bluetooth.enable [
+    "bluetooth-hci1-off.service"
+  ];
 
   #systemd.timers."kdeconnect-refresh" = {
   #wantedBy = [ "timers.target" ];

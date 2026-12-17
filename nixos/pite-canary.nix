@@ -13,6 +13,8 @@
   platformNodes = import ./platform/nodes.nix;
   wgHomePeers = lib.filterAttrs (_: n: (n.wgHomeAddress or null) != null) platformNodes;
 in {
+  imports = [./modules/music-assistant-vban-firewall.nix];
+
   # k3s/flannel forwards pod traffic; this was previously enabled indirectly
   # by the Mullvad module's Tailscale routing mode.
   boot.kernel.sysctl = {
@@ -37,7 +39,9 @@ in {
     # Never a MetalLB announcer (1G Pi running Mullvad). Registration-time
     # only: k3s applies --node-label when the node first joins; the running
     # node is labelled with kubectl (argo docs/node-maintenance.md).
-    nodeLabels = ["node.kubernetes.io/exclude-from-external-load-balancers=true"];
+    # host-role=system marks NixOS-managed always-on hosts eligible for
+    # hostNetwork pods with LAN ports (see argo docs/music-assistant.md).
+    nodeLabels = ["node.kubernetes.io/exclude-from-external-load-balancers=true" "host-role=system"];
   };
   # ── Agenix Secrets ─────────────────────────────────────────────
   # ntfy topic URL for Alertmanager notifications.
@@ -132,6 +136,12 @@ in {
     9093 # Alertmanager (internal only — bound to 127.0.0.1)
     9115 # Blackbox exporter probes
     5580 # matter-server (hostNetwork pod)
+    # Music Assistant hostNetwork (remove when MA moves to a dedicated Pi;
+    # see argo docs/music-assistant.md).
+    8095 # music-assistant web/API
+    8097 # music-assistant streamserver
+    8927 # music-assistant Sendspin server
+    51593 # music-assistant Spotify Connect pairing
   ];
   networking.firewall.allowedUDPPorts = [
     5540 # matter-server (hostNetwork pod)
@@ -233,7 +243,13 @@ in {
           }
         ];
       }
-      # Blackbox probes — public endpoints
+      # Blackbox probes — public endpoints. The verdict must be "the app
+      # answered", never "something answered": 403 is what Traefik's lan-only
+      # allow list, the CrowdSec bouncer and the S3 gateway all return, so it is
+      # not a valid code for this module (see http_2xx below). Accepting it
+      # reported files.john2143.com green through a 27-day outage — 80,368
+      # refused probes, 2026-11-13 → 2026-12-10, while lan-only had no entry for
+      # the household WAN address the probe hairpinned through.
       {
         job_name = "blackbox-http";
         metrics_path = "/probe";
@@ -245,7 +261,11 @@ in {
               "https://2143.me/user"
               "https://2143.me"
               "https://i.2143.me"
-              "https://files.john2143.com"
+              # /status is the S3 gateway's own health path (200, empty body).
+              # `/` cannot be used: an unauthenticated bucket listing answers
+              # 403 AccessDenied by design, which is indistinguishable from the
+              # gateway refusing the probe outright.
+              "https://files.john2143.com/status"
               "https://status.2143.me/healthz" # the droplet itself — pages via BlackboxProbeFailed
             ];
           }
@@ -718,7 +738,12 @@ in {
           prober: http
           timeout: 10s
           http:
-            valid_status_codes: [200, 301, 302, 403]
+            # No 403. Every host on this module answers 200/301/302 when it is
+            # genuinely up (measured 2026-12-13); 403 is an edge refusal —
+            # lan-only, the CrowdSec bouncer, or the S3 gateway's own
+            # AccessDenied — so accepting it is what let a 27-day outage read
+            # as success. A probe that must accept a refusal proves nothing.
+            valid_status_codes: [200, 301, 302]
             tls_config: { insecure_skip_verify: false }
         # attic answers 404 for a hash that cannot exist; that answer requires a
         # DB read, so 404 is health. Do not fold this into http_2xx.

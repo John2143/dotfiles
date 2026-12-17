@@ -34,6 +34,7 @@
     (modulesPath + "/profiles/qemu-guest.nix") # Proxmox VM virtio drivers
     ./big-hardware-configuration.nix
     ./modules/user-john.nix
+    ./modules/music-assistant-vban-firewall.nix
     ./modules/home-openbao-seal.nix
   ];
   home-manager.users."john" = import ./home-cli.nix;
@@ -175,12 +176,29 @@
   # === k3s node identity (flags live in modules/k3s-net.nix) ===
   custom.k3sNet = {
     autoNodeIp = true;
-    nodeLabels = ["workload-type=general" "node.longhorn.io/create-default-disk=true"];
+    # host-role=system marks NixOS-managed always-on hosts eligible for
+    # hostNetwork pods with LAN ports (see argo docs/music-assistant.md).
+    nodeLabels = ["workload-type=general" "node.longhorn.io/create-default-disk=true" "host-role=system"];
+  };
+
+  # Kubelet defaults to maxPods=110. big carries most of the cluster's pods
+  # and was sitting at the cap. Its pod CIDR is 10.42.4.0/24 (~253 usable
+  # addresses), so 250 is the practical ceiling without widening the node
+  # CIDR; going higher needs a larger node-cidr-mask-size-ipv4 and a node
+  # re-registration, not just a kubelet bump.
+  services.k3s.extraKubeletConfig = {
+    maxPods = 250;
   };
 
   # Firewall — k3s ports
   networking.firewall.allowedTCPPorts = [
     10250 # kubelet
+    # Music Assistant hostNetwork (remove when MA moves to a dedicated Pi;
+    # see argo docs/music-assistant.md).
+    8095 # music-assistant web/API
+    8097 # music-assistant streamserver
+    8927 # music-assistant Sendspin server
+    51593 # music-assistant Spotify Connect pairing
   ];
   networking.firewall.allowedUDPPorts = [
     5540 # matter-server (hostNetwork pod)

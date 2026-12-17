@@ -11,14 +11,22 @@ recordings and remote-desktop sessions do not. All of it lives in `nixos/home.ni
 | TeamSpeak 3 | window, `class = "TeamSpeak 3"` |
 | Discord, Vesktop | window, `class = "^([Dd]iscord|[Vv]esktop)$"` |
 | Obsidian | window, `class = "^[Oo]bsidian$"` |
+| Fluxer | window, `class = "^(app\\.fluxer\\.FluxerDesktop|fluxer(-bin)?)$"` |
 | Bitwarden vault (pop-out window or a Firefox window whose title starts with `Bitwarden`) | window, `class = "^firefox$"`, `title = "^Bitwarden"` |
 | Notification toasts, control centre / panel, attached panel, window switcher, overview launcher | layer, `namespace = "^noctalia-(notification|panel|attached-panel|window-switcher|overview-launcher)$"` (rule `noctalia-share-privacy`) |
 
 The bar (`noctalia-bar-*`) is intentionally left visible. The layer namespaces come from
 Noctalia's own sources — a new surface type needs its namespace added here or it is captured.
 
-`no_screen_share` is compositor-side and filters **every** wlr-screencopy client: the luminous
-portal that serves Discord and RustDesk, `grim`, `wf-recorder`, and Noctalia's own capture. The
+Fluxer's row needed measuring rather than copying from the package: the desktop entry promises
+`StartupWMClass=app.fluxer.FluxerDesktop`, and the running client reports exactly that, so the
+nixpkgs bwrap wrapper does not rewrite the app_id (checked on arch 2026-12-12 with
+`hyprctl -j clients`). The rule also accepts `fluxer` and `fluxer-bin` for a binary started
+outside the packaged entry. macOS has no equivalent — the `fluxer` cask there can only be kept
+out of a capture by the app itself.
+
+`no_screen_share` is compositor-side and filters **every** screencopy client:
+xdg-desktop-portal-hyprland (Fluxer, Discord), `grim`, `wf-recorder`, and Noctalia's own capture. The
 window itself is untouched locally and in normal use; only a capture reveals the black box.
 
 ## Screenshots see through it
@@ -26,8 +34,8 @@ window itself is untouched locally and in normal use; only a capture reveals the
 `screenshot-visible` wraps Noctalia's captures (the `screenshot-region` binds call it instead of
 `noctalia msg` directly). It does one of two things:
 
-- **A capture is already running** — a portal share (luminous publishes a PipeWire node with
-  `node.name = "wayshot-screenshot"`, see `pipewirethread.rs`) or a local `wf-recorder` run (what
+- **A capture is already running** — a portal share (xdg-desktop-portal-hyprland publishes a
+  PipeWire node named `xdph-streaming-<id>`, see `src/portals/Screencopy.cpp`) or a local `wf-recorder` run (what
   `screenrec` starts) — so it keeps the blackout, tells you, and takes the capture anyway with the
   black boxes intact. Lifting it here would push the private windows into the live share for as
   long as Noctalia's overlay stayed open.
@@ -39,7 +47,7 @@ window itself is untouched locally and in normal use; only a capture reveals the
 
 Caveats:
 
-- The share check is tied to the ScreenCast backend. If `ScreenCast` ever moves off luminous the
+- The share check is tied to the ScreenCast backend. If `ScreenCast` ever moves off xdg-desktop-portal-hyprland the
   node name changes and the guard fails open (the `wf-recorder` check keeps working). Changing the
   backend means re-checking this script.
 - Layer props are not dispatchable at runtime, so a *screenshot* taken while a toast is on screen
@@ -68,19 +76,28 @@ next time it is opened.
 
 ## Interaction with the firejail sandbox
 
-The Firefox/Chromium firejail wrappers do not currently apply to interactive launches (they are
-shadowed by the home-manager profile — card #3325). If they are ever made authoritative, their
-profiles must allow `org.freedesktop.portal.Desktop`, or screen share and portal dialogs break
-exactly as Discord's did before #104 — see [remote-desktop.md](remote-desktop.md).
+Desktop launches of Firefox **are** jailed: `/run/current-system/sw/bin/firefox` is a
+`firejail-wrapped-binaries` wrapper, and a running browser's argv is
+`firejail --profile=…/firefox.profile -- …/firefox` (verified 2026-12-12 on arch). A `firefox`
+typed in a terminal may resolve to the home-manager package instead, which is the earlier
+"shadowed by the profile" reading (card #3325).
+
+The stock profile's `dbus-user filter` hides the whole desktop portal from the jail — measured the
+same day: 8 portal services on the session bus outside it, 0 inside. Everything Firefox hands to
+another application goes through `org.freedesktop.portal.Desktop`, so `xdg-open` silently did
+nothing, which is how Fluxer's desktop sign-in hung on "logging in": its page returns the session
+with `location.assign("fluxer://handoff?code=…&grant=…")` and that link never left the jail.
+`nixos/firejail-desktop.nix` now passes `--dbus-user.talk=org.freedesktop.portal.Desktop` for
+Firefox, as `discord` already did for screen share (#104).
 
 ## Checking it
 
 ```
 # which windows carry the blackout right now
-hyprctl -j clients | jq -r '.[] | select(.class|test("^(TeamSpeak 3|[Dd]iscord|[Vv]desktop|[Oo]bsidian)$")) | "\(.class)\t\(.title)"'
+hyprctl -j clients | jq -r '.[] | select(.class|test("^(TeamSpeak 3|[Dd]iscord|[Vv]desktop|[Oo]bsidian|app\\.fluxer\\.FluxerDesktop|fluxer(-bin)?)$")) | "\(.class)\t\(.title)"'
 
 # is a portal share live?
-pw-dump | jq -e 'any(.[]; .info?.props?["node.name"]? == "wayshot-screenshot")'
+pw-dump | jq -e 'any(.[]; ((.info?.props?["node.name"]? // "") | startswith("xdph-streaming-")))'
 
 # during a share: take a region screenshot; it keeps the black boxes and says so
 ```

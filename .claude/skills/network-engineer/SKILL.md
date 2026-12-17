@@ -56,7 +56,10 @@ Serial list is in `topology.md`.
 192.168.6.0/24   MetalLB v4 pool — not a bridge subnet
 192.168.88.0/24  factory-default escape hatch (MikroTik default config)
 fd00:1::/64      node ULA, stateful DHCPv6
-fd00:6::/64      MetalLB v6 pool
+fd00:6::/64      MetalLB v6 pool (LAN-only VIPs)
+2600:4040:25fc:8df0::/60  routed to the MikroTik by a CR1000B static route (since 2026-12-12):
+  8df0::/64      LAN GUA, SLAAC from a static nd prefix; v6-routed-prefix-guard deprecates it on renumber
+  8df1::/64      public MetalLB v6 VIPs (traefik ::6, ts-voice ::15, rots-prod ::32); no NAT66
 10.42.0.0/16     k3s pods (v6 fd42:42:42::/56), flannel route on every node
 10.43.0.0/16     k3s services (v6 fd42:42:43::/112)
 10.66.0.0/24     MacBook cable, host-local on arch/office (nixos/modules/macbook-link.nix)

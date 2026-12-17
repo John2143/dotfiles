@@ -11,12 +11,12 @@ tmux new-window 'btop'
 tmux rename-window 'btop'
 
 sleep 0.1
-tmux new-window 'steam'
+tmux new-window 'systemd-run --user --scope --slice=app.slice -- steam'
 tmux rename-window 'steam'
 
 if test "$HOST" = "arch"
     sleep 0.1
-    tmux new-window 'monerod --block-sync-size 100 --data-dir /mnt/monero/monero/ --max-concurrency 4 --db-sync-mode=safe:sync'
+    tmux new-window 'systemd-run --user --scope --slice=app.slice -- monerod --block-sync-size 100 --data-dir /mnt/monero/monero/ --max-concurrency 4 --db-sync-mode=safe:sync'
     tmux rename-window 'monero'
 end
 

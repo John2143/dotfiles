@@ -12,9 +12,19 @@
     enable = true;
 
     wrappedBinaries = {
+      # The stock profile's `dbus-user filter` hides the whole desktop portal
+      # from the sandboxed browser (measured 2026-12-12: 8 portal services on
+      # the session bus outside the jail, 0 inside it). Anything Firefox hands
+      # to another app goes through org.freedesktop.portal.Desktop, so with the
+      # portal invisible `xdg-open` does nothing and the launch dies silently.
+      # Fluxer's desktop sign-in is the case that exposed it: its web page
+      # returns the session with `location.assign("fluxer://handoff?code=…&grant=…")`,
+      # the link never left the jail, and the app sat on "logging in" polling a
+      # handoff code forever. Same permission Discord needed for screen share.
       firefox = {
         executable = "${pkgs.firefox}/bin/firefox";
         profile = "${pkgs.firejail}/etc/firejail/firefox.profile";
+        extraArgs = ["--dbus-user.talk=org.freedesktop.portal.Desktop"];
       };
 
       # If chromium fails to start ("Failed to move to new namespace" /

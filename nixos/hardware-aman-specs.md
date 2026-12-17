@@ -1,64 +1,57 @@
 # Hardware Specs: aman
 
-**Generated:** 2026-05-06T05:58:26Z
+**Generated:** 2026-05-06T05:58:26Z · **Corrected:** 2026-12-17 (board, CPU, storage, OS; original was collected before the Pi was identified)
 
 ## System Overview
 
 | Field | Value |
 |---|---|
 | Hostname | aman |
-| OS | NixOS 26.05 (Yarara) |
-| Kernel | 6.18.24 aarch64 |
-| Platform | Likely Raspberry Pi 4 Model B (4GB variant) |
+| OS | NixOS 27.05 (Axolotl) `27.05.20261209.a349d4b` |
+| Kernel | 6.18.67 aarch64 |
+| Platform | Raspberry Pi 3 Model B Plus Rev 1.3 (BCM2837, 1 GB) |
 
 ## CPU
 
 | Field | Value |
 |---|---|
-| Model | ARM Cortex-A72 |
+| Model | ARM Cortex-A53 (4×, BCM2837) |
 | Architecture | aarch64 |
-| Cores | 4 (1 thread per core) |
-| Clusters | 1 (4 cores per cluster) |
-| Max Frequency | 1.5 GHz |
-| Min Frequency | 600 MHz |
-| L1d Cache | 128 KiB (4 instances) |
-| L1i Cache | 192 KiB (4 instances) |
-| L2 Cache | 1 MiB (1 instance) |
-| Stepping | r0p3 |
-| Flags | fp asimd evtstrm crc32 cpuid |
+| Cores | 4 |
+| Max Frequency | 1.4 GHz |
 
 ## Memory
 
 | Type | Size |
 |---|---|
-| RAM | 3.7 GiB |
-| Swap | None |
+| RAM | 1 GiB (861 MiB usable) |
+| Swap | zram only (430 MiB); no swapfile in the SD image, the 4 GiB `/swapfile` returns on first deploy |
 
 ## Storage
 
 | Device | Size | Type | Filesystem | Mount |
 |---|---|---|---|---|
-| mmcblk0 | 238 GB | SD Card (ID: SD256_0xdebacbba) | | |
-| mmcblk0p1 | 30 MB | partition | vfat | (boot) |
-| mmcblk0p2 | 238 GB | partition | ext4 | / |
+| mmcblk0 | 29.8 GiB | SD card (32 GB) | | |
+| mmcblk0p1 | 30 MB | firmware/boot partition (unmanaged) | vfat | `/boot` |
+| mmcblk0p2 | 29.8 GiB | root (grown on first boot) | ext4 | `/` |
 
 ## GPU
 
-**VideoCore VI** (integrated in BCM2711)
+**VideoCore IV** (integrated in BCM2837)
 
 ## Network
 
-- Gigabit Ethernet (onboard BCM54213PE)
-- WiFi (onboard)
+- Ethernet: Microchip LAN78xx over USB (`enu1u1u1`, 1 Gbps link once on the mainline DTB)
+- WiFi: Broadcom BCM43455 (`wlan0`, down)
+- Tailscale (`tailscale0`), Avahi with reflector enabled
 
 ## USB
 
-- Bus 001: USB 2.0 (VIA Labs hub)
-- Bus 002: USB 3.0 root hub
+- Single USB 2.0 root hub (the Ethernet controller sits on it)
 
 ## Notes
 
-- Mullvad VPN exit node (offers exit node on Tailscale)
-- Avahi reflector enabled
-- Tailscale connected
-- No DMI data (ARM platform)
+- **Not** a Mullvad host: `mullvad.nix` was dropped in #172. Blank slate, being considered as the LAN DNS reflector (`services.resolved` with DNS-over-TLS is configured per host but not a LAN-wide forwarder).
+- Boots the mainline DTB (`broadcom/bcm2837-rpi-3-b-plus.dtb` via `FDTDIR`); the firmware's vendor DTB leaves the USB controller unbound on the mainline kernel, killing Ethernet.
+- SD image built from `nix build .#images.aman-sd`; first boot grows the partition by reading sysfs (not lsblk) and the image ships without a swapfile.
+- No DMI data (ARM platform).

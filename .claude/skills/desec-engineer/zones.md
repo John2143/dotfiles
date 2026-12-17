@@ -5,10 +5,10 @@ sinks: the ddns-owned home WAN IP, or `174.138.108.28` (DigitalOcean, static, wr
 
 | Zone | Apex / wildcard | Owner | Consumers |
 |---|---|---|---|
-| john2143.com | `@` A + `*` A → home | ddns | home edge; Google MX; `*` MX → `m.2143.me` catch-all; DNS-01; LAN |
+| john2143.com | `@` A + `*` A → home; `@` + `*` AAAA → `8df1::6`; `ts` A + AAAA (`8df1::15`); `rots6` AAAA (`8df1::32`) | ddns (SRV `_ts3._udp` → `0 5 9987 ts.john2143.com.` is hand) | home edge; Google MX; `*` MX → `m.2143.me` catch-all; DNS-01; LAN |
 | 2143.me | `@` A → DO (static), `m` A → home | `m` ddns, rest hand | DO edge; self-hosted mail on `m` (Proton MX at apex); DNS-01; LAN |
 | dsstar.us | `@` A → home, `*` CNAME `john2143.com` | ddns (apex only) | `i` CNAME → 2143.me; `chess` LAN zone |
-| balabusta.homes | `@` A + `*` A → home | ddns | LAN |
+| balabusta.homes | `@` A + `*` A → home; `@` + `*` AAAA → `8df1::6` | ddns | LAN |
 | poe.sale | `@` A → DO, `*` CNAME `john2143.com` | hand | `how.poe.sale`; DNS-01 |
 | 9s.pics | `*` CNAME `2143.me`, **no apex A or NS** | hand | DO cluster (`2143-59s`), HTTP-01 |
 | aross.studio | second account, token `desec-aross-studio-token` | hand | cert-manager only; LAN |
@@ -16,6 +16,13 @@ sinks: the ddns-owned home WAN IP, or `174.138.108.28` (DigitalOcean, static, wr
 `listen`, `anni`, `timestone.2143.me`, `prod.john2143.com` and `i.dsstar.us` CNAME into the DO apex;
 `*.dsstar.us` and `*.poe.sale` CNAME into `john2143.com`. An apex
 write on either sink therefore moves a lot of names.
+
+**IPv6 (since 2026-12-12).** `8df1::X` above is `2600:4040:25fc:8df1::X`, a MetalLB VIP on the
+routed /60, not the WAN address. The ddns CronJob writes those AAAA from constants
+(`V6_INGRESS`, `V6_TS`, `V6_ROTS`) and only while its IPv6 egress is inside
+`2600:4040:25fc:8d00::/56`; outside it, it alerts "prefix renumbered" and leaves AAAA alone
+(runbook: `argo/docs/network-edge.md`, `### Renumber runbook`). The explicit `ts` and
+`_ts3._udp` names shadow the zone wildcard (including `*` MX) for those labels — accepted.
 
 ## Drift, verified 2026-11-07
 
