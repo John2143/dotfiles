@@ -25,8 +25,8 @@ nixpkgs bwrap wrapper does not rewrite the app_id (checked on arch 2026-12-12 wi
 outside the packaged entry. macOS has no equivalent — the `fluxer` cask there can only be kept
 out of a capture by the app itself.
 
-`no_screen_share` is compositor-side and filters **every** wlr-screencopy client: the luminous
-portal that serves Discord and RustDesk, `grim`, `wf-recorder`, and Noctalia's own capture. The
+`no_screen_share` is compositor-side and filters **every** screencopy client:
+xdg-desktop-portal-hyprland (Fluxer, Discord), `grim`, `wf-recorder`, and Noctalia's own capture. The
 window itself is untouched locally and in normal use; only a capture reveals the black box.
 
 ## Screenshots see through it
@@ -34,8 +34,8 @@ window itself is untouched locally and in normal use; only a capture reveals the
 `screenshot-visible` wraps Noctalia's captures (the `screenshot-region` binds call it instead of
 `noctalia msg` directly). It does one of two things:
 
-- **A capture is already running** — a portal share (luminous publishes a PipeWire node with
-  `node.name = "wayshot-screenshot"`, see `pipewirethread.rs`) or a local `wf-recorder` run (what
+- **A capture is already running** — a portal share (xdg-desktop-portal-hyprland publishes a
+  PipeWire node named `xdph-streaming-<id>`, see `src/portals/Screencopy.cpp`) or a local `wf-recorder` run (what
   `screenrec` starts) — so it keeps the blackout, tells you, and takes the capture anyway with the
   black boxes intact. Lifting it here would push the private windows into the live share for as
   long as Noctalia's overlay stayed open.
@@ -47,7 +47,7 @@ window itself is untouched locally and in normal use; only a capture reveals the
 
 Caveats:
 
-- The share check is tied to the ScreenCast backend. If `ScreenCast` ever moves off luminous the
+- The share check is tied to the ScreenCast backend. If `ScreenCast` ever moves off xdg-desktop-portal-hyprland the
   node name changes and the guard fails open (the `wf-recorder` check keeps working). Changing the
   backend means re-checking this script.
 - Layer props are not dispatchable at runtime, so a *screenshot* taken while a toast is on screen
@@ -88,8 +88,7 @@ another application goes through `org.freedesktop.portal.Desktop`, so `xdg-open`
 nothing, which is how Fluxer's desktop sign-in hung on "logging in": its page returns the session
 with `location.assign("fluxer://handoff?code=…&grant=…")` and that link never left the jail.
 `nixos/firejail-desktop.nix` now passes `--dbus-user.talk=org.freedesktop.portal.Desktop` for
-Firefox, as `discord` already did for screen share (#104) — see
-[remote-desktop.md](remote-desktop.md).
+Firefox, as `discord` already did for screen share (#104).
 
 ## Checking it
 
@@ -98,7 +97,7 @@ Firefox, as `discord` already did for screen share (#104) — see
 hyprctl -j clients | jq -r '.[] | select(.class|test("^(TeamSpeak 3|[Dd]iscord|[Vv]desktop|[Oo]bsidian|app\\.fluxer\\.FluxerDesktop|fluxer(-bin)?)$")) | "\(.class)\t\(.title)"'
 
 # is a portal share live?
-pw-dump | jq -e 'any(.[]; .info?.props?["node.name"]? == "wayshot-screenshot")'
+pw-dump | jq -e 'any(.[]; ((.info?.props?["node.name"]? // "") | startswith("xdph-streaming-")))'
 
 # during a share: take a region screenshot; it keeps the black boxes and says so
 ```
