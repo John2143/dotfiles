@@ -209,6 +209,14 @@ in {
           # more tail top htop irssi weechat mutt) comes back, which restores the
           # nvim pane and nothing else here. omp and bun are deliberately absent —
           # agents and dev servers are resumed by hand, not re-launched by a config.
+          #
+          # OMP agents do come back, through hooks rather than a recorded pane
+          # command: `record` writes each agent pane's session file on every save
+          # (continuum saves every 5 min), and `resume` sends `omp --resume <file>`
+          # into the panes resurrect recreated. Panes that were plain shells had no
+          # start command to replay, hence the mapping. See scripts/omp-tmux.sh.
+          set -g @resurrect-hook-post-save-all '${pkgs.bash}/bin/bash ${../scripts/omp-tmux.sh} record >/dev/null 2>&1'
+          set -g @resurrect-hook-post-restore-all 'nohup ${pkgs.bash}/bin/bash ${../scripts/omp-tmux.sh} resume >/dev/null 2>&1 &'
         '';
       }
       {
