@@ -217,6 +217,11 @@ in {
           # Restore on server start (the default is off) and save every 5 minutes.
           set -g @continuum-restore 'on'
           set -g @continuum-save-interval '5'
+          # Must be set here, before continuum's run-shell: continuum saves only
+          # through a `#(continuum_save.sh)` interpolation that it prepends to
+          # status-right at load. Setting it from .tmux.conf instead (emitted after
+          # every plugin) clobbered that interpolation and stopped auto-save.
+          set -g status-right '#{battery_status_bg} #{battery_icon} #{battery_percentage} #{battery_remain} | %H:%M:%S %a %y-%b-%d '
         '';
       }
       # set -g @plugin 'tmux-plugins/tmux-sensible'
