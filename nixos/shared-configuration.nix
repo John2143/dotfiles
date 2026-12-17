@@ -263,8 +263,7 @@ in {
       # /etc/xdg first: setting this variable at all disables the implicit
       # /etc/xdg default, and system-level configs live there — including
       # /etc/xdg/xdg-desktop-portal/hyprland-portals.conf, without which the
-      # portal ignores its own routing and ScreenCast/RemoteDesktop never reach
-      # luminous (found 2026-11-24, remote-desktop.nix).
+      # portal frontend does not honour its own routing (found 2026-11-24).
       "XDG_CONFIG_DIRS=/etc/xdg:/home/%u/.local/share/flatpak/exports/etc/xdg:/var/lib/flatpak/exports/etc/xdg:/run/current-system/sw/etc/xdg"
       "XDG_RUNTIME_DIR=/run/user/%U"
     ];

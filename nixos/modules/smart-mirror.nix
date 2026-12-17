@@ -250,8 +250,7 @@ in {
     # wayvnc listens on loopback only; the sole way in is `rd mirror`, an SSH
     # tunnel whose host key is pinned in nixos/rustdesk-tunnel.nix. No VNC
     # password is set, deliberately: the only scheme macOS Screen Sharing
-    # accepts is DES, and that secret cannot live in the nix store. Same shape
-    # as the RustDesk whitelist rule — SSH is the gate.
+    # accepts is DES, and that secret cannot live in the nix store. SSH is the gate.
     environment.etc."wayvnc/config".text = ''
       address=127.0.0.1
       port=5900

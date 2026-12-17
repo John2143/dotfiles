@@ -28,9 +28,10 @@
     '';
   };
 
-  # Bound Hyprland's log, which is a firehose whenever a screencast is live: luminous
-  # drives wlr-screencopy per frame (measured 2026-12-13: ~113 capture sessions/s while
-  # DP-3 was shared) and Hyprland writes five DEBUG lines for each, ~56 KiB/s.
+  # Bound Hyprland's log, which is a firehose whenever a screencast is live
+  # (xdg-desktop-portal-hyprland, Fluxer/Discord). The portal used until 2026-12-14 opened
+  # a capture session per frame (measured 2026-12-13: ~113 sessions/s while DP-3 was
+  # shared) and Hyprland writes five DEBUG lines for each, ~56 KiB/s.
   # Hyprland opens the log WITHOUT O_APPEND and keeps its fd, so truncating the file in
   # place frees the tmpfs pages while the writer's offset keeps climbing: the file turns
   # sparse and `st_size` reads as gigabytes, while `du` (allocated) is the number the cap
@@ -77,7 +78,9 @@
     text = ''
       state="''${XDG_RUNTIME_DIR:-/run/user/$(id -u)}/hyprland-watchdog.fails"
       max="''${HYPRLAND_WATCHDOG_FAILS:-3}"
-      pid="$(pgrep -x Hyprland)" || true
+      # The nixpkgs wrapper renames the process to .Hyprland-wrapp (comm is cut to 15 chars);
+      # -n picks the newest when a dead session's compositor lingers.
+      pid="$(pgrep -n -u "$(id -u)" -x 'Hyprland|\.Hyprland-wrapp')" || true
       # No compositor at all: nothing to watch, and a kill would be a no-op.
       if [ -z "''${pid:-}" ]; then rm -f "$state"; exit 0; fi
       # hyprctl needs the instance signature, which the user manager carries. Fall back to
@@ -162,11 +165,11 @@
         hyprctl -j layers | jq -e '[.. | .namespace? // empty | select(test("^noctalia-(screenshot-region|annotate)$"))] | any' >/dev/null
       }
 
-      # A live capture is either a portal screencast (luminous publishes a Video/Source
-      # node named wayshot-screenshot, pipewirethread.rs) or a local wf-recorder run
-      # (screenrec). This script's own capture has not started yet.
+      # A live capture is either a portal screencast (xdg-desktop-portal-hyprland publishes
+      # a PipeWire node named xdph-streaming-<id>, src/portals/Screencopy.cpp:1325) or a
+      # local wf-recorder run (screenrec). This script's own capture has not started yet.
       capturing() {
-        pw-dump 2>/dev/null | jq -e 'any(.[]; (.info?.props?["node.name"]? // "") == "wayshot-screenshot")' >/dev/null && return 0
+        pw-dump 2>/dev/null | jq -e 'any(.[]; ((.info?.props?["node.name"]? // "") | startswith("xdph-streaming-")))' >/dev/null && return 0
         pgrep -x wf-recorder >/dev/null 2>&1 && return 0
         return 1
       }
@@ -456,7 +459,7 @@ in {
 
     settings = {
       # ---- Locals (Lua variables) ----
-      terminal = { _var = "alacritty"; };
+      terminal = { _var = (if compName == "arch" then "systemd-run --user --scope --slice=terminal.slice -- alacritty" else "alacritty"); };
       fileManager = { _var = "dolphin"; };
       menu = { _var = "noctalia msg panel-toggle launcher"; };
       mainMod = { _var = "SUPER"; };
@@ -495,7 +498,9 @@ in {
       # ---- Main config (hl.config) ----
       config = {
         debug = {
-          disable_logs = false;
+          # Off: the log costs CPU per captured frame during a share, and the watchdog's
+          # cores are the diagnostic now. hyprland-log-cap stays as a backstop.
+          disable_logs = true;
         };
 
         general = {
@@ -606,7 +611,7 @@ in {
         # PoE trading overlays, old and new fork (hide)
         { match = { class = "^(awakened-poe-trade|exiled-exchange-2)$"; }; no_anim = true; no_focus = true; no_blur = true; no_initial_focus = true; }
         # Screen-share privacy: Hyprland paints black rectangles over these windows in
-        # every capture (wlr-screencopy -- what xdg-desktop-portal-luminous uses -- and
+        # every capture (wlr-screencopy -- what xdg-desktop-portal-hyprland uses -- and
         # ext-image-capture), while the local compositor keeps drawing them normally.
         # Captures taken with wlr-screencopy, hyprcap among them, are filtered too.
         # Add an app by class here to keep it out of every screen share.
@@ -797,7 +802,7 @@ in {
             hl.exec_cmd("fish -c \"if test -f ~/dotfiles/.config/startup.fish; tmux new-session -d; sleep 1; fish ~/dotfiles/.config/startup.fish; end\"")
         '' + ''
             hl.exec_cmd("fish ~/.xprofile.fish")
-            hl.exec_cmd("voxtype daemon")
+            hl.exec_cmd("systemd-run --user --scope --slice=app.slice -- voxtype daemon")
           end
         ''))]; }
       ];
@@ -818,6 +823,14 @@ in {
 
   xdg.configFile = {
     "alacritty/alacritty.toml".source = config.lib.file.mkOutOfStoreSymlink ../.config/alacritty/alacritty.toml;
+
+    # xdph defaults to 120; DP-3 runs at 240 and Hyprland's cost scales with capture rate.
+    # Upstream xdph#440: the stream can still deliver up to ~2x this.
+    "hypr/xdph.conf".text = ''
+      screencopy {
+          max_fps = 60
+      }
+    '';
     #"get_mullvad.fish".source = config.lib.file.mkOutOfStoreSymlink ../.config/get_mullvad.fish;
 
     "focussed-vol-adjust.sh".source =
