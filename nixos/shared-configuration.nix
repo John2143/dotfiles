@@ -191,8 +191,12 @@ in {
     enable = true;
     style = "slight";
   };
+  # A default, not a fact: the stripe order is a property of the panel, and the
+  # kernel does not report it (panel-raspberrypi-touchscreen.c never sets
+  # display_info.subpixel_order, so DRM says SUBPIXEL_UNKNOWN). Hosts whose
+  # panel differs override this; term's does.
   fonts.fontconfig.subpixel = {
-    rgba = "rgb";
+    rgba = lib.mkDefault "rgb";
     lcdfilter = "default";
   };
 
@@ -366,7 +370,13 @@ in {
   };
   # Restarting bluetoothd re-powers both controllers; this makes the oneshot
   # run again each time instead of only once at boot.
-  systemd.services.bluetooth.wants = ["bluetooth-hci1-off.service"];
+  # Gated: without hardware.bluetooth.enable there is no packaged
+  # bluetooth.service providing ExecStart=, so adding Wants= to it would leave
+  # an ExecStart-less unit that systemd refuses ("bad-setting") — the unit then
+  # never starts at all.
+  systemd.services.bluetooth.wants = lib.mkIf config.hardware.bluetooth.enable [
+    "bluetooth-hci1-off.service"
+  ];
 
   #systemd.timers."kdeconnect-refresh" = {
   #wantedBy = [ "timers.target" ];
