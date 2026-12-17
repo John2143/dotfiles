@@ -1,0 +1,33 @@
+// Official Raspberry Pi 7" DSI touchscreen via the firmware touch buffer.
+//
+// The panel's touch controller (EDT FT5506 at i2c-10 0x38) has no interrupt
+// line: the VideoCore firmware polls it. The mainline edt_ft5x06 driver
+// requires an IRQ, so the vc4-kms-dsi-7inch overlay's ts@38 node fails to
+// probe with request_irq(0) -EINVAL and there is no touch input.
+//
+// This node binds mainline's raspberrypi-ts driver (raspberrypi,firmware-ts),
+// which polls the firmware's shared-memory touch buffer. It pairs with
+// `dtoverlay=vc4-kms-dsi-7inch,disable_touch` in config.txt to drop the
+// dead i2c node.
+//
+// Compile with: dtc -@ -I dts -O dtb -o term-rpi-7inch-fwts.dtbo term-rpi-7inch-fwts.dts
+
+/dts-v1/;
+/plugin/;
+
+/ {
+	compatible = "brcm,bcm2835";
+
+	fragment@0 {
+		target-path = "/soc/firmware";
+		__overlay__ {
+			ts_fw: touchscreen {
+				compatible = "raspberrypi,firmware-ts";
+				touchscreen-size-x = <800>;
+				touchscreen-size-y = <480>;
+				touchscreen-inverted-x;
+				touchscreen-inverted-y;
+			};
+		};
+	};
+};

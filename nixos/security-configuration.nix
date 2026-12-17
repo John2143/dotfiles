@@ -45,13 +45,18 @@
     # NixOS does not manage the firmware partition (/dev/mmcblk0p1). Its
     # [all] section ends with, in this order:
     #   dtoverlay=vc4-kms-v3d,noaudio
-    #   dtoverlay=vc4-kms-dsi-7inch
+    #   dtoverlay=vc4-kms-dsi-7inch,disable_touch
     #   dtoverlay=rpi-7inch-mainline-panel
+    #   dtoverlay=term-rpi-7inch-fwts
     # and overlays/ holds overlay_map.dtb, vc4-kms-v3d{,-pi4}.dtbo and
     # vc4-kms-dsi-7inch.dtbo from pkgs.raspberrypifw, plus
-    # rpi-7inch-mainline-panel.dtbo compiled from
-    # ./term-rpi-7inch-mainline-panel.dts (dtc -@). The original is
-    # config.txt.bak. `noaudio` is required: on this mainline kernel HDMI
+    # rpi-7inch-mainline-panel.dtbo and term-rpi-7inch-fwts.dtbo compiled
+    # from ./term-rpi-7inch-mainline-panel.dts and
+    # ./term-rpi-7inch-fwts.dts (dtc -@). `disable_touch` drops the overlay's
+    # i2c ts@38 node: the official panel's touch controller has no IRQ, so
+    # edt_ft5x06 cannot probe; the firmware polls the controller instead and
+    # the fwts overlay binds mainline's raspberrypi-ts driver to that buffer.
+    # The original is config.txt.bak. `noaudio` is required: on this mainline kernel HDMI
     # audio defers forever (-517), vc4's bind loops, the DSI bridge never
     # attaches, and the looping driver hangs shutdown until the 10-minute
     # reboot watchdog fires.
