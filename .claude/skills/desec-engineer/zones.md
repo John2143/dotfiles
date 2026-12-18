@@ -11,7 +11,7 @@ sinks: the ddns-owned home WAN IP, or `174.138.108.28` (DigitalOcean, static, wr
 | balabusta.homes | `@` A + `*` A → home; `@` + `*` AAAA → `8df1::6` | ddns | LAN |
 | poe.sale | `@` A → DO, `*` CNAME `john2143.com` | hand | `how.poe.sale`; DNS-01 |
 | 9s.pics | `*` CNAME `2143.me`, **no apex A or NS** | hand | DO cluster (`2143-59s`), HTTP-01 |
-| sunspot.pet | **empty — created 2026-12-18; NS/DS not yet switched from Porkbun parking** | hand | planned Sunspot store/site (nothing deployed yet) |
+| sunspot.pet | empty zone, delegated 2026-12-18 (NS+DS live, validating; no records yet) | hand | planned Sunspot store/site (nothing deployed yet) |
 | aross.studio | second account, token `desec-aross-studio-token` | hand | cert-manager only; LAN |
 
 `listen`, `anni`, `timestone.2143.me`, `prod.john2143.com` and `i.dsstar.us` CNAME into the DO apex;
