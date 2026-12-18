@@ -122,11 +122,11 @@
         "systems": "systems_2"
       },
       "locked": {
-        "lastModified": 1797465711,
-        "narHash": "sha256-Q1ATjvJN+pK5WSoK0m31IeozF1Bj72/CKhe/3Tksjs0=",
+        "lastModified": 1797534088,
+        "narHash": "sha256-cyz/nLWeRyt9jZcUzV2cZU4MLagfvnQyKjFnkc4Azb0=",
         "owner": "sadjow",
         "repo": "claude-code-nix",
-        "rev": "85c53b09f4d05f34b94749c499f33a404c49dfbd",
+        "rev": "38f4e92c45b4a8d05ca9b65ae5a55dad4ab95159",
         "type": "github"
       },
       "original": {
@@ -477,11 +477,11 @@
     },
     "nixpkgs-master": {
       "locked": {
-        "lastModified": 1797524491,
-        "narHash": "sha256-+NiHAB64y+h27+JzgNjRezXEo6e2TDYQJOsWNKoSV4c=",
+        "lastModified": 1797564903,
+        "narHash": "sha256-DEs2JB040D7tkCAMyoe3fz13kx2ZxMphZAK7TYRxaqI=",
         "owner": "NixOS",
         "repo": "nixpkgs",
-        "rev": "294bdf740d1e4c8bcdbbf354c798dbaff0b455da",
+        "rev": "fc1401ee23b33c6c6d8dd7d306c6060eaba0cc0b",
         "type": "github"
       },
       "original": {
@@ -629,11 +629,11 @@
         "rust-overlay": "rust-overlay"
       },
       "locked": {
-        "lastModified": 1797499442,
-        "narHash": "sha256-QHvagmtDtGKVkuWO+tCNQrVdrtfo2Q3HFAIoP4X9B4Y=",
+        "lastModified": 1797567256,
+        "narHash": "sha256-tfr6mCdIOFZ5GLdUdjP9RyRpEdCUITsvnKTkJbW3bRc=",
         "owner": "John2143",
         "repo": "oh-my-pi",
-        "rev": "357f1342b99aa663015354cd7495fc154cb46e57",
+        "rev": "24d16631db24189748e7c29f1b286cd4f6aace2c",
         "type": "github"
       },
       "original": {
