@@ -101,6 +101,13 @@
 
   networking.hostName = "office"; # Define your hostname.
   networking.networkmanager.enable = true; # Easiest to use and most distros use this by default.
+  # The Wi-Fi card (Intel 700-series CNVi) is 6 GHz capable, and the XGS serves
+  # the main SSID on 6g, but the kernel's regulatory domain defaults to 00
+  # (world), which marks 6 GHz channels unusable and leaves wlp0s20f3 on 5 GHz
+  # ch 40. This nixpkgs has no networking.wireless.regulatoryDomain option and
+  # the cfg80211 sysfs parameter is read-only, so set it on the command line;
+  # it is read when cfg80211 loads, i.e. it takes effect at the next boot.
+  boot.kernelParams = ["cfg80211.ieee80211_regdom=US"];
   # The k3s API VIP (192.168.5.10) is announced by MetalLB over BGP only, so a
   # direct on-link ARP for it from wifi goes unanswered and the agent cannot
   # join. Send it via the router, which has the BGP route.
