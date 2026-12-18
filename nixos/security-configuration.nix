@@ -57,10 +57,10 @@
     #   dtoverlay=vc4-kms-v3d,noaudio
     #   dtoverlay=vc4-kms-dsi-7inch,disable_touch
     #   dtoverlay=rpi-7inch-mainline-panel
-    #   dtoverlay=term-rpi-7inch-fwts
+    #   dtoverlay=fwts-overlay
     # and overlays/ holds overlay_map.dtb, vc4-kms-v3d{,-pi4}.dtbo and
     # vc4-kms-dsi-7inch.dtbo from pkgs.raspberrypifw, plus
-    # rpi-7inch-mainline-panel.dtbo and term-rpi-7inch-fwts.dtbo compiled
+    # rpi-7inch-mainline-panel.dtbo and fwts-overlay.dtbo compiled
     # from ./term-rpi-7inch-mainline-panel.dts and
     # ./term-rpi-7inch-fwts.dts (dtc -@). `disable_touch` drops the overlay's
     # i2c ts@38 node: the official panel's touch controller has no IRQ, so
