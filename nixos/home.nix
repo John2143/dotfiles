@@ -83,13 +83,22 @@
       pid="$(pgrep -n -u "$(id -u)" -x 'Hyprland|\.Hyprland-wrapp')" || true
       # No compositor at all: nothing to watch, and a kill would be a no-op.
       if [ -z "''${pid:-}" ]; then rm -f "$state"; exit 0; fi
-      # hyprctl needs the instance signature, which the user manager carries. Fall back to
-      # the live socket's directory; with neither, stay out of the way rather than guess.
-      sig="''${HYPRLAND_INSTANCE_SIGNATURE:-}"
-      if [ -z "$sig" ]; then
-        dir="$(find "''${XDG_RUNTIME_DIR:-/run/user/$(id -u)}"/hypr -maxdepth 1 -name .socket.sock -printf '%T@ %h\n' 2>/dev/null | sort -rn | head -1 | cut -d' ' -f2)"
-        if [ -n "''${dir:-}" ]; then sig="$(basename "$dir")"; fi
-      fi
+      # hyprctl needs the instance signature. Find the live compositor's own directory
+      # by matching $pid against the first line of each hyprland.lock. The user
+      # manager's HYPRLAND_INSTANCE_SIGNATURE can still name the previous session after
+      # a compositor abort and relogin when the manager lingered (Linger=yes on office),
+      # and every check would then fail against the dead socket and abort a healthy
+      # compositor. With no matching live directory, stay out of the way rather than
+      # guess.
+      sig=""
+      for lock in "''${XDG_RUNTIME_DIR:-/run/user/$(id -u)}"/hypr/*/hyprland.lock; do
+        if [ ! -f "$lock" ]; then continue; fi
+        lpid="$(head -n 1 "$lock" 2>/dev/null || true)"
+        if [ "$lpid" = "$pid" ]; then
+          sig="$(basename "$(dirname "$lock")")"
+          break
+        fi
+      done
       if [ -z "$sig" ]; then rm -f "$state"; exit 0; fi
       if HYPRLAND_INSTANCE_SIGNATURE="$sig" timeout 10 hyprctl monitors >/dev/null 2>&1; then
         rm -f "$state"
