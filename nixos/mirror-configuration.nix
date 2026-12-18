@@ -269,6 +269,10 @@
   services.openssh.enable = true;
   users.users."john".openssh.authorizedKeys.keys = sshKeys;
 
+  # Pair a Bluetooth keyboard (the Pi 4's onboard BCM4345C0 on serial1).
+  hardware.bluetooth.enable = true;
+  hardware.bluetooth.powerOnBoot = true;
+
   security.rtkit.enable = true;
 
   # Do NOT change this value unless you have manually inspected all the changes it would make to your configuration,
