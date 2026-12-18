@@ -61,7 +61,12 @@ split horizon is not universally applied.
 
 Over IPv6 the picture is simpler (since 2026-12-12, no NAT66 or v6 hairpin): a household client
 appears as its own `2600:4040:25fc:8df0:` address, and `fd00:1::1` no longer shows up as a
-household source.
+household source. Exception: a k8s node's own requests (a browser on arch, office, …) are
+masqueraded by kube-proxy and show up as `fd42:42:42:N::` or `fd42:42:42:N::1`,
+alternating per connection, where `fd42:42:42:N::/64` is that node's pod CIDR
+(`kubectl get nodes -o custom-columns=N:.metadata.name,C:.spec.podCIDRs`; on
+2026-12-17 arch 5, big 4, closet 0, nas 3, office 1, pite 2). Read the argo
+`docs/network-edge.md` bullet "A k8s node never reaches a VIP through the router".
 
 To tell which path a specific client used, look at `ClientAddr`, not the hostname.
 
