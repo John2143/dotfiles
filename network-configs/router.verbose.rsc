@@ -1,4 +1,4 @@
-# 2026-12-13 05:30:56 by RouterOS 7.24.5
+# 2026-12-14 21:03:51 by RouterOS 7.24.5
 # software id = 7RHC-3MMG
 #
 # model = RB5009UPr+S+
@@ -582,8 +582,10 @@ add dont-require-permissions=no name=v6-routed-prefix-guard owner=admin \
     \n  :if ([:len \$wan] > 0) do={\
     \n    :local want 1h\
     \n    :if ([:find \$wan \$wanNet] != 0) do={ :set want 0s }\
-    \n    :if ([/ipv6 nd prefix get (\$np->0) preferred-lifetime] != [:totime \
-    \$want]) do={\
+    \n    # get returns a str (\"1h\"); compare as time or the set (and its lo\
+    g line) repeats every run\
+    \n    :if ([:totime [/ipv6 nd prefix get (\$np->0) preferred-lifetime]] !=\
+    \_[:totime \$want]) do={\
     \n      /ipv6 nd prefix set (\$np->0) preferred-lifetime=\$want\
     \n      :log warning (\"v6-routed-prefix-guard: WAN \" . \$wan . \" -> pre\
     ferred-lifetime \" . \$want)\
@@ -905,17 +907,17 @@ add address=192.168.5.41 comment=np2 disabled=no dynamic=no list=k8s-nodes
 add address=192.168.5.42 comment=np3 disabled=no dynamic=no list=k8s-nodes
 add address=108.56.153.222 comment="WAN IPv4, kept by script lan-hairpin" \
     disabled=no dynamic=no list=wan-public
-add address=34.197.208.236 comment=reolink.com disabled=no dynamic=no list=\
-    reolink-update
 add address=184.193.7.168 comment=reolink.com disabled=no dynamic=no list=\
+    reolink-update
+add address=34.197.208.236 comment=reolink.com disabled=no dynamic=no list=\
     reolink-update
 add address=104.18.24.250 comment=apis.reolink.com disabled=no dynamic=no \
     list=reolink-update
 add address=104.18.25.250 comment=apis.reolink.com disabled=no dynamic=no \
     list=reolink-update
-add address=104.18.31.228 comment=home-cdn.reolink.us disabled=no dynamic=no \
-    list=reolink-update
 add address=104.18.30.228 comment=home-cdn.reolink.us disabled=no dynamic=no \
+    list=reolink-update
+add address=104.18.31.228 comment=home-cdn.reolink.us disabled=no dynamic=no \
     list=reolink-update
 /ip firewall filter
 add action=accept chain=forward comment="allow inter-subnet routing" \
