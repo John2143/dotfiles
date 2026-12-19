@@ -1,7 +1,7 @@
 # wg-home exists only on the two cloud voters and carries two peers:
 #   - pite (10.97.0.1), which dials the voters and is learned from the
 #     handshake: metrics and the node-exporter scrapes.
-#   - the home router's wg-platform (10.98.0.1) on UDP 51821, which the
+#   - the home router's wg-platform (10.98.0.1) on UDP 51822, which the
 #     voters dial: the platform's path to SeaweedFS, Temporal and Typesense.
 # plat-home has no wg-home interface: it is already on the home LAN.
 {
@@ -34,7 +34,7 @@ in {
         ++ [
           {
             publicKey = homePeers.routerPeer.wgPublicKey;
-            endpoint = "${homePeers.routerPeer.endpoint}:51821";
+            endpoint = "${homePeers.routerPeer.endpoint}:${toString homePeers.routerPeer.endpointPort}";
             allowedIPs = homePeers.routerPeer.allowedIPs;
             persistentKeepalive = homePeers.routerPeer.persistentKeepalive;
           }
@@ -56,6 +56,7 @@ in {
   networking.firewall.interfaces.wg-plat.allowedTCPPorts = [2379 2380 6443 9101 10250];
   # The cloud voter's provider firewall must forward this to the node.
   networking.firewall.allowedUDPPorts = lib.optional (self.wgHomeAddress != null) 51821;
-  # Pite scrapes node-exporter across the tunnel.
-  networking.firewall.interfaces.wg-home.allowedTCPPorts = lib.optional (self.wgHomeAddress != null) 9101;
+  # Pite scrapes node-exporter across the tunnel; the home juush worker
+  # reaches the platform Mongo members on NodePorts 30017-30019.
+  networking.firewall.interfaces.wg-home.allowedTCPPorts = lib.optionals (self.wgHomeAddress != null) [9101 30017 30018 30019];
 }
