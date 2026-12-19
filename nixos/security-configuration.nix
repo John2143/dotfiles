@@ -41,6 +41,16 @@
   hardware.bluetooth.enable = true;
   hardware.bluetooth.powerOnBoot = true;
 
+  # Swap for this 1 GB Pi: zram first, then a 4 GB SD swapfile as the
+  # last-resort overflow. Same pattern as the other Pis (see
+  # remote-cli-config.nix and mirror-configuration.nix).
+  zramSwap.enable = true;
+  # Keep the ~1 GiB manual zram that was tested on term; the shared Pi default
+  # is 50% of RAM (~430 MiB on this 861 MiB board).
+  zramSwap.memoryPercent = 100;
+  boot.kernel.sysctl."vm.swappiness" = "100";
+  swapDevices = [{ device = "/swapfile"; size = 4096; }];
+
   # Use the systemd-boot EFI boot loader.;
   boot.loader = {
     grub.enable = false;
