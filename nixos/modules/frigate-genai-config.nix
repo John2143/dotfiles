@@ -95,6 +95,9 @@ let
     ps.pillow
     ps.boto3
     ps.pydantic
+    ps.opentelemetry-api
+    ps.opentelemetry-sdk
+    ps.opentelemetry-exporter-otlp-proto-http
   ]);
 
   # ── GenAI sidecar package ─────────────────────────────────────────
