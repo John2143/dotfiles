@@ -1,4 +1,4 @@
-# 2026-12-14 21:03:51 by RouterOS 7.24.5
+# 2026-12-19 19:06:11 by RouterOS 7.24.5
 # software id = 7RHC-3MMG
 #
 # model = RB5009UPr+S+
@@ -94,7 +94,7 @@ set [ find default-name=ether5 ] advertise="10M-baseT-half,10M-baseT-full,100M\
     power-cycle-ping-enabled=no !power-cycle-ping-timeout rx-flow-control=off \
     tx-flow-control=off
 /interface wireguard
-add comment="wg-platform: platform cluster" disabled=no listen-port=51821 \
+add comment="wg-platform: platform cluster" disabled=no listen-port=51822 \
     mtu=1420 name=wg-platform
 add comment="WireGuard remote access" disabled=no listen-port=51820 mtu=1420 \
     name=wg-remote
@@ -755,11 +755,11 @@ add allowed-address=10.99.0.2/32,10.244.0.0/16 client-allowed-address="" \
 add allowed-address=10.97.0.11/32 client-allowed-address="" client-endpoint=\
     "" comment="platform: plat-bos (wg-home)" disabled=no endpoint-address="" \
     endpoint-port=0 interface=wg-platform name=peer2 public-key=\
-    "FrJZVzXw2aN6NvZs2cyatvXfNkzQjem++SsvdNx+zzU="
+    "Pcx5CYlnS0X/n6yWIS439btizpxd1KSxmK20JnTYm0A="
 add allowed-address=10.97.0.12/32 client-allowed-address="" client-endpoint=\
     "" comment="platform: plat-nyc (wg-home)" disabled=no endpoint-address="" \
     endpoint-port=0 interface=wg-platform name=peer3 public-key=\
-    "PmdpJU7YIwiEc9A82Tex5YagFJ7Hwv2bXHcw6PcTfw8="
+    "OetGVz0+8HGhUnzEu+U9/ZbVlXvRikBaLLgsmptCbmU="
 /ip address
 add address=192.168.0.2/24 disabled=no interface=2GWAN network=192.168.0.0
 add address=192.168.1.1/24 disabled=no interface=bridge network=192.168.1.0
@@ -907,17 +907,17 @@ add address=192.168.5.41 comment=np2 disabled=no dynamic=no list=k8s-nodes
 add address=192.168.5.42 comment=np3 disabled=no dynamic=no list=k8s-nodes
 add address=108.56.153.222 comment="WAN IPv4, kept by script lan-hairpin" \
     disabled=no dynamic=no list=wan-public
-add address=184.193.7.168 comment=reolink.com disabled=no dynamic=no list=\
+add address=107.20.245.223 comment=reolink.com disabled=no dynamic=no list=\
     reolink-update
-add address=34.197.208.236 comment=reolink.com disabled=no dynamic=no list=\
+add address=34.194.118.148 comment=reolink.com disabled=no dynamic=no list=\
     reolink-update
-add address=104.18.24.250 comment=apis.reolink.com disabled=no dynamic=no \
-    list=reolink-update
 add address=104.18.25.250 comment=apis.reolink.com disabled=no dynamic=no \
     list=reolink-update
-add address=104.18.30.228 comment=home-cdn.reolink.us disabled=no dynamic=no \
+add address=104.18.24.250 comment=apis.reolink.com disabled=no dynamic=no \
     list=reolink-update
 add address=104.18.31.228 comment=home-cdn.reolink.us disabled=no dynamic=no \
+    list=reolink-update
+add address=104.18.30.228 comment=home-cdn.reolink.us disabled=no dynamic=no \
     list=reolink-update
 /ip firewall filter
 add action=accept chain=forward comment="allow inter-subnet routing" \
@@ -944,6 +944,8 @@ add action=drop chain=input comment=\
     protocol=tcp src-address-list=!k8s-nodes
 add action=accept chain=input comment="wireguard platform access" dst-port=\
     51821 in-interface-list=WAN protocol=udp
+add action=accept chain=input comment="wireguard platform access 51822" \
+    dst-port=51822 in-interface-list=WAN protocol=udp
 add action=drop chain=input comment="defconf: drop all not coming from LAN" \
     in-interface-list=!LAN
 add action=accept chain=forward comment="defconf: accept in ipsec policy" \
@@ -1151,6 +1153,23 @@ add action=dst-nat chain=dstnat comment=\
     "lan hairpin: livekit dc webrtc udp (udp/7882) -> .5.50" \
     dst-address-list=wan-public dst-port=7882 in-interface-list=LAN protocol=\
     udp to-addresses=192.168.5.50 to-ports=7882
+add action=dst-nat chain=dstnat comment="git ssh (tcp/22) -> .6.36" dst-port=\
+    22 in-interface-list=WAN protocol=tcp to-addresses=192.168.6.36 to-ports=\
+    22
+add action=dst-nat chain=dstnat comment="git ssh alt (tcp/2222) -> .6.36" \
+    dst-port=2222 in-interface-list=WAN protocol=tcp to-addresses=\
+    192.168.6.36 to-ports=2222
+add action=dst-nat chain=dstnat comment=\
+    "lan hairpin: git ssh (tcp/22) -> .6.36" dst-address-list=wan-public \
+    dst-port=22 in-interface-list=LAN protocol=tcp to-addresses=192.168.6.36 \
+    to-ports=22
+add action=dst-nat chain=dstnat comment=\
+    "lan hairpin: git ssh alt (tcp/2222) -> .6.36" dst-address-list=\
+    wan-public dst-port=2222 in-interface-list=LAN protocol=tcp to-addresses=\
+    192.168.6.36 to-ports=2222
+add action=masquerade chain=srcnat comment="juush: home -> platform mongodb" \
+    dst-address=10.97.0.0/24 out-interface=wg-platform src-address=\
+    192.168.0.0/16 !to-addresses !to-ports
 /ip firewall service-port
 set ftp disabled=no ports=21
 set tftp disabled=no ports=69
@@ -1191,6 +1210,8 @@ add blackhole comment="fail-closed: MetalLB v4 pool (unannounced VIPs drop)" \
     distance=250 dst-address=192.168.6.0/24
 add blackhole comment="fail-closed: reserved nonprod v4 pool" distance=250 \
     dst-address=192.168.7.0/24
+add comment="juush: platform peers" dst-address=10.97.0.0/24 gateway=\
+    wg-platform
 /ipv6 route
 add blackhole comment="fail-closed: MetalLB v6 pool (unannounced VIPs drop)" \
     distance=250 dst-address=fd00:6::/64
