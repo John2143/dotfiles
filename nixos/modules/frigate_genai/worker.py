@@ -18,6 +18,9 @@ from datetime import timedelta
 from http.server import HTTPServer, ThreadingHTTPServer, BaseHTTPRequestHandler
 
 import paho.mqtt.client as mqtt
+from opentelemetry import propagate, trace
+from opentelemetry.trace import SpanKind
+from frigate_genai import telemetry
 from temporalio.client import Client
 from temporalio.service import TLSConfig
 from temporalio.common import (
@@ -536,6 +539,7 @@ async def _dispatcher_loop(prompts_path: str, provider_path: str) -> None:
 async def async_main(prompts_path: str, provider_path: str, mode: str = "triggers") -> None:
     global _temporal_client, _main_event_loop
 
+    telemetry.init(f"frigate-genai-{mode}")
     logging.basicConfig(
         level=logging.INFO,
         format="%(asctime)s [%(name)s] %(levelname)s: %(message)s",
@@ -562,6 +566,7 @@ async def async_main(prompts_path: str, provider_path: str, mode: str = "trigger
         temporal_address,
         namespace="default",
         tls=tls_config,
+        interceptors=telemetry.interceptors(),
     )
     _stats["temporal_connected"] = True
 
@@ -781,12 +786,51 @@ async def async_main(prompts_path: str, provider_path: str, mode: str = "trigger
                 self.send_header("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
                 self.send_header("Access-Control-Allow-Headers", "Content-Type")
 
+            def send_response(self, code, message=None):
+                span = trace.get_current_span()
+                if span.is_recording():
+                    span.set_attribute("http.response.status_code", code)
+                super().send_response(code, message)
+
+            def _trace_route(self) -> tuple[str, str]:
+                path = self.path.split("?", 1)[0]
+                first = path.lstrip("/").split("/", 1)[0]
+                return path, ("/" + first) if first else "/"
+
+            def _traced_span(self, path: str, seg: str):
+                # Lowercase header names: the W3C propagator looks up
+                # "traceparent" verbatim, while HTTP/1.1 proxies canonicalize
+                # the header to "Traceparent".
+                headers = {k.lower(): v for k, v in self.headers.items()}
+                return trace.get_tracer("frigate_genai.dashboard").start_as_current_span(
+                    f"{self.command} {seg}",
+                    context=propagate.extract(headers),
+                    kind=SpanKind.SERVER,
+                    attributes={
+                        "http.request.method": self.command,
+                        "url.path": path,
+                        "http.route": seg,
+                    },
+                )
+
             def do_OPTIONS(self):
                 self.send_response(200)
                 self._cors()
                 self.end_headers()
 
             def do_GET(self):
+                path, seg = self._trace_route()
+                with self._traced_span(path, seg):
+                    self._handle_GET()
+
+            def do_POST(self):
+                if not self._authorized():
+                    return
+                path, seg = self._trace_route()
+                with self._traced_span(path, seg):
+                    self._handle_POST()
+
+            def _handle_GET(self):
                 if self.path == "/":
                     models = _provider_models()
                     options = "".join(f'<option value="{_escape(m)}">' for m in models)
@@ -994,9 +1038,7 @@ async def async_main(prompts_path: str, provider_path: str, mode: str = "trigger
                 self.wfile.write(b"Unauthorized")
                 return False
 
-            def do_POST(self):
-                if not self._authorized():
-                    return
+            def _handle_POST(self):
                 if self.path.startswith("/reprocess/"):
                     path_with_query = self.path.split("/reprocess/", 1)[1]
                     event_id = path_with_query.split("?", 1)[0]
