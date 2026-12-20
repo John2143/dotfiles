@@ -75,6 +75,9 @@ in {
 
       nodejs
 
+      forgejo-cli
+      forgejo-mcp
+
       fastfetch
       nh
       nixd
