@@ -56,16 +56,20 @@ that prefix as a tenant. Then delete `tempo-0` and confirm every module is `Runn
 join-rejection alert (`games-alerts.yaml`) and two games-fleet panels read them, so removing the
 processor "because the series count is high" breaks pages.
 
-Since argo #129 (2026-11-13) they cover **app SDK spans only**. `apps/tempo.yaml` carries two
-`exclude` policies under `metricsGenerator.processor.span_metrics.filter_policies`:
-`resource.telemetry.sdk.name` `strict` `beyla`, and `span.code.module.name` `regex`
-`^(h2|temporalio_sdk)`. Beyla restated every request it sees as a second copy of the `http_*`/`rpc_*`
-metrics it already exports, and it was 97% of these series; `h2` and `temporalio_sdk` are
-rots-authserver's library-internal spans, and only `rots_authserver::api` carries business spans
-(`http.request`, `k8s.provision`). Measured effect: `tempo_metrics_generator_registry_active_series`
-fell from ~27k to ~200.
+`apps/tempo.yaml` carries one `exclude` policy under
+`metricsGenerator.processor.span_metrics.filter_policies`: `span.code.module.name` `regex`
+`^(h2|temporalio_sdk)`. It was added for rots-authserver's library-internal spans (h2 framing,
+Temporal SDK-core polling). Since 2143-Labs/rots4#133 (2026-12-20) the authserver no longer exports
+those: its OTel layer uses `rots_telemetry::otel_filter()`, which caps `h2`, `hyper` and
+`temporalio_sdk_core` at `warn`. So the exclusion now only removes the SDK's `RunActivity:*` /
+`RunWorkflow:*` spans (module `temporalio_sdk`), and those have no span-metrics series. It is
+**kept on purpose** until Tempo block `f215a7ea` is repaired: on 2026-12-20 Tempo was still logging
+that block as corrupted, and removing the policy restarts `tempo-0`. Once
+`{namespace="observability", pod="tempo-0"} |= "f215a7ea"` is quiet, delete the policy (and its
+comment) to get RunActivity/RunWorkflow series.
 
-Read that gauge on the pod rather than inferring from a series count in Mimir, because the remote-write
+To measure the effect of a filter change, read the gauge `tempo_metrics_generator_registry_active_series`
+on the pod rather than inferring from a series count in Mimir, because the remote-write
 flush lags the registry and stale series linger in instant queries for about five minutes:
 `kubectl --context closet-as-admin get --raw '/api/v1/namespaces/observability/pods/tempo-0:3200/proxy/metrics' | grep registry_active_series`
 
@@ -93,6 +97,16 @@ before feeding the file to Tempo.
 `TraceId` on a Traefik access-log line opens the corresponding trace in Grafana — that is the
 fastest route from "this request" to "where the time went", and it is why the access log is the
 right starting point for latency questions.
+
+In Explore's trace view, the Tempo datasource's **Temporal workflow** correlation (argo
+`apps/grafana.yaml`, Tempo `correlations`) opens the span's run at
+`https://temporal.ts.2143.me/namespaces/<ns>/workflows/<id>/<run>/history`. It needs the span
+attributes `temporalWorkflowID` + `temporalRunID` (the SDKs' `RunActivity:*` / `RunWorkflow:*`
+spans) **and** the resource attribute `temporal.namespace`. The link is hidden when any of the three
+is missing. rots-authserver sets the namespace from `TEMPORAL_NAMESPACE`; any other service can
+set it with `OTEL_RESOURCE_ATTRIBUTES=temporal.namespace=<ns>`. The link shows in Explore only, not
+in dashboard Traces panels (grafana/grafana#131176). Separately, TraceQL metrics queries are
+limited to 24 h, so Grafana's Traces drilldown shows "No data" when the time picker is set longer.
 
 Traefik's tracing endpoint is configured in `dotfiles/nixos/closet-configuration.nix` and only
 takes effect on a closet rebuild. A `TraceId` missing from access logs after a tracing change means
