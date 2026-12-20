@@ -1,5 +1,5 @@
 ---
-description: deSEC public DNS — six zones, the two sinks every name CNAMEs into, and the rules that keep DNS-01, mail and the 15-minute DDNS job working
+description: deSEC public DNS — seven zones, the two sinks every name CNAMEs into, and the rules that keep DNS-01, mail and the 15-minute DDNS job working
 argument-hint: (none — invoked as skill://desec-engineer)
 allowed-tools: Bash(desec *), Bash(dig *), Bash(curl *), Read, Search, Find, Edit
 tool-hints: |
@@ -11,7 +11,7 @@ tool-hints: |
 
 # deSEC
 
-Public DNS for six zones; `aross.studio` is a second account. `desec <cmd> --help` covers the CLI.
+Public DNS for seven zones; `aross.studio` is a second account. `desec <cmd> --help` covers the CLI.
 Zone inventory, ownership and known drift: `zones.md`.
 
 ## What you cannot read off the repo
