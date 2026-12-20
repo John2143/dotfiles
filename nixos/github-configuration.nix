@@ -94,6 +94,63 @@
     workDir = "/var/lib/containers/work-2143-labs-${toString n}";
     extraEnvironment = { XDG_RUNTIME_DIR = "/run/github-runner/2143-labs-${toString n}"; };
   } // runnerCommon;
+
+  # Forgejo Actions runners for git.2143.me, registered to the user John2143 (one job each).
+  # Registered offline: `forgejo-cli actions register --secret-stdin --scope John2143 --name forgejo-<n>`.
+  # The UUID is the first 16 characters of that secret (not secret by itself); the agenix file
+  # holds all 40. They run as github-runner like the GitHub runners (trusted nix user, podman
+  # group), with HOME on the CI disk. Forgejo sets no RUNNER_NAME: rots4's test-authserver takes
+  # its port offset from the suffix, so 5..8 stay clear of github..github-4 (0..300).
+  forgejoRunnerUuids = {
+    "5" = "66313865-3533-6639-6433-396564383935";
+    "6" = "32633866-6632-3036-3535-663461613839";
+    "7" = "61643437-3737-3436-6336-653861383962";
+    "8" = "32383834-3335-3331-3833-346330663531";
+  };
+  forgejoRunner = n: {
+    enable = true;
+    settings = {
+      runner = {
+        capacity = 1;
+        labels = ["self-hosted:host" "nixos:host"];
+        envs.RUNNER_NAME = "forgejo-${n}";
+      };
+      server.connections.forgejo = {
+        url = "https://git.2143.me/";
+        uuid = forgejoRunnerUuids.${n};
+      };
+    };
+    secrets.server.connections.forgejo.token_url = config.age.secrets."forgejo-runner-${n}".path;
+    # Host mode: jobs see only this PATH. Parity with the GitHub runners' PATH plus node for
+    # JavaScript actions (actions/checkout@v7 is node24).
+    hostPackages =
+      [pkgs.bash pkgs.coreutils pkgs.git pkgs.gnutar pkgs.gzip pkgs.nodejs_24 config.nix.package]
+      ++ runnerCommon.extraPackages;
+  };
+  forgejoRunnerSecret = n: {
+    file = ../secrets/forgejo-runner-${n}.age;
+    mode = "0400";
+    owner = "root";
+    group = "root";
+  };
+  # Replace the module's DynamicUser sandbox with the GitHub runners' identity and CI-disk HOME.
+  forgejoRunnerUnit = n: let
+    dir = "forgejo-runner/${n}";
+  in {
+    environment = {
+      HOME = lib.mkForce "/var/lib/containers/${dir}";
+      XDG_RUNTIME_DIR = "/run/${dir}";
+    };
+    serviceConfig = {
+      DynamicUser = lib.mkForce false;
+      User = "github-runner";
+      Group = "github-runner";
+      StateDirectory = lib.mkForce "containers/${dir}";
+      WorkingDirectory = lib.mkForce "/var/lib/containers/${dir}";
+      ExecPaths = lib.mkForce [];
+      RuntimeDirectory = dir;
+    };
+  };
 in {
   imports = [
     (modulesPath + "/profiles/qemu-guest.nix") # Proxmox VM virtio drivers
@@ -452,6 +509,17 @@ in {
     workDir = "/var/lib/github-runner-work-timestone-dev";
     extraEnvironment = { XDG_RUNTIME_DIR = "/run/github-runner/timestone-dev"; };
   } // runnerCommon;
+
+  # ── Forgejo Actions runners (git.2143.me, user John2143) ─────────
+  age.secrets.forgejo-runner-5 = forgejoRunnerSecret "5";
+  age.secrets.forgejo-runner-6 = forgejoRunnerSecret "6";
+  age.secrets.forgejo-runner-7 = forgejoRunnerSecret "7";
+  age.secrets.forgejo-runner-8 = forgejoRunnerSecret "8";
+  services.forgejo-runner.instances = lib.genAttrs ["5" "6" "7" "8"] forgejoRunner;
+  systemd.services.forgejo-runner-5 = forgejoRunnerUnit "5";
+  systemd.services.forgejo-runner-6 = forgejoRunnerUnit "6";
+  systemd.services.forgejo-runner-7 = forgejoRunnerUnit "7";
+  systemd.services.forgejo-runner-8 = forgejoRunnerUnit "8";
 
   system.stateVersion = "25.11";
 }
