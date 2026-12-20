@@ -149,6 +149,10 @@
       WorkingDirectory = lib.mkForce "/var/lib/containers/${dir}";
       ExecPaths = lib.mkForce [];
       RuntimeDirectory = dir;
+      # Same device view as the GitHub runners (their module sets PrivateDevices): without it,
+      # jobs see the VM's bochs /dev/dri/card0, which has no Vulkan driver, so tests that skip on
+      # a missing /dev/dri (rots4 build_client_app_windowless_builds) panic with "Unable to find a GPU".
+      PrivateDevices = true;
     };
   };
 in {
