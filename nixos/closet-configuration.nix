@@ -272,6 +272,9 @@ spec:
     # block. The hosts plugin matches literal names — every public hostname is
     # enumerated (not a wildcard). `.server` (not `.override`): a hosts-format
     # blob inside `.:53` would be invalid Corefile and take down cluster DNS.
+    # mongo-rs0-N.wg.2143.me: the platform Mongo replica set's `wg` split
+    # horizons (cloud-argo platform/mongo), reached over wg-home NodePorts
+    # 30017-30019 on the voters; same entries as argo lan-dns.
     manifests.coredns-custom.source = builtins.toFile "coredns-custom.yaml" ''
 apiVersion: v1
 kind: ConfigMap
@@ -284,6 +287,8 @@ data:
     192.168.6.6 john2143.com argo-webhook.john2143.com auth.john2143.com cameras.john2143.com containerstore.john2143.com element.john2143.com files.john2143.com grafana.john2143.com livekit.john2143.com mattermost.john2143.com net.john2143.com pvp.john2143.com seafile.john2143.com temporal.john2143.com applicationset-webhook.john2143.com factorio.john2143.com mm.timestone.john2143.com openbao.john2143.com pelican.john2143.com terminals.john2143.com i.john2143.com
     192.168.6.13 imap.m.2143.me smtp.m.2143.me
     192.168.6.20 temporal-grpc.john2143.com
+    10.97.0.11 mongo-rs0-0.wg.2143.me mongo-rs0-2.wg.2143.me
+    10.97.0.12 mongo-rs0-1.wg.2143.me
   split-horizon.server: |
     2143.me:53 john2143.com:53 {
         hosts /etc/coredns/custom/hosts.split-horizon {
