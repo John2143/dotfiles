@@ -1,7 +1,9 @@
 # Zones
 
-Seven on deSEC (`desec list-domains`), one on a second account. Every name CNAMEs into one of two
-sinks: the ddns-owned home WAN IP, or `174.138.108.28` (DigitalOcean, static, written by hand).
+Seven on deSEC (`desec list-domains`, verified 2026-12-20), one on a second account. Almost every
+name CNAMEs into one of two sinks: the ddns-owned home WAN IP, or `174.138.108.28` (DigitalOcean,
+static, written by hand). Exception: the `poe.sale` and `poe2.sale` apexes are A records at the
+platform cluster edges `2.25.220.79` (plat-bos) + `31.132.60.154` (plat-nyc), written by hand.
 
 | Zone | Apex / wildcard | Owner | Consumers |
 |---|---|---|---|
@@ -9,9 +11,10 @@ sinks: the ddns-owned home WAN IP, or `174.138.108.28` (DigitalOcean, static, wr
 | 2143.me | `@` A → DO (static), `m` A → home | `m` ddns, rest hand | DO edge; self-hosted mail on `m` (Proton MX at apex); DNS-01; LAN |
 | dsstar.us | `@` A → home, `*` CNAME `john2143.com` | ddns (apex only) | `i` CNAME → 2143.me; `chess` LAN zone |
 | balabusta.homes | `@` A + `*` A → home; `@` + `*` AAAA → `8df1::6` | ddns | LAN |
-| poe.sale | `@` A → DO, `*` CNAME `john2143.com` | hand | `how.poe.sale`; DNS-01 |
+| poe.sale | `@` A → platform edges (TTL 900, since 2026-12-20), `*` CNAME `john2143.com` | hand | redirector on the platform cluster (cloud-argo `platform/john2143`, HTTP-01); `how.poe.sale`; DNS-01 |
+| poe2.sale | `@` A → platform edges (TTL 900); no `www`, no wildcard. Created 2026-12-20; registrar Porkbun, **DS not yet published** (unsigned at the parent) | hand | redirector on the platform cluster (HTTP-01) |
 | 9s.pics | `*` CNAME `2143.me`, **no apex A or NS** | hand | DO cluster (`2143-59s`), HTTP-01 |
-| sunspot.pet | empty zone, delegated 2026-12-18 (NS+DS live, validating; no records yet) | hand | planned Sunspot store/site (nothing deployed yet) |
+| ~~sunspot.pet~~ | no longer on deSEC: absent from `list-domains` and delegated to `ns1/ns2.2143.me` (platform cloud-dns, cloud-argo#144) as of 2026-12-20 | — | — |
 | aross.studio | second account, token `desec-aross-studio-token` | hand | cert-manager only; LAN |
 
 `listen`, `anni`, `timestone.2143.me`, `prod.john2143.com` and `i.dsstar.us` CNAME into the DO apex;
