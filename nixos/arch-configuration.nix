@@ -223,7 +223,7 @@
     # create the /mnt/longhorn disk. To keep a re-registered arch off the MetalLB
     # edge until the node-named lists in argo are updated (docs/node-maintenance.md
     # "Add a node" step 3), label it exclude-from-external-load-balancers by hand.
-    nodeLabels = ["workload-type=general" "beyla.enabled=true" "node.longhorn.io/create-default-disk=true"];
+    nodeLabels = ["workload-type=general" "node.longhorn.io/create-default-disk=true"];
   };
   custom.backup.enable = true;
 
