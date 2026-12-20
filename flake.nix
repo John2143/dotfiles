@@ -96,6 +96,11 @@
       url = "github:peteonrails/voxtype/dev";
       inputs.nixpkgs.follows = "nixpkgs";
     };
+
+    omp-secretary = {
+      url = "git+https://git.2143.me/John2143/omp-secretary";
+      inputs.nixpkgs.follows = "nixpkgs";
+    };
   };
 
   outputs = {

@@ -32,7 +32,15 @@ in {
     ./modules/vikunja-cli.nix
     ./modules/vast-profile.nix
     ./modules/language-servers.nix
+    inputs.omp-secretary.homeManagerModules.default
   ];
+
+  # Tracks which omp chats need John: status line, `prefix u` menu, alerts.
+  # The ntfy topic file exists only on office/arch; elsewhere ntfy is skipped.
+  programs.omp-secretary = {
+    enable = true;
+    ntfyUrlFile = "/run/agenix/ntfy-topic-url";
+  };
 
   _module.args.pkgs-stable = import inputs.nixpkgs-stable {
     inherit (pkgs.stdenv.hostPlatform) system;
@@ -195,8 +203,8 @@ in {
       {
         plugin = catppuccin;
         extraConfig = ''
-          set -g @catppuccin_window_text "#W"
-          set -g @catppuccin_window_current_text "#W"
+          set -g @catppuccin_window_text "#W#{?#{@secretary_badge}, #{@secretary_badge},}"
+          set -g @catppuccin_window_current_text "#W#{?#{@secretary_badge}, #{@secretary_badge},}"
           source-file -q ~/.local/state/theme/current/tmux.conf
         '';
       }
@@ -232,7 +240,7 @@ in {
           # through a `#(continuum_save.sh)` interpolation that it prepends to
           # status-right at load. Setting it from .tmux.conf instead (emitted after
           # every plugin) clobbered that interpolation and stopped auto-save.
-          set -g status-right '#{battery_status_bg} #{battery_icon} #{battery_percentage} #{battery_remain} | %H:%M:%S %a %y-%b-%d '
+          set -g status-right '#{?#{@secretary_line},#{E:@secretary_line} | ,}#{battery_status_bg} #{battery_icon} #{battery_percentage} #{battery_remain} | %H:%M:%S %a %y-%b-%d '
         '';
       }
       # set -g @plugin 'tmux-plugins/tmux-sensible'
