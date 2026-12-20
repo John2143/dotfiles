@@ -30,6 +30,10 @@ routed /60, not the WAN address. The ddns CronJob writes those AAAA from constan
 
 ## Drift, verified 2026-11-07
 
+- **`sunspot.pet` left deSEC 2026-12-20.** The registry delegates it to `ns1/ns2.2143.me`
+  (`DS 34249`, PowerDNS on the two edges), so its deSEC zone was unused (only the deSEC `NS`
+  records) and the domain entry was deleted with `desec delete-domain sunspot.pet`. Serve and
+  inspect it through the cluster's cloud-dns (`docs/dns.md`), not `desec`.
 - **`headscale.9s.pics` — deleted 2026-11-15.** It was a literal `A` at the WAN IP whose writer (the
   deSEC timer on the retired home-pi, `2143-59s/README.md:88`) was gone, so it looked correct only
   because the IP had not moved. The rrset was removed with
