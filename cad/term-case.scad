@@ -16,9 +16,10 @@
 //     -> must fail with "Current top level object is empty." (no collision)
 //
 // Hardware:
-//   4 x M3x5 socket-head screws (display tabs), driven from the back with a
-//     2.5 mm hex key reaching >= 45 mm (the counterbores are ~38 deep)
-//   4 x M3x10 screws + washers (stand to tub)
+//   8 x M3x12 socket-head screws, one size for both jobs:
+//     4 into the display tabs (no washers), driven from the back with a
+//       2.5 mm hex key reaching >= 35 mm (the counterbores are ~31 deep)
+//     4 through the stand plate into the tub, with M3 washers
 //   4 x 10 mm stick-on rubber feet (optional)
 //
 // Coordinates (tub space, used everywhere): look at the BACK of the display
@@ -72,15 +73,18 @@ INNER_BACK_Z  = MAX_STACK_Z + 3;         // 47
 BACK_T        = 2.4;
 OUTER_BACK_Z  = INNER_BACK_Z + BACK_T;   // 49.4
 
+SCREW_L       = 12;      // M3x12: the one screw for display tabs and stand
 POST_D        = 10;
-PAD_T         = 2.5;     // pad the M3x5 clamps through
+PAD_T         = SCREW_L - (M3_MIN_PEN + M3_MAX_PEN) / 2;  // 9.7: screw goes 2.3 into the tab
 M3_CLEAR      = 3.4;
 CBORE_D       = 6.5;
-SCREW_L       = 5;
 
 M3_PILOT      = 2.9;     // self-tap into PETG (machinistcalcs FDM chart)
 STAND_BOSS_D  = 8;
 STAND_BOSS_L  = 10;
+PILOT_DEPTH   = BACK_T + STAND_BOSS_L - 1;   // 11.4, blind with a 1 mm floor
+STAND_WASHER_T = 0.5;    // M3 washer under the stand screw head
+STAND_MIN_ENGAGE = 6;    // minimum thread into the tub for the stand screws
 STAND_BOSS_XY = [[20, 30], [LENS_W - 20, 30], [20, 80], [LENS_W - 20, 80]];
 
 USB_SLOT      = [14.5, 10];  // X x Z, corner r 1, centred on USBC_X / USBC_Z
@@ -113,6 +117,9 @@ BED           = 220;
 // ── Checks ────────────────────────────────────────────────
 assert(SCREW_L - PAD_T >= M3_MIN_PEN && SCREW_L - PAD_T <= M3_MAX_PEN,
        "M3 screw penetration into the display tab out of range");
+assert(SCREW_L - PLATE_T - STAND_WASHER_T >= STAND_MIN_ENGAGE
+       && SCREW_L - PLATE_T <= PILOT_DEPTH - 1,
+       "stand screw too short to hold or long enough to bottom out in the pilot");
 assert(LENS_W + 2 * (GAP_SIDE + WALL) <= BED
        && LENS_H + GAP_TOP + GAP_BOTTOM + 2 * WALL <= BED, "tub does not fit the bed");
 assert(BASE_Y1 - BASE_Y0 <= BED && (PLATE_X[1] - PLATE_X[0]) <= BED, "stand does not fit the bed");
@@ -210,8 +217,8 @@ module tub() {
     }
     // stand screw pilots, blind (1 mm floor)
     for (b = STAND_BOSS_XY)
-      translate([b.x, b.y, INNER_BACK_Z - STAND_BOSS_L + 1])
-        cylinder(d = M3_PILOT, h = OUTER_BACK_Z + 1 - (INNER_BACK_Z - STAND_BOSS_L + 1));
+      translate([b.x, b.y, OUTER_BACK_Z - PILOT_DEPTH])
+        cylinder(d = M3_PILOT, h = PILOT_DEPTH + 1);
     // USB-C slot through the bottom wall
     yslot(USBC_X, USBC_Z, USB_SLOT.x, USB_SLOT.y, 1, -(GAP_BOTTOM + WALL) - 1, -GAP_BOTTOM + 1);
     // back-wall vents over the Pi
