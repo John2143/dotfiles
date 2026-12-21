@@ -15,6 +15,22 @@ consumer side or in the database.
 | `temporal-db-rw` does not resolve, pods `Pending`/`CrashLoop` | CNPG cluster | `db.md` |
 | `twc-manager` crashing, webhook `x509` errors | controller TLS | `workers.md` |
 | A `temporal-*` pod shows `RESTARTS`, is `Running` now | startup crash that resolved | §restarts |
+| ntfy alert titled `Temporal …` | one of the three Grafana rules | §alerts |
+
+## §alerts — the Grafana rules
+
+Three Grafana-managed rules (group `Alerts;temporal`) are defined in argo
+`workloads/observability/grafana-dashboards/temporal-alerts.yaml`. They use the server metrics in
+Mimir (`job="temporal"`) and notify ntfy.
+
+| uid | Fires when | First check |
+|---|---|---|
+| `temporal-task-queue-backlog` | `approximate_backlog_age_seconds` > 300 s for 10m on one namespace/taskqueue. Previews and `temporal_system` are excluded. | No worker is polling that queue, or the workers can't keep up. Check the namespace's worker pods and the pollers at `https://temporal.ts.2143.me/namespaces/<ns>/task-queues/<tq>`, then `workers.md`. |
+| `temporal-workflow-failures` | > 5 `workflow_failed` + `workflow_timeout` in 1h in one namespace. Previews are excluded. | In Temporal UI for that namespace, filter `ExecutionStatus="Failed"` or `"TimedOut"` and read the failing run's Event History. |
+| `temporal-server-down` | any `up{job="temporal"}` target down for 5m. No data also fires. | The frontend/history/matching/worker pods (`app.kubernetes.io/name=temporal`, namespace `default`). Five apps depend on the one frontend. No data at all means the Alloy scrape job lost its targets. Then §unavailable / §db-down. |
+
+The baseline on 2026-12-20 was a backlog max of 110 s, at most ~4 failures/h, and all 4 targets
+up. Treat a firing rule as real before assuming the threshold is wrong.
 
 ## §wedge — the schema-Job loop
 
