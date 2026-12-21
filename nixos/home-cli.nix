@@ -4,6 +4,7 @@
   pkgs,
   lib,
   pkgs-stable,
+  osConfig,
   ...
 }: let
   vimPluginFromGithub = repo: rev:
@@ -191,6 +192,14 @@ in {
   # (apps/asciinema.yaml, workloads/asciinema/); admin panel at /admin.
   xdg.configFile = {
     "asciinema/config.toml".source = config.lib.file.mkOutOfStoreSymlink "${config.home.homeDirectory}/dotfiles/.config/asciinema/config.toml";
+
+    # Porkbun CLI config (API key pair). Only hosts holding the agenix secret
+    # get the link; elsewhere the CLI stays unauthenticated. The CLI reads
+    # this natively (`porkbun auth status`), and env vars still take priority.
+    "porkbun/config.json" = lib.mkIf ((osConfig.age.secrets or {}) ? porkbun-api) {
+      source = config.lib.file.mkOutOfStoreSymlink osConfig.age.secrets.porkbun-api.path;
+      force = true;
+    };
   };
 
   # Home Manager can also manage your environment variables through

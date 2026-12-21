@@ -360,6 +360,24 @@
       group = "users";
     };
 
+  # Porkbun API key pair in the CLI's own config.json format:
+  #   {"apikey":"pk1_...","secretapikey":"sk1_..."}
+  # Decrypted to /run/agenix/porkbun-api and linked to
+  # ~/.config/porkbun/config.json by nixos/home-cli.nix.
+  # Create or rotate:
+  #   cd secrets && agenix -e porkbun-api.json.age -i ~/.ssh/age
+  #   agenix -d porkbun-api.json.age -i ~/.ssh/age | jq -e 'has("apikey") and has("secretapikey")'
+  # Commit, rebuild, then check with: porkbun auth status
+  age.secrets.porkbun-api =
+    lib.mkIf
+    (builtins.elem config.networking.hostName ["office" "arch"])
+    {
+      file = ../secrets/porkbun-api.json.age;
+      mode = "0400";
+      owner = "john";
+      group = "users";
+    };
+
   # Home Assistant long-lived access token. Used by omp system prompt for
   # critical iOS notifications (bypasses Do Not Disturb / mute).
   age.secrets.hass-credentials =
