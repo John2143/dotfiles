@@ -14,7 +14,6 @@ platform cluster edges `2.25.220.79` (plat-bos) + `31.132.60.154` (plat-nyc), wr
 | poe.sale | `@` A → platform edges (TTL 900, since 2026-12-20), `*` CNAME `john2143.com` | hand | redirector on the platform cluster (cloud-argo `platform/john2143`, HTTP-01); `how.poe.sale`; DNS-01 |
 | poe2.sale | `@` A → platform edges (TTL 900); no `www`, no wildcard. Created 2026-12-20; registrar Porkbun, **DS not yet published** (unsigned at the parent) | hand | redirector on the platform cluster (HTTP-01) |
 | 9s.pics | `*` CNAME `2143.me`, **no apex A or NS** | hand | DO cluster (`2143-59s`), HTTP-01 |
-| ~~sunspot.pet~~ | no longer on deSEC: absent from `list-domains` and delegated to `ns1/ns2.2143.me` (platform cloud-dns, cloud-argo#144) as of 2026-12-20 | — | — |
 | aross.studio | second account, token `desec-aross-studio-token` | hand | cert-manager only; LAN |
 
 `listen`, `anni`, `timestone.2143.me`, `prod.john2143.com` and `i.dsstar.us` CNAME into the DO apex;
