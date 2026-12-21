@@ -1,7 +1,14 @@
 name: Build and push frigate-genai images
 
+# Runs on Forgejo Actions (git.2143.me) on the self-hosted nixos runners. Images go to zot
+# (registry.ts.2143.me/2143-labs/frigate-genai-{genai,ffmpeg}) as zot user dotfiles-ci; a push
+# to master then points 2143-Labs/argo (on Forgejo) at the new tag. No credential is stored in
+# Forgejo: each job exchanges its OIDC token at OpenBao (auth mount jwt-forgejo, roles
+# dotfiles-ci-registry and dotfiles-ci-argo; argo scripts/bao-forgejo-ci.sh) through
+# scripts/ci-openbao-read.sh.
 on:
   push:
+    branches: [master]
     paths:
       - .github/workflows/build-frigate-genai.yml
       - nixos/lib/local-model.nix
@@ -12,19 +19,21 @@ on:
       - flake.lock
   workflow_dispatch:
 
+env:
+  REGISTRY: registry.ts.2143.me
+  GENAI_IMAGE: registry.ts.2143.me/2143-labs/frigate-genai-genai
+  FFMPEG_IMAGE: registry.ts.2143.me/2143-labs/frigate-genai-ffmpeg
+  NEW_TAG: v${{ github.run_number }}
+
 jobs:
   build:
     runs-on: [self-hosted, nixos]
-    permissions:
-      packages: write
+    enable-openid-connect: true
     steps:
       - uses: actions/checkout@v7
         with:
           fetch-depth: 0
 
-      - uses: cachix/install-nix-action@v32
-        with:
-          github_access_token: ${{ secrets.GITHUB_TOKEN }}
       - name: Build images (parallel)
         # Bare `wait` returns 0 whatever the jobs did, so both builds could fail
         # while this step stayed green and the out-links never appeared — which
@@ -57,59 +66,67 @@ jobs:
           done
           XDG_CONFIG_HOME=/etc attic push 2143nix "${paths[@]}"
 
-      - name: Push to ghcr.io (parallel)
+      - name: Push to zot (parallel)
         run: |
-          OWNER_LOWER=$(echo "${{ github.repository_owner }}" | tr '[:upper:]' '[:lower:]')
-          echo "${{ secrets.GITHUB_TOKEN }}" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
-
-          docker load < result-genai
-          docker tag frigate-genai-genai:v1 ghcr.io/${OWNER_LOWER}/frigate-genai-genai:v${{ github.run_number }}
-          docker tag frigate-genai-genai:v1 ghcr.io/${OWNER_LOWER}/frigate-genai-genai:latest
-
-          docker load < result-ffmpeg
-          docker tag frigate-genai-ffmpeg:v1 ghcr.io/${OWNER_LOWER}/frigate-genai-ffmpeg:v${{ github.run_number }}
-          docker tag frigate-genai-ffmpeg:v1 ghcr.io/${OWNER_LOWER}/frigate-genai-ffmpeg:latest
-
+          set -euo pipefail
+          AUTHDIR=$(mktemp -d)
+          trap 'rm -rf "$AUTHDIR"' EXIT
+          # OpenBao john2143-com/default/zot-dotfiles-ci: {username, token}.
+          scripts/ci-openbao-read.sh dotfiles-ci-registry john2143-com/default/zot-dotfiles-ci "$AUTHDIR/zot.json"
+          # skopeo refuses an existing empty auth file, so log in to a new file in a fresh dir.
+          jq -j .token "$AUTHDIR/zot.json" | skopeo login --authfile "$AUTHDIR/auth.json" \
+            --username "$(jq -r .username "$AUTHDIR/zot.json")" --password-stdin "$REGISTRY"
           # Same trap as the build step: a bare `wait` returns 0 whatever its
-          # jobs did, so a rejected docker push would leave this step green.
-          rc=0
-          for repo in frigate-genai-genai frigate-genai-ffmpeg; do
-            img="ghcr.io/${OWNER_LOWER}/${repo}"
-            docker push "${img}:v${{ github.run_number }}" & p_version=$!
-            docker push "${img}:latest" & p_latest=$!
-            wait "$p_version" || rc=1
-            wait "$p_latest" || rc=1
+          # jobs did, so a rejected push would leave this step green.
+          pids=()
+          for pair in "genai:$GENAI_IMAGE" "ffmpeg:$FFMPEG_IMAGE"; do
+            archive="docker-archive://$(readlink -f "result-${pair%%:*}")"
+            img=${pair#*:}
+            for tag in "$NEW_TAG" latest; do
+              skopeo copy --authfile "$AUTHDIR/auth.json" --format oci "$archive" "docker://$img:$tag" & pids+=($!)
+            done
           done
+          rc=0
+          for p in "${pids[@]}"; do wait "$p" || rc=1; done
           exit "$rc"
 
   update-argo:
     needs: build
     if: github.event_name == 'push'
-    runs-on: ubuntu-latest
+    runs-on: [self-hosted, nixos]
+    enable-openid-connect: true
     env:
-      NEW_TAG: v${{ github.run_number }}
       ARGO_MANIFEST_DIR: workloads/frigate-genai
     steps:
-    - name: Prepare env
-      run: |
-        echo "OWNER_LOWER=$(echo '${{ github.repository_owner }}' | tr '[:upper:]' '[:lower:]')" >> $GITHUB_ENV
-        echo "FFMPEG_IMAGE=ghcr.io/$(echo '${{ github.repository_owner }}' | tr '[:upper:]' '[:lower:]')/frigate-genai-ffmpeg" >> $GITHUB_ENV
-        echo "GENAI_IMAGE=ghcr.io/$(echo '${{ github.repository_owner }}' | tr '[:upper:]' '[:lower:]')/frigate-genai-genai" >> $GITHUB_ENV
     - uses: actions/checkout@v7
-      with:
-        repository: 2143-Labs/argo
-        ssh-key: ${{ secrets.DEPLOY_KEY_ARGO }}
-    - name: Update image tags
+
+    - name: Clone 2143-Labs/argo over SSH
       run: |
-        git pull --rebase origin main
-        sed -i "s|\(image: ${FFMPEG_IMAGE}:\)[^ ]*|\1${NEW_TAG}|g" \
+        set -euo pipefail
+        umask 077
+        AUTHDIR=$(mktemp -d)
+        scripts/ci-openbao-read.sh dotfiles-ci-argo john2143-com/default/dotfiles-ci-argo "$AUTHDIR/argo.json"
+        jq -r .ssh_private_key_b64 "$AUTHDIR/argo.json" | base64 -d > "$RUNNER_TEMP/argo-key"
+        rm -rf "$AUTHDIR"
+        echo "GIT_SSH_COMMAND=ssh -i $RUNNER_TEMP/argo-key -o IdentitiesOnly=yes -o UserKnownHostsFile=$GITHUB_WORKSPACE/scripts/forgejo-known_hosts -o HostKeyAlias=git.2143.me -o StrictHostKeyChecking=yes" >> "$GITHUB_ENV"
+        GIT_SSH_COMMAND="ssh -i $RUNNER_TEMP/argo-key -o IdentitiesOnly=yes -o UserKnownHostsFile=$GITHUB_WORKSPACE/scripts/forgejo-known_hosts -o HostKeyAlias=git.2143.me -o StrictHostKeyChecking=yes" \
+          git clone -q ssh://git@git.2143.me/2143-Labs/argo.git "$GITHUB_WORKSPACE/argo"
+
+    - name: Update image tags
+      working-directory: argo
+      run: |
+        set -euo pipefail
+        # Any registry: the first run after the move rewrites the old ghcr.io refs too.
+        ffmpeg_re='\(image: \)[^ ]*/frigate-genai-ffmpeg:[^ ]*'
+        genai_re='\(image: \)[^ ]*/frigate-genai-genai:[^ ]*'
+        sed -i "s|${ffmpeg_re}|\1${FFMPEG_IMAGE}:${NEW_TAG}|g" \
           ${ARGO_MANIFEST_DIR}/ffmpeg-workerdeployment.yaml
         sed -i "s|\(TEMPORAL_WORKER_BUILD_ID, value: \"\)[^\"]*|\1${NEW_TAG}|g" \
           ${ARGO_MANIFEST_DIR}/ffmpeg-workerdeployment.yaml
         sed -i "s|\(unsafeCustomBuildID: \"\)[^\"]*|\1${NEW_TAG}|g" \
           ${ARGO_MANIFEST_DIR}/ffmpeg-workerdeployment.yaml
         for dep in dispatcher ollama triggers; do
-          sed -i "s|\(image: ${GENAI_IMAGE}:\)[^ ]*|\1${NEW_TAG}|g" \
+          sed -i "s|${genai_re}|\1${GENAI_IMAGE}:${NEW_TAG}|g" \
             ${ARGO_MANIFEST_DIR}/${dep}-workerdeployment.yaml
           sed -i "s|\(TEMPORAL_WORKER_BUILD_ID, value: \"\)[^\"]*|\1${NEW_TAG}|g" \
             ${ARGO_MANIFEST_DIR}/${dep}-workerdeployment.yaml
@@ -119,16 +136,25 @@ jobs:
         # Plain Deployments (not WorkerDeployments) — may not exist on first run after creation
         for dep in mqtt-listener dashboard; do
           if [ -f "${ARGO_MANIFEST_DIR}/${dep}-deployment.yaml" ]; then
-            sed -i "s|\(image: ${GENAI_IMAGE}:\)[^ ]*|\1${NEW_TAG}|g" \
+            sed -i "s|${genai_re}|\1${GENAI_IMAGE}:${NEW_TAG}|g" \
               ${ARGO_MANIFEST_DIR}/${dep}-deployment.yaml
           fi
         done
+
     - name: Verify tags applied
+      working-directory: argo
       run: |
+        set -euo pipefail
         grep -q "unsafeCustomBuildID: \"${NEW_TAG}\"" ${ARGO_MANIFEST_DIR}/ffmpeg-workerdeployment.yaml || \
           (echo "ERROR: ffmpeg unsafeCustomBuildID tag not found" && exit 1)
+        grep -q "image: ${FFMPEG_IMAGE}:${NEW_TAG}" ${ARGO_MANIFEST_DIR}/ffmpeg-workerdeployment.yaml || \
+          (echo "ERROR: ffmpeg image tag not found" && exit 1)
         grep -q "unsafeCustomBuildID: \"${NEW_TAG}\"" ${ARGO_MANIFEST_DIR}/dispatcher-workerdeployment.yaml || \
           (echo "ERROR: dispatcher unsafeCustomBuildID tag not found" && exit 1)
+        for dep in dispatcher ollama triggers; do
+          grep -q "image: ${GENAI_IMAGE}:${NEW_TAG}" ${ARGO_MANIFEST_DIR}/${dep}-workerdeployment.yaml || \
+            (echo "ERROR: ${dep} image tag not found" && exit 1)
+        done
         if [ -f ${ARGO_MANIFEST_DIR}/mqtt-listener-deployment.yaml ]; then
           grep -q "image: ${GENAI_IMAGE}:${NEW_TAG}" ${ARGO_MANIFEST_DIR}/mqtt-listener-deployment.yaml || \
             (echo "ERROR: mqtt-listener image tag not found" && exit 1)
@@ -138,91 +164,126 @@ jobs:
             (echo "ERROR: dashboard image tag not found" && exit 1)
         fi
 
-    - name: Verify image pullable (ghcr ready)
+    - name: Verify images pullable and smoke-test ffmpeg worker startup
       run: |
-        echo "${{ secrets.GITHUB_TOKEN }}" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
-        docker pull "${FFMPEG_IMAGE}:${NEW_TAG}"
-        docker pull "${GENAI_IMAGE}:${NEW_TAG}"
-
-    - name: Smoke-test ffmpeg worker startup
-      run: |
-        # Start worker in background, capture stderr
-        docker run --rm \
-          "${FFMPEG_IMAGE}:${NEW_TAG}" \
-          --mode=ffmpeg > /dev/null 2> /tmp/worker-stderr &
+        set -euo pipefail
+        d=$(mktemp -d)
+        name="frigate-smoke-${GITHUB_RUN_ID}-ffmpeg"
+        img="${FFMPEG_IMAGE}:${NEW_TAG}"
+        # docker is rootful podman over its socket: the container outlives this shell unless removed.
+        trap 'docker rm -f "$name" >/dev/null 2>&1 || true; docker rmi -f "$img" >/dev/null 2>&1 || true; rm -rf "$d"' EXIT
+        scripts/ci-openbao-read.sh dotfiles-ci-registry john2143-com/default/zot-dotfiles-ci "$d/zot.json"
+        jq -j .token "$d/zot.json" | skopeo login --authfile "$d/auth.json" \
+          --username "$(jq -r .username "$d/zot.json")" --password-stdin "$REGISTRY"
+        skopeo inspect --authfile "$d/auth.json" "docker://${GENAI_IMAGE}:${NEW_TAG}" >/dev/null
+        skopeo inspect --authfile "$d/auth.json" "docker://${img}" >/dev/null
+        skopeo copy --authfile "$d/auth.json" "docker://${img}" "docker-archive:$d/img.tar:${img}"
+        docker load -i "$d/img.tar"
+        # TEMPORAL_ADDRESS points nowhere: the runner is on the LAN and must never join the real
+        # task queues; the check only needs the worker to reach its connect step.
+        docker run --name "$name" -e TEMPORAL_ADDRESS=127.0.0.1:1 "$img" \
+          --mode=ffmpeg > /dev/null 2> "$d/worker-stderr" &
         PID=$!
         # Wait for worker to reach Temporal connect step (up to 60s for nix env)
         for i in $(seq 1 30); do
           sleep 2
-          if grep -q "Connecting to Temporal" /tmp/worker-stderr 2>/dev/null; then
+          if grep -q "Connecting to Temporal" "$d/worker-stderr" 2>/dev/null; then
             echo "SUCCESS: worker initialized and attempting Temporal connection"
             exit 0
           fi
           if ! kill -0 $PID 2>/dev/null; then
             echo "ERROR: worker crashed before reaching Temporal connect step"
-            cat /tmp/worker-stderr
+            cat "$d/worker-stderr"
             exit 1
           fi
         done
         echo "WARNING: worker did not reach Temporal connect within 60s (PID still alive)"
+
     - name: Commit and push to argo repo
+      working-directory: argo
       run: |
-        git config user.name "github-actions[bot]"
-        git config user.email "github-actions[bot]@users.noreply.github.com"
-        git diff --quiet && echo "No changes" || \
-          (git commit -am "frigate-genai: bump images to ${NEW_TAG}" && git push)
+        set -euo pipefail
+        git config user.name "forgejo-actions[bot]"
+        git config user.email "forgejo-actions[bot]@noreply.git.2143.me"
+        if git diff --quiet; then echo "No changes"; exit 0; fi
+        git commit -qam "frigate-genai: bump images to ${NEW_TAG}" \
+          -m "${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_NUMBER}"
+        for _ in 1 2 3; do
+          git push -q origin HEAD:main && exit 0
+          git pull -q --rebase origin main
+        done
+        echo "push to argo failed after 3 attempts" >&2
+        exit 1
+
+    - name: Clean up
+      if: always()
+      run: rm -rf "$RUNNER_TEMP/argo-key" "$GITHUB_WORKSPACE/argo"
 
   smoke-test-genai:
     needs: build
     if: github.event_name == 'push'
-    runs-on: ubuntu-latest
-    env:
-      NEW_TAG: v${{ github.run_number }}
+    runs-on: [self-hosted, nixos]
+    enable-openid-connect: true
     steps:
-    - name: Prepare env
-      run: |
-        echo "GENAI_IMAGE=ghcr.io/$(echo '${{ github.repository_owner }}' | tr '[:upper:]' '[:lower:]')/frigate-genai-genai" >> $GITHUB_ENV
+    - uses: actions/checkout@v7
     - name: Pull and smoke-test genai worker modes
       run: |
-        echo "${{ secrets.GITHUB_TOKEN }}" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
-        docker pull "${GENAI_IMAGE}:${NEW_TAG}"
+        set -euo pipefail
+        d=$(mktemp -d)
+        img="${GENAI_IMAGE}:${NEW_TAG}"
+        prefix="frigate-smoke-${GITHUB_RUN_ID}-genai"
+        # The loaded image stays for validate-imports, which runs after this job and removes it.
+        trap 'for m in triggers dispatcher mqtt-listener dashboard; do docker rm -f "$prefix-$m" >/dev/null 2>&1 || true; done; rm -rf "$d"' EXIT
+        scripts/ci-openbao-read.sh dotfiles-ci-registry john2143-com/default/zot-dotfiles-ci "$d/zot.json"
+        jq -j .token "$d/zot.json" | skopeo login --authfile "$d/auth.json" \
+          --username "$(jq -r .username "$d/zot.json")" --password-stdin "$REGISTRY"
+        skopeo copy --authfile "$d/auth.json" "docker://${img}" "docker-archive:$d/img.tar:${img}"
+        docker load -i "$d/img.tar"
         for mode in triggers dispatcher mqtt-listener dashboard; do
           echo "--- testing mode=${mode} ---"
-          docker run --rm \
-            "${GENAI_IMAGE}:${NEW_TAG}" \
-            --mode=${mode} > /dev/null 2> /tmp/genai-worker-stderr &
+          # TEMPORAL_ADDRESS points nowhere (see update-argo).
+          docker run --name "$prefix-$mode" -e TEMPORAL_ADDRESS=127.0.0.1:1 "$img" \
+            --mode=${mode} > /dev/null 2> "$d/genai-worker-stderr" &
           PID=$!
           PASSED=0
           for i in $(seq 1 30); do
             sleep 2
-            if grep -q "Connecting to Temporal" /tmp/genai-worker-stderr 2>/dev/null; then
+            if grep -q "Connecting to Temporal" "$d/genai-worker-stderr" 2>/dev/null; then
               echo "SUCCESS: mode=${mode} initialized and attempting Temporal connection"
               PASSED=1
               break
             fi
             if ! kill -0 $PID 2>/dev/null; then
               echo "ERROR: mode=${mode} crashed before reaching Temporal connect step"
-              cat /tmp/genai-worker-stderr
+              cat "$d/genai-worker-stderr"
               exit 1
             fi
           done
-          kill $PID 2>/dev/null || true
+          docker rm -f "$prefix-$mode" >/dev/null 2>&1 || true
           wait $PID 2>/dev/null || true
           if [ "$PASSED" -ne 1 ]; then
             echo "WARNING: mode=${mode} did not reach Temporal connect within 60s (PID still alive)"
           fi
         done
+
   validate-imports:
-    needs: build
-    if: github.event_name == 'push'
-    runs-on: ubuntu-latest
-    env:
-      NEW_TAG: v${{ github.run_number }}
+    # After smoke-test-genai: both load the same tag into the runner host's one podman store,
+    # and this job removes it.
+    needs: [build, smoke-test-genai]
+    if: ${{ !cancelled() && needs.build.result == 'success' && github.event_name == 'push' }}
+    runs-on: [self-hosted, nixos]
+    enable-openid-connect: true
     steps:
-    - name: Prepare env (lowercase owner for ghcr)
-      run: echo "GENAI_IMAGE=ghcr.io/$(echo '${{ github.repository_owner }}' | tr '[:upper:]' '[:lower:]')/frigate-genai-genai" >> $GITHUB_ENV
+    - uses: actions/checkout@v7
     - name: Pull and validate all imports
       run: |
-        echo "${{ secrets.GITHUB_TOKEN }}" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
-        docker pull "${GENAI_IMAGE}:${NEW_TAG}"
-        printf 'import sys, pkgutil, importlib\nimport frigate_genai\nerrors = []\ncount = 0\nfor finder, name, is_pkg in pkgutil.walk_packages(\n    frigate_genai.__path__, prefix="frigate_genai."\n):\n    count += 1\n    try:\n        importlib.import_module(name)\n        print(f"OK: {name}")\n    except Exception as e:\n        errors.append(f"FAIL: {name}: {e}")\nif errors:\n    for e in errors:\n        print(e, file=sys.stderr)\n    sys.exit(1)\nprint(f"All {count} modules validated")\n' | docker run --rm -i --entrypoint python3 "${GENAI_IMAGE}:${NEW_TAG}"
+        set -euo pipefail
+        d=$(mktemp -d)
+        img="${GENAI_IMAGE}:${NEW_TAG}"
+        trap 'docker rmi -f "$img" >/dev/null 2>&1 || true; rm -rf "$d"' EXIT
+        scripts/ci-openbao-read.sh dotfiles-ci-registry john2143-com/default/zot-dotfiles-ci "$d/zot.json"
+        jq -j .token "$d/zot.json" | skopeo login --authfile "$d/auth.json" \
+          --username "$(jq -r .username "$d/zot.json")" --password-stdin "$REGISTRY"
+        skopeo copy --authfile "$d/auth.json" "docker://${img}" "docker-archive:$d/img.tar:${img}"
+        docker load -i "$d/img.tar"
+        printf 'import sys, pkgutil, importlib\nimport frigate_genai\nerrors = []\ncount = 0\nfor finder, name, is_pkg in pkgutil.walk_packages(\n    frigate_genai.__path__, prefix="frigate_genai."\n):\n    count += 1\n    try:\n        importlib.import_module(name)\n        print(f"OK: {name}")\n    except Exception as e:\n        errors.append(f"FAIL: {name}: {e}")\nif errors:\n    for e in errors:\n        print(e, file=sys.stderr)\n    sys.exit(1)\nprint(f"All {count} modules validated")\n' | docker run --rm -i --entrypoint python3 "$img"

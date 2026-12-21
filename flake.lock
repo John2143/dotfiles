@@ -704,11 +704,11 @@
         "rev": "1aa12933073d32ff5d6f5a1f6e6c4a4cf68941e0",
         "revCount": 693,
         "type": "git",
-        "url": "ssh://git@github.com/2143-Labs/rots4"
+        "url": "ssh://git@git.2143.me/2143-Labs/rots4"
       },
       "original": {
         "type": "git",
-        "url": "ssh://git@github.com/2143-Labs/rots4"
+        "url": "ssh://git@git.2143.me/2143-Labs/rots4"
       }
     },
     "rust-overlay": {

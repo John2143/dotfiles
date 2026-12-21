@@ -13,8 +13,9 @@ set -uo pipefail
 
 STATE=${FLEET_STATE:-/home/john/.local/state/fleet-patch}
 CLONE=${FLEET_CLONE:-$STATE/dotfiles}
-ORIGIN=${FLEET_ORIGIN:-git@github.com:John2143/dotfiles.git}
-FLAKE_BASE=github:John2143/dotfiles
+ORIGIN=${FLEET_ORIGIN:-ssh://git@git.2143.me/John2143/dotfiles.git}
+# Forgejo (git.2143.me) is canonical; GitHub is a push mirror that can lag.
+FLAKE_BASE=tarball+https://git.2143.me/John2143/dotfiles/archive
 LOG=$STATE/run.log
 REPORT=$STATE/last-run.md
 ATTENTION=$STATE/ATTENTION
@@ -138,7 +139,7 @@ fi
 
 # --- 3. switch every host to the pushed commit, in ring order ---------------
 REV=$(git rev-parse HEAD)
-FLAKE=$FLAKE_BASE/$REV
+FLAKE=$FLAKE_BASE/$REV.tar.gz
 printf 'commit `%s` (nixpkgs bumped: %s)\n\n| host | result | kernel running | kernel after reboot |\n|---|---|---|---|\n' \
   "${REV:0:12}" "$bumped" >> "$REPORT"
 cp_hold=0
