@@ -175,6 +175,10 @@ in {
               "secu.local:9100" # secu (Camera NVR) — depends on 5b
               "vpin.local:9100" # vpin (Mullvad exit)
               "mirror.local:9100" # mirror
+              # bigp (Proxmox under big/github) — Debian prometheus-node-exporter plus
+              # -collectors (smartmon) and a hand-installed zfs-metrics timer; it has
+              # no DNS name. See docs/bigp-housekeeping.md.
+              "192.168.5.19:9100" # bigp
             ];
           }
         ];
@@ -589,6 +593,44 @@ in {
                 for: 0m
                 labels: { severity: warning }
                 annotations: { summary: "ZFS device {{ $labels.vdev }} in {{ $labels.zpool }} counted read/write/cksum errors in the last hour" }
+              # Capacity comes from the zfs-metrics textfile on nas and bigp. bigp's
+              # tank backs VM disks provisioned at ~1.7x its size, so the guests'
+              # DiskFull cannot see this pool running out.
+              - alert: ZfsPoolFilling
+                expr: 'zfs_pool_allocated_bytes / zfs_pool_size_bytes > 0.8'
+                for: 1h
+                labels: { severity: warning }
+                annotations: { summary: "ZFS pool {{ $labels.zpool }} on {{ $labels.instance }} is {{ $value | humanizePercentage }} full" }
+              # Past 75% (zfs_special_class_metadata_reserve_pct=25) small blocks
+              # already spill to the main vdev; at 100% metadata does too.
+              - alert: ZfsSpecialVdevFilling
+                expr: 'zfs_vdev_allocated_bytes{class="special"} / zfs_vdev_size_bytes > 0.85'
+                for: 1h
+                labels: { severity: warning }
+                annotations: { summary: "Special vdev {{ $labels.vdev }} in {{ $labels.zpool }} on {{ $labels.instance }} is {{ $value | humanizePercentage }} full" }
+              # smartctl_exporter (job smartctl) and Debian's smartmon textfile
+              # collector (bigp) both report the drive's own verdict.
+              - alert: SmartUnhealthy
+                expr: 'smartctl_device_smart_status == 0 or smartmon_device_smart_healthy == 0'
+                for: 15m
+                labels: { severity: critical }
+                annotations: { summary: "SMART reports {{ $labels.device }}{{ $labels.disk }} on {{ $labels.instance }} as failing" }
+              - alert: NvmeWearHigh
+                expr: 'smartctl_device_percentage_used >= 80'
+                for: 1h
+                labels: { severity: warning }
+                annotations: { summary: "NVMe {{ $labels.device }} on {{ $labels.instance }} reports {{ $value }}% of its rated life used" }
+              # Intel SATA SSDs (bigp's S3610s) count Media_Wearout_Indicator down from 100.
+              - alert: SsdWearHigh
+                expr: 'smartmon_media_wearout_indicator_value < 20'
+                for: 1h
+                labels: { severity: warning }
+                annotations: { summary: "SSD {{ $labels.disk }} on {{ $labels.instance }} has {{ $value }}% of its media life left" }
+              - alert: SsdReallocatedSectorsGrowing
+                expr: 'delta(smartmon_reallocated_sector_ct_raw_value[1d]) > 0'
+                for: 0m
+                labels: { severity: warning }
+                annotations: { summary: "SSD {{ $labels.disk }} on {{ $labels.instance }} reallocated {{ $value }} more sectors in the last day" }
               # A `du`/`find` over /tank/atticd/storage wedges ZFS dentries on tank
               # (twice on 2026-11-19): chunk-store opens block in path_openat, NAR
               # bodies stall mid-stream and nix fails with "HTTP error 200 (curl
