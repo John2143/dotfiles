@@ -51,31 +51,29 @@ jobs:
         id: bao
         run: |
           set -euo pipefail
-          JQ="nix run nixpkgs#jq --"
           MOUNT=jwt-github
           [ -n "${FORGEJO_SERVER_URL:-}" ] && MOUNT=jwt-forgejo
           jwt=$(curl -sfS -H "Authorization: bearer ${ACTIONS_ID_TOKEN_REQUEST_TOKEN}" \
-                  "${ACTIONS_ID_TOKEN_REQUEST_URL}&audience=${BAO_ADDR}" | $JQ -r .value)
+                  "${ACTIONS_ID_TOKEN_REQUEST_URL}&audience=${BAO_ADDR}" | jq -r .value)
           echo "::add-mask::${jwt}"
           echo "logging in at auth/${MOUNT}/login as ${BAO_ROLE}"
           token=$(curl -sfS -X POST \
                   -d "{\"role\":\"${BAO_ROLE}\",\"jwt\":\"${jwt}\"}" \
-                  "${BAO_ADDR}/v1/auth/${MOUNT}/login" | $JQ -r .auth.client_token)
+                  "${BAO_ADDR}/v1/auth/${MOUNT}/login" | jq -r .auth.client_token)
           echo "::add-mask::${token}"
           echo "token=${token}" >> "$GITHUB_OUTPUT"
 
       - name: Read the fleet key
         run: |
           set -euo pipefail
-          JQ="nix run nixpkgs#jq --"
           umask 077
           curl -sfS -H "X-Vault-Token: ${{ steps.bao.outputs.token }}" \
                "${BAO_ADDR}/v1/${SECRET_PATH}" > "$RUNNER_TEMP/secret.json"
-          $JQ -r '.data.data.ssh_private' "$RUNNER_TEMP/secret.json" > "$RUNNER_TEMP/fleet-key"
-          $JQ -r '.data.data.ntfy_file'   "$RUNNER_TEMP/secret.json" > "$RUNNER_TEMP/ntfy.env"
+          jq -r '.data.data.ssh_private' "$RUNNER_TEMP/secret.json" > "$RUNNER_TEMP/fleet-key"
+          jq -r '.data.data.ntfy_file'   "$RUNNER_TEMP/secret.json" > "$RUNNER_TEMP/ntfy.env"
           # Read-only deploy key on Forgejo 2143-Labs/rots4 (title dotfiles-fleet-rots4): the
           # flake's private rots4 input.
-          $JQ -r '.data.data.rots4_deploy_key' "$RUNNER_TEMP/secret.json" > "$RUNNER_TEMP/rots4-key"
+          jq -r '.data.data.rots4_deploy_key' "$RUNNER_TEMP/secret.json" > "$RUNNER_TEMP/rots4-key"
           chmod 600 "$RUNNER_TEMP/fleet-key" "$RUNNER_TEMP/ntfy.env" "$RUNNER_TEMP/rots4-key"
           rm -f "$RUNNER_TEMP/secret.json"
           for k in fleet-key rots4-key; do
@@ -87,7 +85,7 @@ jobs:
           # github.com token for nix (`nix flake update` resolves every `github:` input through
           # api.github.com; see NIX_CONFIG below). Policy github-nix-read.
           gh=$(curl -sfS -H "X-Vault-Token: ${{ steps.bao.outputs.token }}" \
-               "${BAO_ADDR}/v1/consumers/data/john2143-com/default/github-nix-token" | $JQ -r .data.data.token)
+               "${BAO_ADDR}/v1/consumers/data/john2143-com/default/github-nix-token" | jq -r .data.data.token)
           echo "::add-mask::${gh}"
           # anonymous api.github.com calls share a 60/hour bucket on this egress IP with the
           # office and every runner, so the bump fails with HTTP 403 the moment that bucket is
@@ -120,9 +118,8 @@ jobs:
           FLEET_OFFICE_ADDR: office
           FLEET_SKIP_EXTERNAL: "1"
           FLEET_STAGE_HOSTS: github
-        # The runner service's PATH is a curated list with no ssh, and the job needs
-        # it for every host; nix shell puts openssh in front for this one command.
-        run: nix shell nixpkgs#openssh -c bash scripts/fleet-patch.sh
+        # ssh and jq come from the runner's extraPackages (nixos/github-configuration.nix).
+        run: bash scripts/fleet-patch.sh
 
       - name: Notify when the patch script never ran
         # scripts/fleet-patch.sh sends its own ntfy from an EXIT trap. This covers a
