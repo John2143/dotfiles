@@ -171,6 +171,8 @@ in {
   # "This user doesn't have permissions to configure binary caches".
   # mkForce: avoid a dup "root" from nixpkgs' default definition.
   nix.settings.trusted-users = lib.mkForce [ "root" "github-runner" ];
+  # fleet-deploy builds the aarch64 hosts (pite vpin aman term mirror) on this runner.
+  boot.binfmt.emulatedSystems = ["aarch64-linux"];
   # Four runners build at once on 40 vCPUs: cap each derivation's parallelism (cargo -j) so
   # concurrent Bevy builds don't exhaust RAM. Auto-GC keeps the store from filling the root
   # disk between the nightly GCs.
