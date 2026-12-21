@@ -116,6 +116,10 @@ in {
   systemd.services.k3s = {
     after = ["wireguard-wg-plat.service"];
     wants = ["wireguard-wg-plat.service"];
+    # A re-encrypted etcd S3 key must reach k3s: the .age store path changes
+    # with its content, so switch restarts k3s (one voter at a time via
+    # fleet-deploy's plat-nyc -> plat-home -> plat-bos chain).
+    restartTriggers = [config.age.secrets.platform-etcd-s3-env.file];
   };
 
   boot.kernel.sysctl = {
