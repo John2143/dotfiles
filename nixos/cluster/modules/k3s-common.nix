@@ -426,10 +426,14 @@ CMEOF
       RemainAfterExit = true;
       ExecStart = pkgs.writeShellScript "attic-netrc" ''
         mkdir -p /run
-        printf 'machine nas password %s\n' \
-          "$(for f in /run/agenix.d/*/attic-admin-token /run/agenix/attic-admin-token; do [ -f \"\$f\" ] && cat \"\$f\" && break; done)" \
-          > /run/attic-netrc
-        chmod 0444 /run/attic-netrc
+        rm -f /run/attic-netrc
+        (
+          umask 077
+          printf 'machine nas password %s\n' \
+            "$(for f in /run/agenix.d/*/attic-admin-token /run/agenix/attic-admin-token; do [ -f \"\$f\" ] && cat \"\$f\" && break; done)" \
+            > /run/attic-netrc
+        )
+        chmod 0400 /run/attic-netrc
       '';
     };
     wantedBy = ["multi-user.target"];

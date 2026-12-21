@@ -8,7 +8,7 @@
 # === POST-INSTALL (age key + secrets) ===
 #   1. On big:  ssh-keygen -f ~/.ssh/age -N "" -C "john@big" && cat ~/.ssh/age.pub
 #   2. On office: paste into secrets/agenix-rules.nix as big = "...", add big to:
-#      - k3s-local-token, attic-admin-token, build-cluster-key publicKeys
+#      - k3s-local-token, attic-push-token, build-cluster-key publicKeys
 #      - agenix -r -i ~/.ssh/age && git commit -am "add big" && git push
 #   3. On big:  git pull && uncomment big-post-install.nix in flake.nix
 #      sudo nixos-rebuild switch --flake .#big

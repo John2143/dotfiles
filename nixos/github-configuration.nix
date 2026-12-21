@@ -179,11 +179,14 @@ in {
   nix.settings.fallback = true;
   nix.settings.stalled-download-timeout = 30;
   nix.settings.filetransfer-retry-attempts = 2;
-  # modules/attic.nix points /etc/attic/config.toml at this file. The CI user
-  # (github-runner, home /var/empty) must read it to push, and PR code already
-  # runs as that user on this dedicated VM. The token only grants write access to
-  # a cache the pod can already fetch from.
-  age.secrets.attic-admin-token.mode = lib.mkForce "0444";
+  # modules/attic.nix points /etc/attic/config.toml at the push token. CI jobs
+  # (GitHub and Forgejo runners, all user github-runner, home /var/empty) push
+  # with XDG_CONFIG_HOME=/etc, so the runner group must read it. The token is
+  # pull+push on 2143nix only; the admin token lives on nas alone.
+  age.secrets.attic-push-token = {
+    group = lib.mkForce "github-runner";
+    mode = lib.mkForce "0440";
+  };
   # 40 GB RAM (VM 101); swap guards bursts when several runners build at once.
   swapDevices = [ { device = "/var/lib/swapfile"; size = 8192; } ];
   # disko provides boot.loader.grub.devices from the EF02 partition — do NOT set

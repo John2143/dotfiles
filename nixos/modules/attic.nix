@@ -14,7 +14,7 @@
   endpoint = "http://nas:8280";
 
   cfg = config.attic.pushHook;
-  cfgToken = config.attic.adminToken;
+  cfgToken = config.attic.pushToken;
 
   queueDir = "/var/lib/attic-push-queue";
   queueFile = "${queueDir}/paths";
@@ -111,14 +111,13 @@ in {
     description = "Upload paths built on this host to the Attic cache from Nix's post-build-hook.";
   };
 
-  options.attic.adminToken.enable = lib.mkOption {
+  options.attic.pushToken.enable = lib.mkOption {
     type = lib.types.bool;
     default = true;
     description = ''
-      Fetch the Attic admin token on this host. Turn it off on a host whose key
-      is not a recipient of the token and that neither pushes nor administers
-      the cache: agenix otherwise fails activation trying to decrypt a secret
-      that was never meant for it.
+      Fetch the Attic push token (pull+push on 2143nix) on this host. Turn it
+      off on a host whose key is not a recipient of the token: agenix otherwise
+      fails activation trying to decrypt a secret that was never meant for it.
     '';
   };
 
@@ -126,7 +125,7 @@ in {
     assertions = [
       {
         assertion = !cfg.enable || cfgToken.enable;
-        message = "attic.pushHook.enable requires attic.adminToken.enable: the flush hook reads /etc/attic/config.toml, which points at the token.";
+        message = "attic.pushHook.enable requires attic.pushToken.enable: the flush hook reads /etc/attic/config.toml, which points at the token.";
       }
     ];
 
@@ -142,13 +141,18 @@ in {
       "2143nix:zqt4fb8dINfCsQPqWQcggPm2eqk9RpotNh1u8QKRQVA="
       "cache.nixos.org-1:6NCHdD59X431o0gWypbMrAURkbJ16ZPMQFGspcDShjY="
     ];
+    # An attic 401/5xx is a substituter *error* in Nix ≥2.34, not a miss: with
+    # fallback off, a path only attic has fails the build instead of building
+    # from source. Token rotation, an expired token or a wedged atticd must
+    # degrade to slower builds, never to failed ones.
+    nix.settings.fallback = true;
 
-    # ── Admin token (age-encrypted) ──────────────────────────────────
-    # Only hosts that push need the token. Declaring it everywhere makes a
-    # host whose key is not a recipient (term) fail activation in
-    # agenixInstall, where the secret simply cannot be decrypted.
-    age.secrets.attic-admin-token = lib.mkIf cfgToken.enable {
-      file = ../../secrets/attic-admin-token.age;
+    # Push token: pull+push on 2143nix only. The admin token (cache
+    # create/configure) is declared in nas-configuration.nix and exists on nas
+    # alone. Declaring it on a host whose key is not a recipient (term) fails
+    # activation in agenixInstall, hence pushToken.enable.
+    age.secrets.attic-push-token = lib.mkIf cfgToken.enable {
+      file = ../../secrets/attic-push-token.age;
       mode = "0400";
       owner = "john";
       group = "users";
@@ -164,7 +168,7 @@ in {
         default-server = "${server}"
         [servers.${server}]
         endpoint = "${endpoint}"
-        token-file = "${config.age.secrets.attic-admin-token.path}"
+        token-file = "${config.age.secrets.attic-push-token.path}"
       '';
     };
 
@@ -208,7 +212,7 @@ in {
       serviceConfig = {
         Type = "oneshot";
         ExecStart = pkgs.writeShellScript "attic-login" ''
-          exec ${pkgs.attic-client}/bin/attic login ${server} ${endpoint} "$(cat /run/agenix/attic-admin-token)"
+          exec ${pkgs.attic-client}/bin/attic login ${server} ${endpoint} "$(cat ${config.age.secrets.attic-push-token.path})"
         '';
         RemainAfterExit = true;
         TimeoutStopSec = 10;
@@ -222,13 +226,17 @@ in {
     system.activationScripts.atticNetrc = lib.mkIf cfgToken.enable {
       deps = [ "agenix" ];
       text = ''
-        printf 'machine %s password %s\nmachine nas.local password %s\nmachine localhost password %s\n' \
-          ${lib.escapeShellArg server} \
-          "$(cat /run/agenix/attic-admin-token)" \
-          "$(cat /run/agenix/attic-admin-token)" \
-          "$(cat /run/agenix/attic-admin-token)" \
-          > /run/agenix/attic-netrc
-        chmod 0444 /run/agenix/attic-netrc
+        rm -f /run/agenix/attic-netrc
+        (
+          umask 077
+          printf 'machine %s password %s\nmachine nas.local password %s\nmachine localhost password %s\n' \
+            ${lib.escapeShellArg server} \
+            "$(cat ${config.age.secrets.attic-push-token.path})" \
+            "$(cat ${config.age.secrets.attic-push-token.path})" \
+            "$(cat ${config.age.secrets.attic-push-token.path})" \
+            > /run/agenix/attic-netrc
+        )
+        chmod 0400 /run/agenix/attic-netrc
       '';
     };
   };
