@@ -379,6 +379,10 @@ in {
   systemd.tmpfiles.rules = [
     "d /var/lib/github-runner-work-john2143-com 0755 github-runner github-runner -"
     "d /var/lib/github-runner-work-timestone-dev 0755 github-runner github-runner -"
+    # fleet-deploy.yml's tofu state and GC roots (FLEET_STATE_DIR), shared by every
+    # Forgejo runner on this host. The retired dotfiles GitHub runner's work dir on the
+    # CI disk; the state already lives there.
+    "d /var/lib/containers/work-dotfiles 0755 github-runner github-runner -"
     # oh-my-pi's runner skips the bind-mount pattern below: it has no legacy
     # /var/lib path to preserve, so it points workDir straight at the CI disk.
     # The runner treats workDir as HOME and only wipes its contents

@@ -135,7 +135,11 @@ drvs=()
 for h in "${SEL[@]}"; do excluded "$h" || drvs+=("${DRV[$h]}^*"); done
 if [ "${#drvs[@]}" -gt 0 ]; then
   log "building ${#drvs[@]} closures"
-  nix build --keep-going --no-link "${drvs[@]}" >>"$LOG" 2>&1
+  # Out-links are GC roots: the runner's auto-GC (min-free) deleted unrooted
+  # closures between this build and their copy (2026-12-21). They live until the
+  # next run replaces them.
+  rm -rf "$FLEET_STATE_DIR/gcroots" && mkdir -p "$FLEET_STATE_DIR/gcroots"
+  nix build --keep-going --out-link "$FLEET_STATE_DIR/gcroots/system" "${drvs[@]}" >>"$LOG" 2>&1
 fi
 for h in "${SEL[@]}"; do
   excluded "$h" && continue

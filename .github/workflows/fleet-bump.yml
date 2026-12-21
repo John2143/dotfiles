@@ -1,8 +1,9 @@
 name: Fleet bump
 
 # Weekly nixpkgs bump (scripts/fleet-bump.sh), then a fleet-deploy run. A push
-# made with GITHUB_TOKEN triggers no workflow, so the deploy (and the frigate
-# image build that a flake.lock change needs) is dispatched explicitly.
+# made with the job token triggers no workflow, so the deploy (and the frigate
+# image build that a flake.lock change needs) is dispatched explicitly through
+# the Forgejo API. Runs on Forgejo Actions (git.2143.me).
 
 on:
   schedule:
@@ -27,6 +28,7 @@ jobs:
   bump:
     runs-on: [self-hosted, nixos]
     timeout-minutes: 60
+    enable-openid-connect: true
     env:
       BAO_ADDR: https://openbao.ts.2143.me
       BAO_ROLE: ci-fleet-deploy
@@ -36,20 +38,24 @@ jobs:
         with:
           fetch-depth: 0
 
-      - name: Log in to OpenBao with GitHub OIDC
+      - name: Log in to OpenBao with the job's OIDC token
         id: bao
         run: |
           set -euo pipefail
           JQ="nix run nixpkgs#jq --"
+          MOUNT="jwt-github"
+          [ -n "${FORGEJO_SERVER_URL:-}" ] && MOUNT="jwt-forgejo"
           jwt=$(curl -sfS -H "Authorization: bearer ${ACTIONS_ID_TOKEN_REQUEST_TOKEN}" \
                   "${ACTIONS_ID_TOKEN_REQUEST_URL}&audience=${BAO_ADDR}" | $JQ -r .value)
+          echo "::add-mask::${jwt}"
+          echo "logging in at auth/${MOUNT}/login as ${BAO_ROLE}"
           token=$(curl -sfS -X POST \
                   -d "{\"role\":\"${BAO_ROLE}\",\"jwt\":\"${jwt}\"}" \
-                  "${BAO_ADDR}/v1/auth/jwt-github/login" | $JQ -r .auth.client_token)
+                  "${BAO_ADDR}/v1/auth/${MOUNT}/login" | $JQ -r .auth.client_token)
           echo "::add-mask::${token}"
           echo "token=${token}" >> "$GITHUB_OUTPUT"
 
-      - name: Read the rots4 key
+      - name: Read the rots4 key and the github.com token
         run: |
           set -euo pipefail
           JQ="nix run nixpkgs#jq --"
@@ -64,10 +70,14 @@ jobs:
             *"BEGIN OPENSSH PRIVATE KEY"*) ;;
             *) echo "::error::OpenBao returned no usable rots4 key at ${SECRET_PATH}"; exit 1;;
           esac
+          # `nix flake update` resolves every `github:` input through api.github.com; the
+          # anonymous 60/hour bucket is shared by this egress IP. Policy github-nix-read.
+          gh=$(curl -sfS -H "X-Vault-Token: ${{ steps.bao.outputs.token }}" \
+               "${BAO_ADDR}/v1/consumers/data/john2143-com/default/github-nix-token" | $JQ -r .data.data.token)
+          echo "::add-mask::${gh}"
+          echo "NIX_CONFIG=access-tokens = github.com=${gh}" >> "$GITHUB_ENV"
           curl -s -o /dev/null -X POST -H "X-Vault-Token: ${{ steps.bao.outputs.token }}" \
             "${BAO_ADDR}/v1/auth/token/revoke-self"
-          curl -fsS https://api.github.com/meta \
-            | $JQ -r '.ssh_keys[] | "github.com " + .' > "$RUNNER_TEMP/github_known_hosts"
 
       - name: Bump inputs
         id: bump
@@ -78,10 +88,8 @@ jobs:
           GIT_AUTHOR_EMAIL: 41898282+github-actions[bot]@users.noreply.github.com
           GIT_COMMITTER_NAME: github-actions[bot]
           GIT_COMMITTER_EMAIL: 41898282+github-actions[bot]@users.noreply.github.com
-          # `nix flake update` resolves every unlocked `github:` input through
-          # api.github.com; the job token gives it its own 1,000/hour budget.
-          NIX_CONFIG: "access-tokens = github.com=${{ github.token }}"
-          GIT_SSH_COMMAND: "ssh -i ${{ runner.temp }}/rots4-key -o IdentitiesOnly=yes -o UserKnownHostsFile=${{ runner.temp }}/github_known_hosts -o StrictHostKeyChecking=yes"
+          # NIX_CONFIG (the github.com token) comes from the key-read step via GITHUB_ENV.
+          GIT_SSH_COMMAND: ssh -i ${{ runner.temp }}/rots4-key -o IdentitiesOnly=yes -o UserKnownHostsFile=${{ github.workspace }}/scripts/forgejo-known_hosts -o HostKeyAlias=git.2143.me -o StrictHostKeyChecking=yes
           DRY_RUN: ${{ inputs.dry_run && '1' || '0' }}
         run: nix shell nixpkgs#openssh nixpkgs#jq -c bash scripts/fleet-bump.sh
 
@@ -89,14 +97,14 @@ jobs:
         if: always() && inputs.dry_run != true
         run: |
           set -uo pipefail
-          api=https://api.github.com/repos/${{ github.repository }}/actions/workflows
-          curl -sfS -X POST -H "Authorization: Bearer ${{ secrets.GITHUB_TOKEN }}" \
-            -H "Accept: application/vnd.github+json" "$api/fleet-deploy.yml/dispatches" \
-            -d '{"ref":"master","inputs":{"weekly":"true"}}' || echo "::warning::could not dispatch fleet-deploy.yml"
+          api="${GITHUB_API_URL}/repos/${GITHUB_REPOSITORY}/actions/workflows"
+          curl -sfS -X POST -H "Authorization: token ${{ github.token }}" -H "Content-Type: application/json" \
+            "$api/fleet-deploy.yml/dispatches" -d '{"ref":"master","inputs":{"weekly":"true"}}' \
+            || echo "::warning::could not dispatch fleet-deploy.yml"
           if [ "${{ steps.bump.outputs.bumped }}" = 1 ]; then
-            curl -sfS -X POST -H "Authorization: Bearer ${{ secrets.GITHUB_TOKEN }}" \
-              -H "Accept: application/vnd.github+json" "$api/build-frigate-genai.yml/dispatches" \
-              -d '{"ref":"master"}' || echo "::warning::could not dispatch build-frigate-genai.yml"
+            curl -sfS -X POST -H "Authorization: token ${{ github.token }}" -H "Content-Type: application/json" \
+              "$api/build-frigate-genai.yml/dispatches" -d '{"ref":"master"}' \
+              || echo "::warning::could not dispatch build-frigate-genai.yml"
           fi
 
       - name: Notify on failure
@@ -114,4 +122,4 @@ jobs:
 
       - name: Clean up
         if: always()
-        run: rm -f "$RUNNER_TEMP/rots4-key" "$RUNNER_TEMP/ntfy.env" "$RUNNER_TEMP/github_known_hosts"
+        run: rm -f "$RUNNER_TEMP/rots4-key" "$RUNNER_TEMP/ntfy.env"
