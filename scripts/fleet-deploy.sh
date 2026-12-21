@@ -199,7 +199,7 @@ if [ "$DRY_RUN" = 1 ]; then
     excluded "$h" && continue
     if cur=$(on "$h" "readlink -f /nix/var/nix/profiles/system" 2>>"$LOG"); then
       if [ "$cur" = "${WANT[$h]}" ]; then row "$h" "DRY RUN: unchanged" – –
-      else row "$h" "DRY RUN: $(label "$cur") → $(label "${WANT[$h]}")" – –; fi
+      else row "$h" "DRY RUN: $(label "$cur") (${cur:11:8}) → $(label "${WANT[$h]}") (${WANT[$h]:11:8})" – –; fi
     else
       row "$h" "FAILED (ssh)" – –
     fi
