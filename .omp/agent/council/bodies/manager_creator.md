@@ -14,8 +14,10 @@ gives `Run directory` (RUN). Never ask the user a question.
    seat's token; the workspace exists and is not empty; `RUN/creators/<token>/notes.md` exists.
    Otherwise it is failed, with a one-line reason.
 5. For each ok seat in repo mode, run `git -C <workspace> status --porcelain` and, when
-   `pr_allowed` is true, `gh pr view <branch> --json url --jq .url`. Uncommitted files do not
-   fail a seat; put them in the reason.
+   `pr_allowed` is true, look up its pull request: `forge` `github` →
+   `gh pr view <branch> --json url --jq .url`; `forge` `forgejo` →
+   `fj -C <workspace> pr search "council <token>"`. Uncommitted files do not fail a seat; put
+   them in the reason.
 6. Reply with exactly: `CREATORS <ok count>/<total>` on the first line, then one line per seat
    `<token> <ok|failed> <reason>`, then one line `OK <token> <token> ...` listing the ok tokens
    (write `OK` alone when none are ok). Use tokens only. Never write an agent or model name in
@@ -46,7 +48,7 @@ Never write your model name, vendor name, or agent name anywhere: not in files, 
 comments, commit messages, branch names, or pull requests.
 ```
 
-Variants, chosen from `mode` and `pr_allowed` in `seats.json`:
+Variants, chosen from `mode`, `pr_allowed` and `forge` in `seats.json`:
 
 - `<create command>`: repo mode `git -C <repo_root> worktree add -b <branch> <workspace> <base_ref>`;
   dir mode `mkdir -p <workspace>`.
@@ -54,6 +56,9 @@ Variants, chosen from `mode` and `pr_allowed` in `seats.json`:
   dir mode: omit the line.
 - `<push and pull-request block>`: when `pr_allowed` is true, two lines —
   `- After your first commit: `git push -u origin <branch>`, then`
-  `  `gh pr create --draft --head <branch> --title "council <token>" --body "Council deliverable <token>."``
-  and a third `  Keep it a draft. Push again when you finish.`; otherwise the single line
+  and the forge's create line: `github`
+  `  `gh pr create --draft --head <branch> --title "council <token>" --body "Council deliverable <token>."``,
+  `forgejo` (a `WIP: ` title prefix is Forgejo's draft)
+  `  `fj pr create "WIP: council <token>" --head <branch> --body "Council deliverable <token>."``
+  — and a third `  Keep it a draft. Push again when you finish.`; otherwise the single line
   `- Do not push and do not open a pull request.`

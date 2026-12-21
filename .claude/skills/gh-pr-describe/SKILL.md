@@ -3,8 +3,10 @@ description: Update a PR body with AI-attribution metadata — what the agent di
 argument-hint: "[--pr number]"
 allowed-tools: Bash, Read
 tool-hints: |
-  Use `gh pr view <number>` to read the current PR body.
-  Use `gh pr edit <number> --body "..."` to update it. Never delete human-written content.
+  Pick the forge from `git remote get-url origin`: github.com uses `gh`, git.2143.me uses `fj` (Forgejo).
+  GitHub: `gh pr view <number>` reads the current PR body, `gh pr edit <number> --body "..."` updates it.
+  Forgejo: `mcp__forgejo_get_pull_request_by_index <owner> <repo> <number>` reads the raw body (`fj pr view` renders it quoted), `fj pr edit <number> body "..."` updates it.
+  Never delete human-written content.
   Read `.gh-issue-state.json` for workflow context (phases completed, findings history).
   Get commit log with `git log main..<branch> --oneline`.
 ---
@@ -30,7 +32,9 @@ Parse `$ARGUMENTS`:
 ### Step 1 — Gather context
 
 1. Read state file: `.gh-issue-state.json` for `issue_number`, `issue_title`, `phase` history, `branch`.
-2. Read current PR body: `gh pr view <number> --json body,title`.
+2. Read current PR body. The forge follows `git remote get-url origin`:
+   - github.com: `gh pr view <number> --json body,title`.
+   - git.2143.me: `mcp__forgejo_get_pull_request_by_index <owner> <repo> <number>` (its `body` and `title` are raw; `fj pr view <number> body` prefixes every line with `> `, so it cannot be written back as is).
 3. Get commit history: `git log main..<branch> --oneline`.
 
 ### Step 2 — Determine AI attribution
@@ -57,6 +61,7 @@ From the state file and plan, list:
 ### Step 4 — Update PR body
 
 Prepend an AI-attribution section to the existing PR body. Preserve all human-written content.
+On Forgejo the command is `fj pr edit <number> body "<new body>"`, with the same body text as below.
 
 ```
 gh pr edit <number> --body "## AI attribution
@@ -83,3 +88,4 @@ gh pr edit <number> --body "## AI attribution
 - Be honest about what was not verified. Do not claim tests passed if they were not run.
 - If you don't know the agent's role for a particular change, mark it as "Unknown — human should verify."
 - If `gh` CLI returns an auth or permission error: report "gh CLI error — check `gh auth status`." and stop.
+- If `fj` returns an auth or permission error: report "fj CLI error — check `fj auth list`." and stop.

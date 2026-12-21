@@ -43,21 +43,23 @@ if [ -n "$REPO" ]; then
   BASE=$(git symbolic-ref --short refs/remotes/origin/HEAD 2>/dev/null || git rev-parse --abbrev-ref HEAD)
   URL=$(git remote get-url origin 2>/dev/null || true)
   case "$URL" in
-    *github.com[:/]John2143/*|*github.com[:/]2143-Labs/*) PR=true ;;
-    *) PR=false ;;
+    *github.com[:/]John2143/*|*github.com[:/]2143-Labs/*) FORGE=github ;;
+    *git.2143.me[:/]John2143/*|*git.2143.me[:/]2143-Labs/*) FORGE=forgejo ;;
+    *) FORGE=none ;;
   esac
   EX=$(git rev-parse --git-common-dir)/info/exclude
   grep -qxF 'ai_council/' "$EX" 2>/dev/null || echo 'ai_council/' >> "$EX"
 else
-  MODE=dir; BASE=null; PR=false
+  MODE=dir; BASE=null; FORGE=none
 fi
 TOKS=$(for i in 1 2 3 4; do printf '"d-%s",' "$(od -An -tx1 -N3 /dev/urandom | tr -d ' \n')"; done | sed 's/,$//')
 jq --argjson toks "[$TOKS]" --arg mode "$MODE" --arg repo "$REPO" --arg base "$BASE" \
-   --argjson pr "$PR" --arg run "$RUN" '
+   --arg forge "$FORGE" --arg run "$RUN" '
    .members as $m | ($m | length) as $n
    | {quorum: .quorum, mode: $mode,
       repo_root: (if $mode == "repo" then $repo else null end),
-      base_ref: (if $mode == "repo" then $base else null end), pr_allowed: $pr,
+      base_ref: (if $mode == "repo" then $base else null end),
+      pr_allowed: ($forge != "none"), forge: (if $forge == "none" then null else $forge end),
       creators: [range(0; $n) as $i | {seat: "creator-\($i+1)", agent: $m[$i].creator_agent,
         member: $m[$i].name, token: $toks[$i]}],
       validators: [range(0; $n) as $i | {seat: "validator-\($i+1)",
@@ -103,8 +105,8 @@ anything is spawned.
 ## Step 2 — Confirm
 
 One `ask`: show the path to `RUN/prompt.md`, the mode, whether draft pull requests will be
-opened (`pr_allowed`), and the session count. Options: start (default), edit the prompt first,
-cancel.
+opened (`pr_allowed`) and on which forge (`forge`), and the session count. Options: start
+(default), edit the prompt first, cancel.
 
 ## Step 3 — Creators and validators
 
@@ -171,7 +173,9 @@ trust-weighted mean, and its checks pass, recommend it. If none is acceptable, s
 a rerun with a revised prompt. Otherwise lay out the trade-off and let the user choose.
 
 After the user decides, offer with one `ask` to: mark the winner's PR ready, close the other
-draft PRs, and remove the other worktrees. Do none of these without that answer.
+draft PRs, and remove the other worktrees. Do none of these without that answer. On `github`:
+`gh pr ready <n>` and `gh pr close <n>`. On `forgejo` a draft is a `WIP: ` title prefix: ready is
+`fj pr edit <n> title "council <token>"`, close is `fj pr close <n>`.
 
 ## Constraints
 
