@@ -450,14 +450,19 @@
         daily = 30;
         monthly = 12;
       };
-      # SeaweedFS chunk store (photos, frigate-genai). No app-level redundancy;
-      # snapshots are the only history — 3 files already have permanent errors
-      # from a prior crash. No hourly tier on a 778G busy dataset; daily covers it.
+      # SeaweedFS chunk store (photos, frigate-genai, Loki/Tempo blocks). No hourly
+      # tier on a busy dataset; daily covers it. One monthly only: the store churns
+      # (Loki/Tempo rewrite their blocks), so each monthly pinned a month of dead
+      # blocks — on 2026-12-21 the snapshots held 4.5T against ~0.6T live, and their
+      # metadata pushed the `special` mirror past 75% (small blocks then spill to
+      # the HDDs). Dropping the Aug–Nov monthlies freed 3.37T and took `special`
+      # from 75.3% to 59.4%. The customer collections are copied to B2 from the
+      # newest daily by offsite-seaweedfs.
       "tank/seaweedfs-data" = {
         autosnap = true;
         daily = 14;
         hourly = 0;
-        monthly = 6;
+        monthly = 1;
       };
     };
   };
