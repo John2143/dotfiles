@@ -1260,6 +1260,21 @@
             printf "zfs_pool_device_errors{zpool=\"%s\",vdev=\"%s\",type=\"write\"} %s\n", p, $1, $4
             printf "zfs_pool_device_errors{zpool=\"%s\",vdev=\"%s\",type=\"cksum\"} %s\n", p, $1, $5
           }'
+
+          # Capacity. Row 1 is the pool; tab-indented rows with a numeric ALLOC are
+          # top-level vdevs (mirror/raidz leaves show "-"); a bare "special"/"logs"/
+          # "cache"/"dedup" header switches the class of the vdevs that follow.
+          zpool list -Hpv "$pool" | awk -F '\t' -v p="$pool" '
+            NR == 1 {
+              printf "zfs_pool_size_bytes{zpool=\"%s\"} %s\n", p, $2
+              printf "zfs_pool_allocated_bytes{zpool=\"%s\"} %s\n", p, $3
+              class = "normal"; next
+            }
+            $1 ~ /^(special|logs|cache|dedup|spare)/ { split($1, h, " "); class = h[1]; next }
+            $1 == "" && $4 ~ /^[0-9]+$/ {
+              printf "zfs_vdev_size_bytes{zpool=\"%s\",vdev=\"%s\",class=\"%s\"} %s\n", p, $2, class, $3
+              printf "zfs_vdev_allocated_bytes{zpool=\"%s\",vdev=\"%s\",class=\"%s\"} %s\n", p, $2, class, $4
+            }'
         done
       } > "$out"
       chmod 0644 "$out"

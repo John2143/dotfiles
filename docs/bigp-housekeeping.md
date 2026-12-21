@@ -1,6 +1,6 @@
 # bigp post-rebuild housekeeping
 
-Last updated 2026-11-27.
+Last updated 2026-12-21.
 
 `bigp` is a PowerEdge R740 (service tag `6V3QK93`) running Proxmox VE 9.3.1 on kernel
 `7.0.14-30-pve`, Debian trixie. It was rebuilt on 2026-09-17 onto a new BOSS-S1 hardware RAID1
@@ -8,13 +8,21 @@ Last updated 2026-11-27.
 post-rebuild housekeeping items: what is verified as already working, what is deliberately left alone,
 and what is still open.
 
-## ZFS scrub/trim — verified working, do not change
+## ZFS scrub/trim — scrub verified; trim was silently off until 2026-12-21
 
 `/etc/cron.d/zfsutils-linux` schedules `24 0 1-7 * *` → `/usr/lib/zfs-linux/trim` (TRIM, first
 Sunday) and `24 0 8-14 * *` → `/usr/lib/zfs-linux/scrub` (scrub, second Sunday, gated on
 `date +%w` = 0). `cron` is active and enabled; both helpers are executable. `zpool history tank` shows
-exactly this cadence: `2026-08-09.00:24:02` and `2026-09-13.00:24:02`; the latest scrub finished
-`Sun 2026-11-08 00:44:35` (repaired 0B, 0 errors). Next run: **Sun 2026-12-13 00:24 EST**.
+the **scrub** cadence: `2026-08-09.00:24:02` and `2026-09-13.00:24:02`; the latest scrub finished
+`Sun 2026-12-13 00:45:09` (repaired 0B, 0 errors).
+
+**The trim helper never trimmed `tank`.** It decides per pool from the `org.debian:periodic-trim`
+property: `enable` trims, `disable` skips, and unset/`auto` trims only pools whose every disk is NVMe
+(`pool_is_nvme_only`). `tank` is three SATA S3610s with the property unset, so every run skipped it;
+`zpool status -t tank` showed all three drives `(untrimmed)` on 2026-12-21. Fixed that day:
+`zpool set org.debian:periodic-trim=enable tank` plus a one-off `zpool trim tank`. `autotrim` stays
+`off`. The guests already trimmed weekly (`fstrim.timer` on big and github, `discard=on` on their
+disks), so freed space reached ZFS but never the SSDs. Check with `zpool status -t tank`.
 Systemd's `zfs-scrub-monthly@`/`zfs-scrub-weekly@` timers are deliberately **not** used, and cron does
 not catch up a missed run (a scrub is skipped if the host is down at that minute).
 
@@ -69,7 +77,33 @@ Net effect: SMART disk alerts (`-m root` in `/etc/smartd.conf`), cron reports (i
 scrub/trim jobs) and ZED output now reach a monitored mailbox instead of vanishing. Mail to other
 domains is untouched — `john@2143.me` still resolves to Proton's MX and is delivered directly.
 
-## Disk health is now iDRAC-only
+## Metrics — scraped by pite since 2026-12-21
+
+bigp is target `192.168.5.19:9100` in pite's `home-nodes` job (`nixos/pite-canary.nix`; it has no
+DNS name). Installed by hand, because bigp is not Nix-managed:
+
+- `prometheus-node-exporter` and `prometheus-node-exporter-collectors` (Debian packages; default
+  `ARGS`, textfile dir `/var/lib/prometheus/node-exporter`). The collectors' `smartmon` timer
+  (every 15 min) publishes `smartmon_*` for the three S3610s: `media_wearout_indicator_value`,
+  `reallocated_sector_ct_raw_value`, `host_writes_32mib_raw_value`, `device_smart_healthy`. It
+  cannot see the BOSS members (below).
+- `/usr/local/sbin/zfs-metrics` with `zfs-metrics.timer` (every 5 min, units in
+  `/etc/systemd/system/`). It is a copy of nas's `zfs-metrics` unit (`nixos/nas-configuration.nix`):
+  same `zfs_pool_*` names, so `ZfsPoolDataErrors`/`ZfsDeviceErrors` cover bigp too, and both emit
+  `zfs_pool_size_bytes`, `zfs_pool_allocated_bytes` and per-top-level-vdev
+  `zfs_vdev_{size,allocated}_bytes{class}`. Keep the two scripts in step.
+
+Alerts that read these: `ZfsPoolFilling` (above 80%), `SsdWearHigh` (wear indicator below 20),
+`SsdReallocatedSectorsGrowing`, `SmartUnhealthy`, plus the existing `NodeDown` and ZFS health rules.
+`tank`'s VM disks are provisioned at about 1.7× its 2.4 TB, so a guest's own `DiskFull` cannot see
+the pool running out — `ZfsPoolFilling` is the only warning.
+
+Baseline on 2026-12-21: `tank` 836 GB of 2397 GB used, after destroying the leftover
+`tank/vm-100-longhorn@pre-fsck-202610200140` (288 GB) from the 2026-10-20 big recovery. S3610s at
+33–35% of their 5.3 PB rating (host writes), wear indicator 75/76/76, reallocated sectors 10/21/0,
+writing ~243 GB/day each.
+
+## Boot-disk health is iDRAC-only
 
 With the BOSS presenting `DELLBOSS VD` (`bigp_raid`, RAID1, mirrored, write-through),
 `smartctl -i /dev/sdd` reports `SMART support is: Unavailable - device lacks SMART capability` and
