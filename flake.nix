@@ -117,7 +117,6 @@
       "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIFVckq0oXyXkxiLo39typ6PR039XrLwze/Cb0PZaTzmi john@office"
       "ecdsa-sha2-nistp256 AAAAE2VjZHNhLXNoYTItbmlzdHAyNTYAAAAIbmlzdHAyNTYAAABBBHjc0NNrHCwjrBUvUByFoFPW9vKGVFsWVD6LoKp1FLtNaIjyigMTYXoCKZSNNguKdNwUiyqKIZfCExZmgc3Cccw= iphone"
       "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIPqCbYtG3irr037WTxZ563wWcRE+atjKjBshU7Opf1oU john@macbook-id_ed25519"
-      "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAILBRUIynzDbKB2qcwShS1e/CnbQGlr54/0vVrXRKcgmg fleet-patch-ci" # CI key, see docs/fleet-patching.md
       "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIEA/G5ViHM6QvhyOgpFkUou/M5Hc6JNxOrDVmiNFp1HJ fleet-deploy-ci" # CI deploy key, see .github/workflows/fleet-deploy.yml
     ];
 
@@ -195,10 +194,10 @@
         specialArgs = {
           inherit inputs;
           compName = name;
-          # Finding M6: the retired fleet-patch-ci key and the iPhone key stay
-          # out of the platform hosts. Everything else is unchanged.
+          # Finding M6: the iPhone key stays off the platform hosts; the CI deploy key
+          # (fleet-deploy-ci) is allowed because fleet-deploy.yml deploys them.
           sshKeys = builtins.filter
-            (k: !(nixpkgs.lib.hasSuffix "iphone" k || nixpkgs.lib.hasInfix "fleet-patch-ci" k))
+            (k: !(nixpkgs.lib.hasSuffix "iphone" k))
             my-keys;
         };
         modules = [

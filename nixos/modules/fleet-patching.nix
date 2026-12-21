@@ -21,27 +21,7 @@ in {
     unifi-os = pin ["unifi-os" "192.168.5.30"] "AAAAC3NzaC1lZDI1NTE5AAAAIN00L1wDmCH1slyib2hW9YA3KNJAGd+kov3fCAgmqII6";
   };
 
-  systemd.services.fleet-patch = {
-    description = "Fleet patch: bump nixpkgs, switch every NixOS host, report";
-    wants = ["network-online.target"];
-    after = ["network-online.target"];
-    # The switch on office runs inside this unit; it must not restart or stop it.
-    restartIfChanged = false;
-    onFailure = ["notify-failure@fleet-patch.service"];
-    path = with pkgs; [bash coreutils git nix openssh curl util-linux gnused gnugrep];
-    serviceConfig = {
-      Type = "oneshot";
-      User = "john";
-      Environment = "HOME=/home/john";
-      # ExecStart, not `script`: NixOS wraps `script` in `set -e`, which would abort
-      # mid-fleet on the first failed command substitution with no report.
-      ExecStart = "${pkgs.bash}/bin/bash ${../../scripts/fleet-patch.sh}";
-      TimeoutStartSec = "8h";
-      Nice = 10;
-    };
-  };
-
-  # Generic "unit failed" push. Used by fleet-patch.
+  # Generic "unit failed" push. Used by nas's units (onFailure = notify-failure@%n.service).
   systemd.services."notify-failure@" = {
     description = "ntfy alert for failed unit %i";
     path = [pkgs.curl];

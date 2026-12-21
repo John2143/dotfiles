@@ -64,8 +64,8 @@
       # modules/attic.nix). The runner user has home /var/empty, so the steps set
       # XDG_CONFIG_HOME=/etc, where that module writes the shared client config.
       pkgs.attic-client
-      # jq + openssh: fleet-patch.yml calls `jq` and scripts/fleet-patch.sh calls
-      # `ssh` bare, so nothing is resolved from the nixpkgs registry at run time.
+      # jq + openssh: on PATH for workflows that call them bare (fleet-deploy.yml
+      # still wraps its run in `nix shell` with openssh, opentofu and jq).
       pkgs.jq
       pkgs.openssh
     ];
