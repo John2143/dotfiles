@@ -261,4 +261,8 @@ in {
   "forgejo-runner-6.age".publicKeys = [arch office github];
   "forgejo-runner-7.age".publicKeys = [arch office github];
   "forgejo-runner-8.age".publicKeys = [arch office github];
+  "forgejo-runner-9.age".publicKeys = [arch office github];
+  "forgejo-runner-10.age".publicKeys = [arch office github];
+  "forgejo-runner-11.age".publicKeys = [arch office github];
+  "forgejo-runner-12.age".publicKeys = [arch office github];
 }

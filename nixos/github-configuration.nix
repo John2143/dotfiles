@@ -99,8 +99,9 @@
     extraEnvironment = { XDG_RUNTIME_DIR = "/run/github-runner/2143-labs-${toString n}"; };
   } // runnerCommon;
 
-  # Forgejo Actions runners for git.2143.me, registered to the user John2143 (one job each).
-  # Registered offline: `forgejo-cli actions register --secret-stdin --scope John2143 --name forgejo-<n>`.
+  # Forgejo Actions runners for git.2143.me (one job each): 5..8 registered to the user John2143,
+  # 9..12 to the org 2143-Labs. Registered offline:
+  # `forgejo-cli actions register --secret-stdin --scope <John2143|2143-Labs> --name forgejo-<n>`.
   # The UUID is the first 16 characters of that secret (not secret by itself); the agenix file
   # holds all 40. They run as github-runner like the GitHub runners (trusted nix user, podman
   # group), with HOME on the CI disk. Forgejo sets no RUNNER_NAME: rots4's test-authserver takes
@@ -110,6 +111,10 @@
     "6" = "32633866-6632-3036-3535-663461613839";
     "7" = "61643437-3737-3436-6336-653861383962";
     "8" = "32383834-3335-3331-3833-346330663531";
+    "9" = "37316231-3637-3762-6338-333732663031";
+    "10" = "38356536-6264-6632-6465-623266386337";
+    "11" = "64326539-3438-3635-3561-366366666566";
+    "12" = "31646161-6233-3965-6138-383131343564";
   };
   forgejoRunner = n: {
     enable = true;
@@ -126,10 +131,12 @@
     };
     secrets.server.connections.forgejo.token_url = config.age.secrets."forgejo-runner-${n}".path;
     # Host mode: jobs see only this PATH. Parity with the GitHub runners' PATH plus node for
-    # JavaScript actions (actions/checkout@v7 is node24).
+    # JavaScript actions (actions/checkout@v7 is node24), and grep/sed, which workflow `run:`
+    # steps call bare (GitHub-hosted runners ship them).
     hostPackages =
       [pkgs.bash pkgs.coreutils pkgs.git pkgs.gnutar pkgs.gzip pkgs.nodejs_24 config.nix.package]
-      ++ runnerCommon.extraPackages;
+      ++ runnerCommon.extraPackages
+      ++ [pkgs.gnugrep pkgs.gnused];
   };
   forgejoRunnerSecret = n: {
     file = ../secrets/forgejo-runner-${n}.age;
@@ -523,16 +530,24 @@ in {
     extraEnvironment = { XDG_RUNTIME_DIR = "/run/github-runner/timestone-dev"; };
   } // runnerCommon;
 
-  # ── Forgejo Actions runners (git.2143.me, user John2143) ─────────
+  # ── Forgejo Actions runners (git.2143.me, user John2143 5..8, org 2143-Labs 9..12) ─────────
   age.secrets.forgejo-runner-5 = forgejoRunnerSecret "5";
   age.secrets.forgejo-runner-6 = forgejoRunnerSecret "6";
   age.secrets.forgejo-runner-7 = forgejoRunnerSecret "7";
   age.secrets.forgejo-runner-8 = forgejoRunnerSecret "8";
-  services.forgejo-runner.instances = lib.genAttrs ["5" "6" "7" "8"] forgejoRunner;
+  age.secrets.forgejo-runner-9 = forgejoRunnerSecret "9";
+  age.secrets.forgejo-runner-10 = forgejoRunnerSecret "10";
+  age.secrets.forgejo-runner-11 = forgejoRunnerSecret "11";
+  age.secrets.forgejo-runner-12 = forgejoRunnerSecret "12";
+  services.forgejo-runner.instances = lib.genAttrs ["5" "6" "7" "8" "9" "10" "11" "12"] forgejoRunner;
   systemd.services.forgejo-runner-5 = forgejoRunnerUnit "5";
   systemd.services.forgejo-runner-6 = forgejoRunnerUnit "6";
   systemd.services.forgejo-runner-7 = forgejoRunnerUnit "7";
   systemd.services.forgejo-runner-8 = forgejoRunnerUnit "8";
+  systemd.services.forgejo-runner-9 = forgejoRunnerUnit "9";
+  systemd.services.forgejo-runner-10 = forgejoRunnerUnit "10";
+  systemd.services.forgejo-runner-11 = forgejoRunnerUnit "11";
+  systemd.services.forgejo-runner-12 = forgejoRunnerUnit "12";
 
   system.stateVersion = "25.11";
 }
