@@ -137,7 +137,9 @@ if [ "$skip" = 0 ]; then
   [[ "$avail" =~ ^[0-9]+$ ]] || finish "FAILED (disk: cannot read free space on /nix)"
   [ "$avail" -lt 5 ] && finish "FAILED (disk: ${avail}G free on /nix)"
   log "copy $(label "$STORE_PATH") (${avail}G free)"
-  timeout "$HOST_TIMEOUT" nix copy --substitute-on-destination --to "$STORE_URL" "$STORE_PATH"; rc=$?
+  # A trusted remote daemon still checks signatures when the client asks it to,
+  # which `nix copy` does by default; locally built paths are unsigned.
+  timeout "$HOST_TIMEOUT" nix copy --no-check-sigs --substitute-on-destination --to "$STORE_URL" "$STORE_PATH"; rc=$?
   [ "$rc" = 124 ] && finish "TIMEOUT (copy)"
   [ "$rc" = 0 ] || finish "FAILED (copy)"
 
