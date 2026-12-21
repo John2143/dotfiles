@@ -156,15 +156,21 @@ for entry in "${HOSTS[@]}"; do
   # deadman (nixos/modules/deadman.nix): a locked host returned itself to an older
   # generation after a failed boot or switch. Never move it until an operator
   # runs `sudo deadman unlock` on it.
-  lockmsg=$(on_host "$addr" "cat /var/lib/deadman/locked" 2>/dev/null); rc=$?
-  if [ "$rc" = 255 ]; then row "$name" "FAILED (ssh)" – –; fail "$name: ssh failed"; continue; fi
+  lockmsg=$(on_host "$addr" "cat /var/lib/deadman/locked" 2>"$STATE/ssh-err"); rc=$?
+  if [ "$rc" = 255 ]; then
+    err=$(<"$STATE/ssh-err"); log "$name ssh: ${err//$'\n'/ }"
+    row "$name" "FAILED (ssh)" – –; fail "$name: ssh failed"; continue
+  fi
   if [ "$rc" = 0 ]; then row "$name" "LOCKED (deadman: ${lockmsg%%$'\n'*})" – –; fail "$name is deadman-locked; skipped"; continue; fi
   # GPU hosts: if the loaded nvidia module differs from the target driver, stage with
   # `boot` instead of `switch` (new NVIDIA userspace on an old module breaks NVML).
   # ssh exits 255 on connection failure; `cat` exits 1 when no nvidia module is loaded.
   mode=switch nvnote=
-  loaded=$(on_host "$addr" "cat /sys/module/nvidia/version" 2>/dev/null); rc=$?
-  if [ "$rc" = 255 ]; then row "$name" "FAILED (ssh)" – –; fail "$name: ssh failed"; continue; fi
+  loaded=$(on_host "$addr" "cat /sys/module/nvidia/version" 2>"$STATE/ssh-err"); rc=$?
+  if [ "$rc" = 255 ]; then
+    err=$(<"$STATE/ssh-err"); log "$name ssh: ${err//$'\n'/ }"
+    row "$name" "FAILED (ssh)" – –; fail "$name: ssh failed"; continue
+  fi
   [ "$rc" = 0 ] || loaded=
   if [ -n "$loaded" ]; then
     if ! wantnv=$(nix eval --raw "$FLAKE#nixosConfigurations.$name.config.hardware.nvidia.package.version" 2>>"$LOG"); then
