@@ -555,6 +555,14 @@ in
       symbolPreset: nerd
       composer:
         shape: rail
+      # Resize: repaint only the viewport, never clear and replay scrollback.
+      # The default `rebuild` ED3-clears tmux's pane history and replays the
+      # whole transcript on every settled resize; tmux forwards pane resizes
+      # every 250 ms (server-client.c) while omp settles after 100 ms
+      # (tui/src/driver/output/writer.ts), so a drag replayed ~4x/s and lagged.
+      # Tradeoff: lines already in scrollback keep the width they were drawn at.
+      tui:
+        resizeScrollback: preserve
       # Named `@s:` secrets live in OpenBao's `agents/` KV mount instead of this
       # machine's agent.db, so any host reads the same values and the vault's
       # audit log records each read. Credentials are the AppRole file
