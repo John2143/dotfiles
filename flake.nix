@@ -117,6 +117,7 @@
       "ecdsa-sha2-nistp256 AAAAE2VjZHNhLXNoYTItbmlzdHAyNTYAAAAIbmlzdHAyNTYAAABBBHjc0NNrHCwjrBUvUByFoFPW9vKGVFsWVD6LoKp1FLtNaIjyigMTYXoCKZSNNguKdNwUiyqKIZfCExZmgc3Cccw= iphone"
       "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIPqCbYtG3irr037WTxZ563wWcRE+atjKjBshU7Opf1oU john@macbook-id_ed25519"
       "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAILBRUIynzDbKB2qcwShS1e/CnbQGlr54/0vVrXRKcgmg fleet-patch-ci" # CI key, see docs/fleet-patching.md
+      "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIEA/G5ViHM6QvhyOgpFkUou/M5Hc6JNxOrDVmiNFp1HJ fleet-deploy-ci" # CI deploy key, see .github/workflows/fleet-deploy.yml
     ];
 
     # mkHost name modules → { name = <config>; "vm-<name>" = <vm-config>; }

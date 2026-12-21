@@ -1,0 +1,18 @@
+{
+  "office":    {"ADDR":"office","SSH_USER":"john","GROUP":"canary","AFTER":"","TF":"terraform_data.office","STAGE":"0","READY":"","MONGO_PROBE":""},
+  "big":       {"ADDR":"big","SSH_USER":"john","GROUP":"leaf","AFTER":"","TF":"terraform_data.leaf[\"big\"]","STAGE":"0","READY":"","MONGO_PROBE":""},
+  "github":    {"ADDR":"github","SSH_USER":"john","GROUP":"leaf","AFTER":"","TF":"terraform_data.leaf[\"github\"]","STAGE":"1","READY":"","MONGO_PROBE":""},
+  "steam":     {"ADDR":"steam.local","SSH_USER":"john","GROUP":"leaf","AFTER":"","TF":"terraform_data.leaf[\"steam\"]","STAGE":"0","READY":"","MONGO_PROBE":""},
+  "pite":      {"ADDR":"pite","SSH_USER":"john","GROUP":"chain","AFTER":"","TF":"terraform_data.pite","STAGE":"0","READY":"","MONGO_PROBE":"10.97.0.11 10.97.0.12"},
+  "mirror":    {"ADDR":"mirror","SSH_USER":"john","GROUP":"leaf","AFTER":"","TF":"terraform_data.leaf[\"mirror\"]","STAGE":"0","READY":"","MONGO_PROBE":""},
+  "vpin":      {"ADDR":"mullvad-us-vpin-deccam","SSH_USER":"john","GROUP":"leaf","AFTER":"","TF":"terraform_data.leaf[\"vpin\"]","STAGE":"0","READY":"","MONGO_PROBE":""},
+  "secu":      {"ADDR":"secu","SSH_USER":"john","GROUP":"leaf","AFTER":"","TF":"terraform_data.leaf[\"secu\"]","STAGE":"0","READY":"","MONGO_PROBE":""},
+  "aman":      {"ADDR":"aman","SSH_USER":"john","GROUP":"leaf","AFTER":"","TF":"terraform_data.leaf[\"aman\"]","STAGE":"0","READY":"","MONGO_PROBE":""},
+  "term":      {"ADDR":"term","SSH_USER":"john","GROUP":"leaf","AFTER":"","TF":"terraform_data.leaf[\"term\"]","STAGE":"0","READY":"","MONGO_PROBE":""},
+  "arch":      {"ADDR":"arch","SSH_USER":"john","GROUP":"chain","AFTER":"","TF":"terraform_data.arch","STAGE":"0","READY":"k3s","MONGO_PROBE":""},
+  "closet":    {"ADDR":"closet","SSH_USER":"john","GROUP":"chain","AFTER":"arch","TF":"terraform_data.closet","STAGE":"0","READY":"k3s","MONGO_PROBE":""},
+  "nas":       {"ADDR":"nas","SSH_USER":"john","GROUP":"chain","AFTER":"closet","TF":"terraform_data.nas","STAGE":"0","READY":"k3s","MONGO_PROBE":""},
+  "plat-nyc":  {"ADDR":"31.132.60.154","SSH_USER":"root","GROUP":"chain","AFTER":"pite","TF":"terraform_data.plat_nyc","STAGE":"0","READY":"k3s","MONGO_PROBE":"10.97.0.12"},
+  "plat-home": {"ADDR":"192.168.5.50","SSH_USER":"root","GROUP":"chain","AFTER":"plat-nyc","TF":"terraform_data.plat_home","STAGE":"0","READY":"k3s","MONGO_PROBE":""},
+  "plat-bos":  {"ADDR":"2.25.220.79","SSH_USER":"root","GROUP":"chain","AFTER":"plat-home","TF":"terraform_data.plat_bos","STAGE":"0","READY":"k3s","MONGO_PROBE":"10.97.0.11"}
+}
