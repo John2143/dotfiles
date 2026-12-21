@@ -609,9 +609,13 @@ in {
                 labels: { severity: warning }
                 annotations: { summary: "Special vdev {{ $labels.vdev }} in {{ $labels.zpool }} on {{ $labels.instance }} is {{ $value | humanizePercentage }} full" }
               # smartctl_exporter (job smartctl) and Debian's smartmon textfile
-              # collector (bigp) both report the drive's own verdict.
+              # collector (bigp) both report the drive's own verdict. bigp's smartmon
+              # sees each S3610 twice (type="sat" and "sat+megaraid,N" through the
+              # PERC) — read only type="sat" — and reports the BOSS RAID1 virtual
+              # disk ("DELLBOSS VD", no SMART) as unhealthy; its members are
+              # iDRAC-only (docs/bigp-housekeeping.md).
               - alert: SmartUnhealthy
-                expr: 'smartctl_device_smart_status == 0 or smartmon_device_smart_healthy == 0'
+                expr: 'smartctl_device_smart_status == 0 or (smartmon_device_smart_healthy{type="sat"} == 0 unless on (instance, disk) smartmon_device_info{device_model="DELLBOSS VD"})'
                 for: 15m
                 labels: { severity: critical }
                 annotations: { summary: "SMART reports {{ $labels.device }}{{ $labels.disk }} on {{ $labels.instance }} as failing" }
@@ -622,12 +626,12 @@ in {
                 annotations: { summary: "NVMe {{ $labels.device }} on {{ $labels.instance }} reports {{ $value }}% of its rated life used" }
               # Intel SATA SSDs (bigp's S3610s) count Media_Wearout_Indicator down from 100.
               - alert: SsdWearHigh
-                expr: 'smartmon_media_wearout_indicator_value < 20'
+                expr: 'smartmon_media_wearout_indicator_value{type="sat"} < 20'
                 for: 1h
                 labels: { severity: warning }
                 annotations: { summary: "SSD {{ $labels.disk }} on {{ $labels.instance }} has {{ $value }}% of its media life left" }
               - alert: SsdReallocatedSectorsGrowing
-                expr: 'delta(smartmon_reallocated_sector_ct_raw_value[1d]) > 0'
+                expr: 'delta(smartmon_reallocated_sector_ct_raw_value{type="sat"}[1d]) > 0'
                 for: 0m
                 labels: { severity: warning }
                 annotations: { summary: "SSD {{ $labels.disk }} on {{ $labels.instance }} reallocated {{ $value }} more sectors in the last day" }
