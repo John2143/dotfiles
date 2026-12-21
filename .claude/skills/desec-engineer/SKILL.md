@@ -1,7 +1,7 @@
 ---
 description: deSEC public DNS — seven zones, the two sinks every name CNAMEs into, and the rules that keep DNS-01, mail and the 15-minute DDNS job working
 argument-hint: (none — invoked as skill://desec-engineer)
-allowed-tools: Bash(desec *), Bash(dig *), Bash(curl *), Read, Search, Find, Edit
+allowed-tools: Bash(desec *), Bash(dig *), Bash(porkbun *), Bash(curl *), Read, Search, Find, Edit
 tool-hints: |
   Read-only unless asked: list-domains/domain-info/get-records/export-zone and dig are safe.
   add/change/delete-record, new/delete-domain and every token mutation are writes.
@@ -43,7 +43,8 @@ authority before blaming a cache: `dig @ns1.desec.io <name> <type>`.
 ## Adding a zone
 
 Registrar NS → `ns1.desec.io` + `ns2.desec.org`; `desec new-domain <zone>`; publish the `DS` from
-`desec domain-info <zone>` at the registrar; wait for `security_status: secure`. Then, as applicable:
+`desec domain-info <zone>` at the registrar (`porkbun dns create-dnssec-record`, see below); wait for
+`security_status: secure`. Then, as applicable:
 
 - **apex must follow the WAN IP** → add `sync <zone> @ '*'` to the CronJob *and* give the ddns token
   rights on the new zone (OpenBao → ExternalSecret; rotate per `docs/fleet-patching.md:23-36`). If a
@@ -60,6 +61,24 @@ delete-domain and auto-policy off. Workload tokens are not interchangeable — `
 four zones and the cert-manager ones cannot create a domain. A fresh token can write *every* zone
 until you flip its default policy to `--no-write` and allow one zone, which is how the scoped ones
 are made.
+
+## Registrar: Porkbun CLI
+
+`porkbun` (0.3.2) covers the registrar, not just DNS: domains, nameservers/glue, DNS and DNSSEC.
+It is installed but not authenticated by default: `porkbun auth status` reports "No API
+credentials" until `PORKBUN_API_KEY`/`PORKBUN_SECRET_API_KEY` are exported or `porkbun auth login`
+approves a key pair in the browser and writes `~/.config/porkbun/config.json`. Never print the
+keys.
+
+- Discover: `porkbun commands "<task>"`, `porkbun <group> <command> --help`, `porkbun schema <cmd>`.
+- DS, i.e. "add DNSSEC" at the registrar: `porkbun dns get-dnssec-records <zone>`;
+  `porkbun dns create-dnssec-record <zone> --keyTag <tag> --alg 13 --digestType 2 --digest <hex>`
+  (alg/digestType are validated against registry policy; `--dry-run` checks without sending).
+- NS/glue: `porkbun domain get-ns|update-ns <zone>`, `get-glue|create-glue|delete-glue`;
+  records: `porkbun dns retrieve|create|edit|delete`.
+
+Writes prompt unless `--force`; `--dry-run` validates without changing. A DS only validates once
+`dig +dnssec SOA <zone> @1.1.1.1` shows `ad` and `desec domain-info <zone>` reports `secure`.
 
 ## Safety
 
