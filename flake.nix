@@ -32,11 +32,12 @@
       url = "github:numtide/llm-agents.nix";
     };
 
-    # The ROTS render worker's module (services.rots-render). The repo is private, so ssh; and
+    # The ROTS render worker's module (services.rots-render). The repo is private on Forgejo
+    # (git.2143.me), so ssh (CI: the read-only deploy key dotfiles-fleet-rots4); and
     # deliberately no `inputs.nixpkgs.follows` - the worker is built against rots4's own pinned
     # nixpkgs, and following this flake's would rebuild it on a set it was never tested on.
     rots4 = {
-      url = "git+ssh://git@github.com/2143-Labs/rots4";
+      url = "git+ssh://git@git.2143.me/2143-Labs/rots4";
     };
 
     claude-code-nix = {

@@ -28,7 +28,8 @@
   modulesPath,
   ...
 }: let
-  # Shared options for both runners — keep the org and personal instances in lockstep.
+  # Shared options for every runner on this VM: the personal-repo GitHub runners use them
+  # directly, the Forgejo runners take extraPackages as their host PATH.
   runnerCommon = {
     user = "github-runner";
     group = "github-runner";
@@ -85,19 +86,6 @@
     };
   };
 
-  # Extra 2143-Labs org runners on this VM. They share /nix/store, so rots4's publish job
-  # only links what its build jobs built. Each needs its own name, workDir (which is also its
-  # HOME, so its own ~/.cache/rots4-target cargo cache) and runtime dir.
-  orgRunner = n: {
-    enable = true;
-    url = "https://github.com/2143-Labs";
-    tokenFile = config.age.secrets.github-token.path;
-    name = "github-${toString n}";
-    replace = true;
-    extraLabels = ["nixos"];
-    workDir = "/var/lib/containers/work-2143-labs-${toString n}";
-    extraEnvironment = { XDG_RUNTIME_DIR = "/run/github-runner/2143-labs-${toString n}"; };
-  } // runnerCommon;
 
   # Forgejo Actions runners for git.2143.me (one job each): 5..8 registered to the user John2143,
   # 9..12 to the org 2143-Labs. Registered offline:
@@ -105,7 +93,7 @@
   # The UUID is the first 16 characters of that secret (not secret by itself); the agenix file
   # holds all 40. They run as github-runner like the GitHub runners (trusted nix user, podman
   # group), with HOME on the CI disk. Forgejo sets no RUNNER_NAME: rots4's test-authserver takes
-  # its port offset from the suffix, so 5..8 stay clear of github..github-4 (0..300).
+  # its port offset from the suffix, so each runner gets its own ports.
   forgejoRunnerUuids = {
     "5" = "66313865-3533-6639-6433-396564383935";
     "6" = "32633866-6632-3036-3535-663461613839";
@@ -345,14 +333,6 @@ in {
     } # NodePort range
   ];
 
-  # ── GitHub Actions org runner (2143-Labs) ─────────────────────────
-  age.secrets.github-token = {
-    file = ../secrets/github-token.age;
-    mode = "0400";
-    owner = "root";
-    group = "root";
-  };
-
   # ── GitHub Actions personal runner (John2143) ────────────────────
   age.secrets.github-personal-token = {
     file = ../secrets/github-personal-token.age;
@@ -397,9 +377,7 @@ in {
 
   # Runner workspace on disk, not the /run tmpfs default (RAM pressure on a 4G box).
   systemd.tmpfiles.rules = [
-    "d /var/lib/github-runner-work 0755 github-runner github-runner -"
     "d /var/lib/github-runner-work-john2143-com 0755 github-runner github-runner -"
-    "d /var/lib/github-runner-work-dotfiles 0755 github-runner github-runner -"
     "d /var/lib/github-runner-work-timestone-dev 0755 github-runner github-runner -"
     # oh-my-pi's runner skips the bind-mount pattern below: it has no legacy
     # /var/lib path to preserve, so it points workDir straight at the CI disk.
@@ -412,9 +390,6 @@ in {
     # `$HOME/private/file` survives a 40-column previewLine, so HOME must stay
     # at 27 characters or less.
     "d /var/lib/containers/omp 0755 github-runner github-runner -"
-    "d /var/lib/containers/work-2143-labs-2 0755 github-runner github-runner -"
-    "d /var/lib/containers/work-2143-labs-3 0755 github-runner github-runner -"
-    "d /var/lib/containers/work-2143-labs-4 0755 github-runner github-runner -"
   ];
 
   # CI bulk storage — 100G ZFS disk (tank/vm-101-cache, ext4 "ci-cache")
@@ -427,18 +402,8 @@ in {
     fsType = "ext4";
     options = [ "defaults" ];
   };
-  fileSystems."/var/lib/github-runner-work" = {
-    device = "/var/lib/containers/work-2143-labs";
-    fsType = "none";
-    options = [ "bind" ];
-  };
   fileSystems."/var/lib/github-runner-work-john2143-com" = {
     device = "/var/lib/containers/work-john2143-com";
-    fsType = "none";
-    options = [ "bind" ];
-  };
-  fileSystems."/var/lib/github-runner-work-dotfiles" = {
-    device = "/var/lib/containers/work-dotfiles";
     fsType = "none";
     options = [ "bind" ];
   };
@@ -447,24 +412,6 @@ in {
     fsType = "none";
     options = [ "bind" ];
   };
-
-  services.github-runners."2143-labs" = {
-    enable = true;
-    url = "https://github.com/2143-Labs"; # org URL — a repo URL breaks org-wide tokens with 404
-    tokenFile = config.age.secrets.github-token.path;
-    name = "github"; # org-unique runner name; service unit: github-runner-2143-labs
-    replace = true; # re-registration succeeds if a stale "github" runner lingers
-    extraLabels = ["nixos"];
-    workDir = "/var/lib/github-runner-work";
-    # skopeo/containers-storage rootless needs XDG_RUNTIME_DIR writable by the
-    # service user; the module's RuntimeDirectory github-runner/<name> is owned
-    # by github-runner, /run/containers is not.
-    extraEnvironment = { XDG_RUNTIME_DIR = "/run/github-runner/2143-labs"; };
-  } // runnerCommon;
-
-  services.github-runners."2143-labs-2" = orgRunner 2;
-  services.github-runners."2143-labs-3" = orgRunner 3;
-  services.github-runners."2143-labs-4" = orgRunner 4;
 
   # Personal-account repos are served by REPO-level runners — GitHub has no
   services.github-runners."john2143-com" = {
@@ -476,17 +423,6 @@ in {
     extraLabels = ["nixos"];
     workDir = "/var/lib/github-runner-work-john2143-com";
     extraEnvironment = { XDG_RUNTIME_DIR = "/run/github-runner/john2143-com"; };
-  } // runnerCommon;
-
-  services.github-runners."dotfiles" = {
-    enable = true;
-    url = "https://github.com/John2143/dotfiles";
-    tokenFile = config.age.secrets.github-personal-token.path;
-    name = "github-dotfiles"; # service unit: github-runner-dotfiles
-    replace = true;
-    extraLabels = ["nixos"];
-    workDir = "/var/lib/github-runner-work-dotfiles";
-    extraEnvironment = { XDG_RUNTIME_DIR = "/run/github-runner/dotfiles"; };
   } // runnerCommon;
 
   # oh-my-pi fork — .github/workflows/fork-sync.yml rebases `john` onto

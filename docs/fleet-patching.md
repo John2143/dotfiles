@@ -1,10 +1,10 @@
 # Fleet patching
 
-**The weekly patch runs from GitHub Actions** (since 2026-11-23):
+**The weekly patch runs from Forgejo Actions** on `git.2143.me` (GitHub Actions from 2026-11-23, Forgejo since 2026-12-21; GitHub `John2143/dotfiles` is now a push mirror with Actions disabled):
 
 | Job | Planned | Actual |
 |---|---|---|
-| `fleet-patch.yml` in dotfiles | Sundays 09:00 UTC (04:00 America/New_York), plus `workflow_dispatch` | Runs on the org's self-hosted runners (`[self-hosted, nixos]`), logging in to OpenBao with GitHub OIDC as the `ci-fleet-patch` role. No stored credential: the token lasts 10 minutes and is revoked when the run ends. |
+| `fleet-patch.yml` in dotfiles | Sundays 09:00 UTC (04:00 America/New_York), plus `workflow_dispatch` | Runs on the self-hosted Forgejo runners on VM 101 (`[self-hosted, nixos]`), logging in to OpenBao with its Forgejo OIDC token (`enable-openid-connect: true`) at `jwt-forgejo` as the `ci-fleet-patch` role. No stored credential: the token lasts 10 minutes and is revoked when the run ends. |
 | CronJob `renovate` in 2143-Labs/argo | Sundays 05:00 America/New_York | Runs in-cluster on k3s (`workloads/renovate/`); opens dependency PRs on argo only. It does not touch this fleet. |
 
 The job bumps `nixpkgs`, `nixpkgs-stable` and `nixpkgs-master`, pushes `flake.lock`, and switches
@@ -19,16 +19,25 @@ CI job, so the job only *stages* its generation with `boot` instead of switching
 
 What the job trusts, and what to change when rotating anything:
 
-- OpenBao role `auth/jwt-github/role/ci-fleet-patch` — `token_max_ttl 10m`, policy
-  `fleet-patch-read` (read-only on the KV path below), and `bound_claims` of `repository_id`
-  82301766, `ref: refs/heads/master`, `runner_environment: self-hosted`,
-  `event_name: [schedule, workflow_dispatch]`, and
-  `workflow_ref: John2143/dotfiles/.github/workflows/fleet-patch.yml@refs/heads/master`. A
-  dispatch from any other branch or workflow is refused at login.
+- OpenBao role `auth/jwt-forgejo/role/ci-fleet-patch` (2143-Labs/argo `scripts/bao-forgejo-ci.sh`)
+  — `token_max_ttl 10m`, policies `fleet-patch-read` (read-only on the KV path below) and
+  `github-nix-read`, and `bound_claims` of `repository: John2143/dotfiles`,
+  `repository_owner: John2143`, `ref: refs/heads/master` and
+  `event_name: [schedule, workflow_dispatch]`. A dispatch from any other branch is refused at
+  login. (The old `auth/jwt-github/role/ci-fleet-patch` still exists for GitHub.)
 - KV `consumers/data/john2143-com/default/fleet-patch` — fields `ssh_private`, `ssh_public`,
-  `ntfy_file`. The public half is also a `my-keys` entry in `flake.nix`, which is what makes it
-  work fleet-wide; a new key needs both places plus one run of the job to distribute it.
-- `scripts/fleet-known_hosts` — the host keys CI pins instead of reading a `~/.ssh`.
+  `ntfy_file`, and `rots4_deploy_key`. The public half of `ssh_private` is also a `my-keys`
+  entry in `flake.nix`, which is what makes it work fleet-wide; a new key needs both places plus
+  one run of the job to distribute it. `rots4_deploy_key` is the read-only Forgejo deploy key
+  `dotfiles-fleet-rots4` on `2143-Labs/rots4`: the job fetches the private `rots4` flake input
+  (`git+ssh://git@git.2143.me/2143-Labs/rots4`) with it.
+- KV `consumers/data/john2143-com/default/github-nix-token` — field `token`, a github.com token the
+  job puts into `NIX_CONFIG` (`access-tokens`) so `nix flake update` does not share the anonymous
+  60/hour API bucket. Forgejo's job token is no use against api.github.com.
+- `scripts/fleet-known_hosts` — the host keys CI pins instead of reading a `~/.ssh`;
+  `scripts/forgejo-known_hosts` — git.2143.me's SSH host key, for the rots4 fetch.
+- Hosts switch to `tarball+https://git.2143.me/John2143/dotfiles/archive/<rev>.tar.gz`, Forgejo's
+  archive of the exact commit (the GitHub mirror can lag).
 
 The runner gives the job a curated `PATH`: `nix`, `git`, `curl`, `bash` and coreutils, but **no
 `ssh`, `jq`, `grep` or `python3`**, and its user has no git identity. That is why the job runs the
@@ -45,11 +54,13 @@ reboot.
 Run it by hand:
 
 ```fish
-gh workflow run fleet-patch.yml                     # the full weekly run
-gh workflow run fleet-patch.yml -f dry_run=true     # bump, evaluate, probe — changes nothing
-gh workflow run fleet-patch.yml -f only=mirror -f bump=false
-gh run watch                                        # follow the newest run
+# from ~/dotfiles (origin is Forgejo); or the workflow's "Run workflow" button on git.2143.me
+fj actions dispatch fleet-patch.yml master                               # the full weekly run
+fj actions dispatch fleet-patch.yml master -I dry_run=true               # bump, evaluate, probe — changes nothing
+fj actions dispatch fleet-patch.yml master -I only=mirror -I bump=false
 ```
+
+Follow it under **Actions** at `https://git.2143.me/John2143/dotfiles/actions`.
 
 ## What builds without being asked
 
@@ -131,12 +142,14 @@ still completes, because nixos-rebuild runs it under `systemd-run --wait`). Reru
 
 ## Hold the schedule
 
+Disable the workflow under **Actions → fleet-patch.yml → ⋯ → Disable workflow** on
+git.2143.me, then:
+
 ```fish
-gh workflow disable fleet-patch.yml
 ssh closet 'sudo -n k3s kubectl -n renovate patch cronjob renovate --type merge -p "{\"spec\":{\"suspend\":true}}"'
 ```
 
-Re-enable it with `gh workflow enable fleet-patch.yml`; resume the CronJob with the same patch
+Re-enable it on the same page; resume the CronJob with the same patch
 and `{"spec":{"suspend":false}}`. Neither timer survives a missed window: trigger the workflow
 by hand after re-enabling, and the CronJob with
 `kubectl -n renovate create job --from=cronjob/renovate renovate-manual`.
@@ -218,12 +231,12 @@ cores, `--max-jobs 0` hands the work to `big` instead of building locally.
 
 ```fish
 git -C ~/dotfiles revert <chore(fleet): weekly input bump …>   # push it
-gh workflow run fleet-patch.yml -f bump=false                   # deploy the revert
+fj actions dispatch fleet-patch.yml master -I bump=false         # deploy the revert
 ```
 
-Keep running with `-f bump=false` until the revert is understood: a normal run re-bumps to
-branch head, which would undo the revert. `gh workflow disable fleet-patch.yml` stops the
-schedule entirely; `bao delete auth/jwt-github/role/ci-fleet-patch` makes every run fail at
+Keep running with `bump=false` until the revert is understood: a normal run re-bumps to
+branch head, which would undo the revert. Disabling the workflow on git.2143.me stops the
+schedule entirely; `bao delete auth/jwt-forgejo/role/ci-fleet-patch` makes every run fail at
 login instead of touching a host.
 
 ## Roll back an argo bump
@@ -364,7 +377,7 @@ while the build is still writing to `/nix`.
 
 ```fish
 ssh john@github 'df -h / /dev/sda1'          # root is the one that matters
-gh run list -R John2143/dotfiles --limit 3          # is a build still running
+fj actions tasks -r John2143/dotfiles | head -5        # is a build still running
 ```
 
 Wait for the build to finish, confirm the root filesystem is back under about 80%, then rerun
