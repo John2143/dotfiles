@@ -267,16 +267,20 @@ if [ "$skip" = 0 ]; then
     fi
     if [ -n "$MONGO_PROBE" ]; then
       closed=""
-      for ((i = 0; i < 3; i++)); do
+      # One ssh to pite can time out while a platform node's k3s restarts (seen on
+      # plat-nyc, 2026-12-21), so ssh failures are retried like closed ports.
+      for ((i = 0; i < 6; i++)); do
         [ "$i" -gt 0 ] && sleep 10
         closed=$(ssh "${SSH_OPTS[@]}" john@pite /run/current-system/sw/bin/bash -s <<<"for a in $MONGO_PROBE; do for p in 30017 30018 30019; do timeout 4 bash -c \"exec 3<>/dev/tcp/\$a/\$p\" 2>/dev/null || echo \"closed \$a:\$p\"; done; done")
         rc=$?
-        if [ "$rc" = 255 ]; then
-          [ "$HOST" = pite ] || finish "FAILED (mongo probe: pite unreachable)"
-          closed="ssh to pite failed"; continue
-        fi
+        if [ "$rc" = 255 ]; then closed="ssh to pite failed"; continue; fi
         [ -z "$closed" ] && break
       done
+      # Unverifiable is not the same as closed: leave the decision to the armed
+      # timer instead of rolling back a host whose ports may be fine.
+      if [ "$closed" = "ssh to pite failed" ] && [ "$HOST" != pite ]; then
+        finish "FAILED (mongo probe: pite unreachable${deadline:+; host rolls back itself by $deadline})"
+      fi
       [ -z "$closed" ] || rollback "mongo ports closed from pite: ${closed//$'\n'/, }"
     fi
     if [ "$armed" = 1 ]; then
