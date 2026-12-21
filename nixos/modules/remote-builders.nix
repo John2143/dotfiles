@@ -20,36 +20,42 @@
       system = "x86_64-linux";
       systems = ["x86_64-linux" "aarch64-linux"];
       supportedFeatures = ["kvm" "nixos-test" "big-parallel"];
+      hostKey = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOKf5HRPeKfVHALjx7Evp3T9Z7ik9sewpNqOAWOy8dS8";
     };
     arch = {
       maxJobs = 2;
       rank = 2;
       system = "x86_64-linux";
       supportedFeatures = ["cuda" "big-parallel"];
+      hostKey = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIBZx+UeGOlNlL08WTwYps1TkGZkedaEmUuZ3Iy4O5gK2";
     };
     big = {
       maxJobs = 8;
       rank = 0;
       system = "x86_64-linux";
       supportedFeatures = ["big-parallel"];
+      hostKey = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIDTQYNKdAp9+7zT/R5kC8QlzowHqrNss6iQNOi7xnGhF";
     };
     nas = {
       maxJobs = 2;
       rank = 1;
       system = "x86_64-linux";
       supportedFeatures = [];
+      hostKey = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIMvQyGzoOh27IaKrCVPamoObXNdk0RweJ6IBx9kN0kQJ";
     };
     pite = {
       maxJobs = 1;
       rank = 0;
       system = "aarch64-linux";
       supportedFeatures = [];
+      hostKey = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAID1rtTicPGEiIp+A6/cYEJLK6LBdAyPl+ks2IZmkO9Xr";
     };
     vpin = {
       maxJobs = 2;
       rank = 0;
       system = "aarch64-linux";
       supportedFeatures = [];
+      hostKey = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIKWjl1w13Nce4AQ2oEl/QjyBImVROff3mafjLNhL5uEq";
     };
   };
 
@@ -76,16 +82,26 @@
     lib.mapAttrsToList mkMachine
     (lib.filterAttrs (name: def: def.rank < selfRank) builderDefs);
 in {
-  # ── SSH: relax host key checking for builder connections ──────────
-  # Builders are local-network machines that may be reinstalled,
-  # causing host key rotations. Nix daemon connects as root via SSH;
-  # strict key checking breaks distributed builds after reinstall.
+  # ── SSH: pin builder host keys ────────────────────────────────────
+  # Builders are reached over mDNS (<name>.local), which anything on the LAN can
+  # answer; pinned keys make a spoofed responder fail the handshake. Only the
+  # system-wide file is consulted for these names (UserKnownHostsFile /dev/null),
+  # so a stale entry in root's ~/.ssh/known_hosts can never conflict. A
+  # reinstalled builder needs its new key in builderDefs above:
+  # `ssh-keyscan -t ed25519 <tailnet-ip>`, cross-checked against <name>.local.
+  # Keys collected 2026-12-20, cross-checked .local vs tailnet / fleet-patching.nix.
+  programs.ssh.knownHosts = lib.mapAttrs' (name: def:
+    lib.nameValuePair "builder-${name}" {
+      hostNames = ["${name}.local"];
+      publicKey = def.hostKey;
+    })
+  builderDefs;
   programs.ssh.extraConfig = let
     builderHosts = builtins.concatStringsSep " "
       (map (name: "${name}.local") (builtins.attrNames builderDefs));
   in ''
     Host ${builderHosts}
-      StrictHostKeyChecking no
+      StrictHostKeyChecking yes
       UserKnownHostsFile /dev/null
   '';
   nix.distributedBuilds = true;
@@ -118,6 +134,23 @@ in {
   };
   users.groups.nixbuild = lib.mkIf isBuilder {};
 
-  # nixbuild needs store write access to accept remote build results.
+  # ── Builder-only: nixbuild may only run the nix store protocol ─────
+  # Same restrictions nixpkgs' nix.sshServe applies to nix-ssh. Clients use the
+  # default `ssh` build protocol, i.e. `nix-store --serve --write`. `Match All`
+  # closes the block so later extraConfig lines (nas's backup block) stay global.
+  services.openssh.extraConfig = lib.mkIf isBuilder ''
+    Match User nixbuild
+      AllowAgentForwarding no
+      AllowTcpForwarding no
+      PermitTTY no
+      PermitTunnel no
+      X11Forwarding no
+      ForceCommand ${config.nix.package.out}/bin/nix-store --serve --write
+    Match All
+  '';
+
+  # Still required: the serve protocol imports the client's unsigned build
+  # inputs. This keeps nixbuild root-equivalent through the store; the
+  # ForceCommand above only removes the shell.
   nix.settings.trusted-users = lib.mkIf isBuilder ["nixbuild"];
 }

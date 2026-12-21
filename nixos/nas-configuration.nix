@@ -785,6 +785,15 @@
     group = "atticd";
   };
 
+  # Attic admin token (create/configure on 2143nix). Only attic-cache-bootstrap
+  # uses it; every other host carries the pull+push token from modules/attic.nix.
+  age.secrets.attic-admin-token = {
+    file = ../secrets/attic-admin-token.age;
+    mode = "0400";
+    owner = "root";
+    group = "root";
+  };
+
   age.secrets.immich-oidc-client-secret = {
     file = ../secrets/immich-oidc-client-secret.age;
     mode = "0400";

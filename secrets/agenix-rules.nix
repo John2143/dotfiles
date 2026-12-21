@@ -123,8 +123,20 @@ in {
   # Then:    echo "ATTIC_SERVER_TOKEN_RS256_SECRET_BASE64=<output>" | agenix -e attic-jwt-secret.age -i ~/.ssh/age
   "attic-jwt-secret.age".publicKeys = [office arch nas];
 
-  # Attic admin token — lets each machine authenticate to atticd for
-  "attic-admin-token.age".publicKeys = [office arch closet secu nas pite vpin big github];
+  # Attic tokens. attic cannot revoke a single token (zhaofengli/attic#34): to
+  # invalidate a leaked one, rotate attic-jwt-secret.age and re-mint every token.
+  # Mint on nas as root, with the new secret exported as
+  # ATTIC_SERVER_TOKEN_RS256_SECRET_BASE64, using the atticadm shim that
+  # `atticd-atticadm` wraps:
+  #   push:  make-token --sub fleet-push --validity 2y --pull 2143nix --push 2143nix
+  #   admin: make-token --sub nas-admin  --validity 2y --pull 2143nix --create-cache 2143nix --configure-cache 2143nix --configure-cache-retention 2143nix
+  #   nixos/cluster hetzner/attic-token.age: --sub hetzner-nodes --validity 2y --pull 2143nix --push 2143nix
+  # Minted ROTATION_DATE; all three expire two years later.
+  # Admin token: only nas uses it (attic-cache-bootstrap); office+arch can re-encrypt.
+  "attic-admin-token.age".publicKeys = [office arch nas];
+  # Push token: pull+push on 2143nix. Read by nix (netrc, root 0400), the root
+  # post-build flush hook, and CI on github (group github-runner, 0440).
+  "attic-push-token.age".publicKeys = [office arch closet secu nas pite vpin big github];
   # ntfy.sh topic URL for OMP agent notifications. Topic name is not a
   # cryptographic secret (public server, anyone with the name can publish),
   # but keeping it out of the Nix store avoids accidental exposure.
