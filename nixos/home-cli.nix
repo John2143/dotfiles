@@ -23,6 +23,40 @@
     if pkgs.stdenv.hostPlatform.isDarwin
     then "https://openbao.john2143.com"
     else "https://openbao.ts.2143.me";
+
+  # Official Porkbun CLI: domains, DNS, SSL, email and hosting.
+  # Published as a dependency-free Node bundle (dist/*.js importing only
+  # node:* built-ins), so the npm tarball installs as-is — no npm install,
+  # no build step. Credentials come from PORKBUN_API_KEY +
+  # PORKBUN_SECRET_API_KEY in the environment, or `porkbun auth login`
+  # (writes ~/.config/porkbun/config.json, mode 0600).
+  porkbun = pkgs.stdenvNoCC.mkDerivation {
+    pname = "porkbun-cli";
+    version = "0.3.2";
+    src = pkgs.fetchurl {
+      url = "https://registry.npmjs.org/@porkbunllc/cli/-/cli-0.3.2.tgz";
+      hash = "sha512-P1xFLCdZD2L00Mxxci7TkrmLZgfW7KFfEs1Jjct2lyTQ9KceA5WRCEInwIr1T06V+B/exFfy14xj2nfP6p8atQ==";
+    };
+    nativeBuildInputs = [pkgs.makeWrapper];
+    dontConfigure = true;
+    dontBuild = true;
+    installPhase = ''
+      runHook preInstall
+      mkdir -p $out/lib/porkbun $out/bin
+      cp -r dist/. $out/lib/porkbun/
+      cp package.json LICENSE $out/lib/porkbun/
+      makeWrapper ${pkgs.nodejs}/bin/node $out/bin/porkbun \
+        --add-flags $out/lib/porkbun/index.js
+      runHook postInstall
+    '';
+    meta = {
+      description = "Official Porkbun CLI: domains, DNS, SSL, email and hosting from your terminal or a coding agent";
+      homepage = "https://porkbun.com/cli";
+      license = lib.licenses.mit;
+      mainProgram = "porkbun";
+      platforms = lib.platforms.unix;
+    };
+  };
 in {
   imports = [
     ./modules/fish-functions.nix
@@ -85,6 +119,7 @@ in {
 
       forgejo-cli
       forgejo-mcp
+      porkbun # registrar/DNS at porkbun.com, defined above
 
       fastfetch
       nh
