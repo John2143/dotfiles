@@ -1,0 +1,157 @@
+name: Fleet deploy
+
+# Git is the deploy: every push to master builds every NixOS host's system
+# closure once on this runner, then `tofu apply` (tofu/fleet-deploy) pushes and
+# activates the closures that changed, one k3s server at a time per cluster
+# (scripts/fleet-deploy.sh -> scripts/deploy-host.sh). Unchanged hosts are no-ops.
+# No long-lived credential is stored anywhere: the job mints a GitHub OIDC token,
+# exchanges it at OpenBao's jwt-github mount for a 10-minute token, reads the
+# deploy key and the rots4 read key, revokes the token, and deletes the keys
+# when the run ends.
+
+on:
+  push:
+    branches: [master]
+    paths-ignore:
+      - "*.md"
+      - "docs/**"
+      - "ai_research/**"
+      - "network-configs/**"
+      - "cad/**"
+  workflow_dispatch:
+    inputs:
+      only:
+        description: "Space-separated hosts (their chain predecessors are added; office is the canary)"
+        type: string
+        default: ""
+      dry_run:
+        description: "Evaluate, build and plan only: no apply, no notify"
+        type: boolean
+        default: false
+      weekly:
+        description: "Send the ntfy report even when nothing needs attention"
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+  id-token: write
+
+# One running and one pending run; a newer pending run replaces the older one,
+# so a burst of pushes deploys only the newest commit. Never cancel mid-chain.
+concurrency:
+  group: fleet-deploy
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: [self-hosted, nixos]
+    timeout-minutes: 300
+    env:
+      BAO_ADDR: https://openbao.ts.2143.me
+      BAO_ROLE: ci-fleet-deploy
+      SECRET_PATH: consumers/data/john2143-com/default/fleet-deploy
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Prefetch the toolchain
+        run: nix build --no-link nixpkgs#opentofu nixpkgs#openssh nixpkgs#jq
+
+      - name: Log in to OpenBao with GitHub OIDC
+        id: bao
+        run: |
+          set -euo pipefail
+          JQ="nix run nixpkgs#jq --"
+          jwt=$(curl -sfS -H "Authorization: bearer ${ACTIONS_ID_TOKEN_REQUEST_TOKEN}" \
+                  "${ACTIONS_ID_TOKEN_REQUEST_URL}&audience=${BAO_ADDR}" | $JQ -r .value)
+          token=$(curl -sfS -X POST \
+                  -d "{\"role\":\"${BAO_ROLE}\",\"jwt\":\"${jwt}\"}" \
+                  "${BAO_ADDR}/v1/auth/jwt-github/login" | $JQ -r .auth.client_token)
+          echo "::add-mask::${token}"
+          echo "token=${token}" >> "$GITHUB_OUTPUT"
+
+      - name: Read the deploy keys
+        run: |
+          set -euo pipefail
+          JQ="nix run nixpkgs#jq --"
+          umask 077
+          curl -sfS -H "X-Vault-Token: ${{ steps.bao.outputs.token }}" \
+               "${BAO_ADDR}/v1/${SECRET_PATH}" > "$RUNNER_TEMP/secret.json"
+          $JQ -r '.data.data.ssh_private'      "$RUNNER_TEMP/secret.json" > "$RUNNER_TEMP/fleet-key"
+          $JQ -r '.data.data.rots4_deploy_key' "$RUNNER_TEMP/secret.json" > "$RUNNER_TEMP/rots4-key"
+          $JQ -r '.data.data.ntfy_file'        "$RUNNER_TEMP/secret.json" > "$RUNNER_TEMP/ntfy.env"
+          chmod 600 "$RUNNER_TEMP/fleet-key" "$RUNNER_TEMP/rots4-key" "$RUNNER_TEMP/ntfy.env"
+          rm -f "$RUNNER_TEMP/secret.json"
+          for k in fleet-key rots4-key; do
+            case "$(head -1 "$RUNNER_TEMP/$k")" in
+              *"BEGIN OPENSSH PRIVATE KEY"*) ;;
+              *) echo "::error::OpenBao returned no usable $k at ${SECRET_PATH}"; exit 1;;
+            esac
+          done
+          # The run needs no further OpenBao access.
+          curl -s -o /dev/null -X POST -H "X-Vault-Token: ${{ steps.bao.outputs.token }}" \
+            "${BAO_ADDR}/v1/auth/token/revoke-self"
+
+      - name: Pin github.com host keys
+        run: |
+          set -euo pipefail
+          curl -fsS https://api.github.com/meta \
+            | nix run nixpkgs#jq -- -r '.ssh_keys[] | "github.com " + .' > "$RUNNER_TEMP/github_known_hosts"
+
+      - name: Deploy
+        id: deploy
+        env:
+          # The job token gives nix its own api.github.com budget for `github:`
+          # inputs; `access-tokens` replaces the map, so no system PAT is used.
+          NIX_CONFIG: "access-tokens = github.com=${{ github.token }}"
+          # office's private input rots4 (git+ssh) is fetched with a read-only deploy key.
+          GIT_SSH_COMMAND: "ssh -i ${{ runner.temp }}/rots4-key -o IdentitiesOnly=yes -o UserKnownHostsFile=${{ runner.temp }}/github_known_hosts -o StrictHostKeyChecking=yes"
+          # Outside the checkout so tofu state survives between runs. Losing it
+          # only makes the next run re-check every host, which is a no-op per host.
+          FLEET_STATE_DIR: /var/lib/github-runner-work-dotfiles/fleet-deploy-state
+          FLEET_SSH_IDENTITY: ${{ runner.temp }}/fleet-key
+          FLEET_KNOWN_HOSTS: ${{ github.workspace }}/scripts/fleet-known_hosts
+          FLEET_NTFY_FILE: ${{ runner.temp }}/ntfy.env
+          DRY_RUN: ${{ inputs.dry_run && '1' || '0' }}
+          ONLY: ${{ inputs.only }}
+          WEEKLY: ${{ inputs.weekly && '1' || '0' }}
+        # The runner service's PATH has no ssh, tofu or jq.
+        run: nix shell nixpkgs#openssh nixpkgs#opentofu nixpkgs#jq -c bash scripts/fleet-deploy.sh
+
+      - name: Report
+        if: always()
+        run: |
+          state=/var/lib/github-runner-work-dotfiles/fleet-deploy-state
+          [ -f "$state/last-run.md" ] && cat "$state/last-run.md" >> "$GITHUB_STEP_SUMMARY"
+          mkdir -p "$RUNNER_TEMP/report"
+          for f in last-run.md run.log plan.txt; do
+            [ -f "$state/$f" ] && cp "$state/$f" "$RUNNER_TEMP/report/"
+          done
+          rm -f "$RUNNER_TEMP/fleet-key" "$RUNNER_TEMP/rots4-key" "$RUNNER_TEMP/ntfy.env"
+
+      - name: Upload the run report
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: fleet-deploy-report
+          path: ${{ runner.temp }}/report/
+          if-no-files-found: ignore
+
+      - name: Notify when the deploy never ran
+        # scripts/fleet-deploy.sh sends its own ntfy. This covers a failure in
+        # checkout, the OpenBao login or the key read, where the topic file from
+        # OpenBao is not available either.
+        if: failure() && steps.deploy.outcome == 'skipped'
+        env:
+          NTFY_TOPIC_URL: ${{ secrets.NTFY_TOPIC_URL }}
+        run: |
+          set -uo pipefail
+          url="${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}"
+          echo "fleet-deploy failed before scripts/fleet-deploy.sh started: ${url}" >> "$GITHUB_STEP_SUMMARY"
+          if [ -z "${NTFY_TOPIC_URL:-}" ]; then
+            echo "::warning::NTFY_TOPIC_URL secret is not set; no notification sent"
+            exit 0
+          fi
+          curl -fsS -m 20 -H "Title: fleet-deploy: did not start" -H "Priority: high" -H "Tags: warning" \
+            -d "A step before scripts/fleet-deploy.sh failed. ${url}" "$NTFY_TOPIC_URL" >/dev/null \
+            || echo "::warning::ntfy post failed"

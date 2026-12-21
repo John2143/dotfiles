@@ -1,5 +1,10 @@
 # Fleet patching
 
+> **Superseded (2026-12-21).** fleet-patch is gone. Deploys now run on every push to master via
+> `.github/workflows/fleet-deploy.yml` (`scripts/fleet-deploy.sh` → `tofu/fleet-deploy` →
+> `scripts/deploy-host.sh`), and the weekly nixpkgs bump is `.github/workflows/fleet-bump.yml`
+> (`scripts/fleet-bump.sh`). The reboot procedures below still apply; the fleet-patch commands do not.
+
 **The weekly patch runs from GitHub Actions** (since 2026-11-23):
 
 | Job | Planned | Actual |
