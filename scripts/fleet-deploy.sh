@@ -39,10 +39,17 @@ SSH_OPTS=(-o BatchMode=yes -o ConnectTimeout=10 -o StrictHostKeyChecking=yes
 mkdir -p "$FLEET_STATE_DIR"
 exec 9>"$FLEET_STATE_DIR/lock"
 flock -n 9 || { echo "fleet-deploy already running" >&2; exit 0; }
+REV=$(git rev-parse HEAD)
+# Queued push runs all check out the newest master, so after the first one the
+# rest find their commit already deployed. deployed-rev exists only after a full
+# run (no ONLY, no DRY_RUN) that needed no attention.
+if [ "${SKIP_DEPLOYED:-0}" = 1 ] && [ -f "$FLEET_STATE_DIR/deployed-rev" ] \
+   && [ "$(<"$FLEET_STATE_DIR/deployed-rev")" = "$REV" ]; then
+  echo "${REV:0:12} is already deployed; nothing to do" >&2; exit 0
+fi
 [ -f "$LOG" ] && mv -f "$LOG" "$LOG.1"
 : > "$ROWS"
 rm -f "$FLEET_STATE_DIR/plan.txt"
-REV=$(git rev-parse HEAD)
 STARTED=$(date -Is)
 
 log()      { printf '%s %s\n' "$(date -Is)" "$*" | tee -a "$LOG" >&2; }
@@ -246,5 +253,6 @@ done
 # --- 12. outcome ---------------------------------------------------------------------
 finalize; trap - EXIT
 log "done; report at $REPORT_MD"
-[ "$attention" = 1 ] && exit 1
+if [ "$attention" = 1 ]; then rm -f "$FLEET_STATE_DIR/deployed-rev"; exit 1; fi
+[ -n "$ONLY" ] || printf '%s\n' "$REV" > "$FLEET_STATE_DIR/deployed-rev"
 exit 0

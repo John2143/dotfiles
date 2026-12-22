@@ -39,8 +39,9 @@ permissions:
   contents: read
   id-token: write
 
-# One running and one pending run; a newer pending run replaces the older one,
-# so a burst of pushes deploys only the newest commit. Never cancel mid-chain.
+# One run at a time, never cancelled mid-chain. Forgejo queues every pending run
+# (GitHub would keep only the newest), so each run checks out the newest master and
+# SKIP_DEPLOYED ends it at once when that commit is already deployed.
 concurrency:
   group: fleet-deploy
   cancel-in-progress: false
@@ -61,6 +62,10 @@ jobs:
       FLEET_STATE_DIR: /var/lib/containers/work-dotfiles/fleet-deploy-state
     steps:
       - uses: actions/checkout@v7
+        with:
+          # The newest master, not this run's commit: a queued run must never
+          # deploy an older commit than the run before it.
+          ref: master
 
       - name: Log in to OpenBao with the job's OIDC token
         id: bao
@@ -122,6 +127,7 @@ jobs:
           DRY_RUN: ${{ inputs.dry_run && '1' || '0' }}
           ONLY: ${{ inputs.only }}
           WEEKLY: ${{ inputs.weekly && '1' || '0' }}
+          SKIP_DEPLOYED: ${{ github.event_name == 'push' && '1' || '0' }}
         # The runner's PATH has no tofu; nix shell pins openssh, opentofu and jq for this command.
         run: nix shell nixpkgs#openssh nixpkgs#opentofu nixpkgs#jq -c bash scripts/fleet-deploy.sh
 
