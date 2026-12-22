@@ -182,14 +182,14 @@ in
             # models too so unsigned thinking blocks are never replayed.
             replayUnsignedThinking: false
           models:
-            - id: claude-opus-5-5
-              name: Claude Opus 5.5 (Max subscription)
+            - id: claude-opus-5-6
+              name: Claude Opus 5.6 (Max subscription)
               reasoning: true
               supportsTools: true
               input: [text, image]
               cost: { input: 4, output: 20, cacheRead: 0.2, cacheWrite: 5 }
               contextWindow: 1000000
-              maxTokens: 64000
+              maxTokens: 128000
               thinking:
                 mode: anthropic-adaptive
                 efforts: [low, medium, high, xhigh, max]
@@ -416,8 +416,8 @@ in
             # Costs are left unset on purpose: the numbers belong to the
             # Anthropic price list, not to this file, and omp falls back to the
             # catalog's anthropic entry which already carries them.
-            - id: anthropic/claude-opus-5-5
-              name: Claude Opus 5.5 (Anthropic API key)
+            - id: anthropic/claude-opus-5-6
+              name: Claude Opus 5.6 (Anthropic API key)
               api: openai-completions
               reasoning: true
               supportsTools: true
@@ -606,14 +606,14 @@ in
         # Pinned to Claude's `high` effort. Role suffixes outrank an agent's
         # thinking-level, so agents that need another level (oracle: xhigh)
         # pin their own model selector instead of routing through this role.
-        slow: anthropic/claude-opus-5-5:high
+        slow: anthropic/claude-opus-5-6:high
         advisor: litellm/deepseek/deepseek-flash:low
         # Image questions (`read <path>?q=<question>`) resolve @vision ->
         # @default -> session model, so without this role image analysis
         # silently runs on the DeepSeek text model. Pin it to a Claude model
         # that advertises input: [text, image] (see models.yml anthropic
         # provider).
-        vision: anthropic/claude-opus-5-5
+        vision: anthropic/claude-opus-5-6
         # Web search is a model-kind role (18.15+; the old providers.webSearch
         # key is auto-migrated here). Parallel tops the independent search
         # boards (Artificial Analysis Search Index, Vals Web Search, Nov 2026)
@@ -654,12 +654,12 @@ in
           default:
             - "litellm/deepseek/deepseek-flash:high"
           slow:
-            - "litellm/anthropic/claude-opus-5-5"
+            - "litellm/anthropic/claude-opus-5-6"
             - "litellm/deepseek/deepseek-flash:high"
           # Same two rungs as `slow`, repeated so an Opus session lands on this
           # chain whichever of the two roles it resolves through.
           vision:
-            - "litellm/anthropic/claude-opus-5-5"
+            - "litellm/anthropic/claude-opus-5-6"
             - "litellm/deepseek/deepseek-flash:high"
           # Only Haiku keeps a per-model key. Opus and Fable have none: a
           # model-selector key outranks every role chain and a suffixless key
