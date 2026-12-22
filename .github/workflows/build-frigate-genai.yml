@@ -3,9 +3,10 @@ name: Build and push frigate-genai images
 # Runs on Forgejo Actions (git.2143.me) on the self-hosted nixos runners. Images go to zot
 # (registry.ts.2143.me/2143-labs/frigate-genai-{genai,ffmpeg}) as zot user dotfiles-ci; a push
 # to master then points 2143-Labs/argo (on Forgejo) at the new tag. No credential is stored in
-# Forgejo: each job exchanges its OIDC token at OpenBao (auth mount jwt-forgejo, roles
-# dotfiles-ci-registry and dotfiles-ci-argo; argo scripts/bao-forgejo-ci.sh) through
-# scripts/ci-openbao-read.sh.
+# Forgejo: each job exchanges its OIDC token at OpenBao (auth mount jwt-forgejo, role
+# dotfiles-ci-registry; argo scripts/bao-forgejo-ci.sh) through scripts/ci-openbao-read.sh.
+# The push to argo uses the job's OIDC token directly, against the Authorized Integration
+# "dotfiles" (argo scripts/forgejo-ci-integrations.sh).
 on:
   push:
     branches: [master]
@@ -100,17 +101,8 @@ jobs:
     steps:
     - uses: actions/checkout@v7
 
-    - name: Clone 2143-Labs/argo over SSH
-      run: |
-        set -euo pipefail
-        umask 077
-        AUTHDIR=$(mktemp -d)
-        scripts/ci-openbao-read.sh dotfiles-ci-argo john2143-com/default/dotfiles-ci-argo "$AUTHDIR/argo.json"
-        jq -r .ssh_private_key_b64 "$AUTHDIR/argo.json" | base64 -d > "$RUNNER_TEMP/argo-key"
-        rm -rf "$AUTHDIR"
-        echo "GIT_SSH_COMMAND=ssh -i $RUNNER_TEMP/argo-key -o IdentitiesOnly=yes -o UserKnownHostsFile=$GITHUB_WORKSPACE/scripts/forgejo-known_hosts -o HostKeyAlias=git.2143.me -o StrictHostKeyChecking=yes" >> "$GITHUB_ENV"
-        GIT_SSH_COMMAND="ssh -i $RUNNER_TEMP/argo-key -o IdentitiesOnly=yes -o UserKnownHostsFile=$GITHUB_WORKSPACE/scripts/forgejo-known_hosts -o HostKeyAlias=git.2143.me -o StrictHostKeyChecking=yes" \
-          git clone -q ssh://git@git.2143.me/2143-Labs/argo.git "$GITHUB_WORKSPACE/argo"
+    - name: Clone 2143-Labs/argo
+      run: git clone -q https://git.2143.me/2143-Labs/argo.git "$GITHUB_WORKSPACE/argo"
 
     - name: Update image tags
       working-directory: argo
@@ -208,6 +200,10 @@ jobs:
         if git diff --quiet; then echo "No changes"; exit 0; fi
         git commit -qam "frigate-genai: bump images to ${NEW_TAG}" \
           -m "${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_NUMBER}"
+        # Audience of the Authorized Integration "dotfiles" (argo scripts/forgejo-ci-integrations.sh). Not a secret.
+        jwt=$(curl -fsS -H "Authorization: bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" "$ACTIONS_ID_TOKEN_REQUEST_URL&audience=u:35:595d77a7-8ce5-4951-8e93-568c0c38f306" | jq -er .value)
+        echo "::add-mask::$jwt"
+        export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=http.https://git.2143.me/.extraheader GIT_CONFIG_VALUE_0="Authorization: Bearer $jwt"
         for _ in 1 2 3; do
           git push -q origin HEAD:main && exit 0
           git pull -q --rebase origin main
@@ -217,7 +213,7 @@ jobs:
 
     - name: Clean up
       if: always()
-      run: rm -rf "$RUNNER_TEMP/argo-key" "$GITHUB_WORKSPACE/argo"
+      run: rm -rf "$GITHUB_WORKSPACE/argo"
 
   smoke-test-genai:
     needs: build
