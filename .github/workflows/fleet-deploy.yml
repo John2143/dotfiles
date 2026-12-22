@@ -1,0 +1,166 @@
+name: Fleet deploy
+
+# Git is the deploy: every push to master builds every NixOS host's system
+# closure once on this runner, then `tofu apply` (tofu/fleet-deploy) pushes and
+# activates the closures that changed, one k3s server at a time per cluster
+# (scripts/fleet-deploy.sh -> scripts/deploy-host.sh). Unchanged hosts are no-ops.
+# Runs on Forgejo Actions (git.2143.me; GitHub is a push mirror with Actions off).
+# No long-lived credential is stored anywhere: the job mints an OIDC token,
+# exchanges it at OpenBao's jwt-forgejo mount (role ci-fleet-deploy, written by
+# 2143-Labs/argo scripts/bao-forgejo-ci.sh) for a 10-minute token, reads the
+# deploy key, the rots4 read key and the github.com token for nix, revokes the
+# token, and deletes the keys when the run ends.
+
+on:
+  push:
+    branches: [master]
+    paths-ignore:
+      - "*.md"
+      - "docs/**"
+      - "ai_research/**"
+      - "network-configs/**"
+      - "cad/**"
+  workflow_dispatch:
+    inputs:
+      only:
+        description: "Space-separated hosts (their chain predecessors are added; office is the canary)"
+        type: string
+        default: ""
+      dry_run:
+        description: "Evaluate, build and plan only: no apply, no notify"
+        type: boolean
+        default: false
+      weekly:
+        description: "Send the ntfy report even when nothing needs attention"
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+  id-token: write
+
+# One running and one pending run; a newer pending run replaces the older one,
+# so a burst of pushes deploys only the newest commit. Never cancel mid-chain.
+concurrency:
+  group: fleet-deploy
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: [self-hosted, nixos]
+    timeout-minutes: 300
+    enable-openid-connect: true
+    env:
+      BAO_ADDR: https://openbao.ts.2143.me
+      BAO_ROLE: ci-fleet-deploy
+      SECRET_PATH: consumers/data/john2143-com/default/fleet-deploy
+      # Outside the checkout so tofu state survives between runs: on the CI disk, shared by
+      # every Forgejo runner on VM 101 (all run as github-runner; tmpfiles rule in
+      # nixos/github-configuration.nix). Losing it only makes the next run re-check every
+      # host, which is a no-op per host.
+      FLEET_STATE_DIR: /var/lib/containers/work-dotfiles/fleet-deploy-state
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Log in to OpenBao with the job's OIDC token
+        id: bao
+        run: |
+          set -euo pipefail
+          JQ="nix run nixpkgs#jq --"
+          MOUNT="jwt-github"
+          [ -n "${FORGEJO_SERVER_URL:-}" ] && MOUNT="jwt-forgejo"
+          jwt=$(curl -sfS -H "Authorization: bearer ${ACTIONS_ID_TOKEN_REQUEST_TOKEN}" \
+                  "${ACTIONS_ID_TOKEN_REQUEST_URL}&audience=${BAO_ADDR}" | $JQ -r .value)
+          echo "::add-mask::${jwt}"
+          echo "logging in at auth/${MOUNT}/login as ${BAO_ROLE}"
+          token=$(curl -sfS -X POST \
+                  -d "{\"role\":\"${BAO_ROLE}\",\"jwt\":\"${jwt}\"}" \
+                  "${BAO_ADDR}/v1/auth/${MOUNT}/login" | $JQ -r .auth.client_token)
+          echo "::add-mask::${token}"
+          echo "token=${token}" >> "$GITHUB_OUTPUT"
+
+      - name: Read the deploy keys
+        run: |
+          set -euo pipefail
+          JQ="nix run nixpkgs#jq --"
+          umask 077
+          curl -sfS -H "X-Vault-Token: ${{ steps.bao.outputs.token }}" \
+               "${BAO_ADDR}/v1/${SECRET_PATH}" > "$RUNNER_TEMP/secret.json"
+          $JQ -r '.data.data.ssh_private'      "$RUNNER_TEMP/secret.json" > "$RUNNER_TEMP/fleet-key"
+          # Read-only deploy key on Forgejo 2143-Labs/rots4: the flake's private rots4 input.
+          $JQ -r '.data.data.rots4_deploy_key' "$RUNNER_TEMP/secret.json" > "$RUNNER_TEMP/rots4-key"
+          $JQ -r '.data.data.ntfy_file'        "$RUNNER_TEMP/secret.json" > "$RUNNER_TEMP/ntfy.env"
+          chmod 600 "$RUNNER_TEMP/fleet-key" "$RUNNER_TEMP/rots4-key" "$RUNNER_TEMP/ntfy.env"
+          rm -f "$RUNNER_TEMP/secret.json"
+          for k in fleet-key rots4-key; do
+            case "$(head -1 "$RUNNER_TEMP/$k")" in
+              *"BEGIN OPENSSH PRIVATE KEY"*) ;;
+              *) echo "::error::OpenBao returned no usable $k at ${SECRET_PATH}"; exit 1;;
+            esac
+          done
+          # github.com token for nix: every `github:` input resolves through api.github.com,
+          # whose anonymous 60/hour bucket is shared by this egress IP. Policy github-nix-read.
+          # `access-tokens` (not `extra-access-tokens`) replaces the map, so no system PAT leaks in.
+          gh=$(curl -sfS -H "X-Vault-Token: ${{ steps.bao.outputs.token }}" \
+               "${BAO_ADDR}/v1/consumers/data/john2143-com/default/github-nix-token" | $JQ -r .data.data.token)
+          echo "::add-mask::${gh}"
+          echo "NIX_CONFIG=access-tokens = github.com=${gh}" >> "$GITHUB_ENV"
+          # The run needs no further OpenBao access.
+          curl -s -o /dev/null -X POST -H "X-Vault-Token: ${{ steps.bao.outputs.token }}" \
+            "${BAO_ADDR}/v1/auth/token/revoke-self"
+
+      - name: Deploy
+        id: deploy
+        env:
+          # NIX_CONFIG (the github.com token) comes from the key-read step via GITHUB_ENV.
+          # The rots4 flake input is git+ssh on Forgejo: fetch it with the read-only key
+          # and the pinned host key.
+          GIT_SSH_COMMAND: ssh -i ${{ runner.temp }}/rots4-key -o IdentitiesOnly=yes -o UserKnownHostsFile=${{ github.workspace }}/scripts/forgejo-known_hosts -o HostKeyAlias=git.2143.me -o StrictHostKeyChecking=yes
+          FLEET_SSH_IDENTITY: ${{ runner.temp }}/fleet-key
+          FLEET_KNOWN_HOSTS: ${{ github.workspace }}/scripts/fleet-known_hosts
+          FLEET_NTFY_FILE: ${{ runner.temp }}/ntfy.env
+          DRY_RUN: ${{ inputs.dry_run && '1' || '0' }}
+          ONLY: ${{ inputs.only }}
+          WEEKLY: ${{ inputs.weekly && '1' || '0' }}
+        # The runner's PATH has no tofu; nix shell pins openssh, opentofu and jq for this command.
+        run: nix shell nixpkgs#openssh nixpkgs#opentofu nixpkgs#jq -c bash scripts/fleet-deploy.sh
+
+      - name: Report
+        if: always()
+        run: |
+          state="$FLEET_STATE_DIR"
+          [ -f "$state/last-run.md" ] && cat "$state/last-run.md" >> "$GITHUB_STEP_SUMMARY"
+          mkdir -p "$RUNNER_TEMP/report"
+          for f in last-run.md run.log plan.txt; do
+            [ -f "$state/$f" ] && cp "$state/$f" "$RUNNER_TEMP/report/"
+          done
+          rm -f "$RUNNER_TEMP/fleet-key" "$RUNNER_TEMP/rots4-key" "$RUNNER_TEMP/ntfy.env"
+
+      - name: Upload the run report
+        if: always()
+        # actions/upload-artifact@v4+ refuses any non-github.com server ("not supported on
+        # GHES"); Forgejo's fork speaks its artifact API.
+        uses: https://data.forgejo.org/forgejo/upload-artifact@v4
+        with:
+          name: fleet-deploy-report
+          path: ${{ runner.temp }}/report/
+          if-no-files-found: warn
+
+      - name: Notify when the deploy never ran
+        # scripts/fleet-deploy.sh sends its own ntfy. This covers a failure in
+        # checkout, the OpenBao login or the key read, where the topic file from
+        # OpenBao is not available either.
+        if: failure() && steps.deploy.outcome == 'skipped'
+        env:
+          NTFY_TOPIC_URL: ${{ secrets.NTFY_TOPIC_URL }}
+        run: |
+          set -uo pipefail
+          url="${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}"
+          echo "fleet-deploy failed before scripts/fleet-deploy.sh started: ${url}" >> "$GITHUB_STEP_SUMMARY"
+          if [ -z "${NTFY_TOPIC_URL:-}" ]; then
+            echo "::warning::NTFY_TOPIC_URL secret is not set; no notification sent"
+            exit 0
+          fi
+          curl -fsS -m 20 -H "Title: fleet-deploy: did not start" -H "Priority: high" -H "Tags: warning" \
+            -d "A step before scripts/fleet-deploy.sh failed. ${url}" "$NTFY_TOPIC_URL" >/dev/null \
+            || echo "::warning::ntfy post failed"
