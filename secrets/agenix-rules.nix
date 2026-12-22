@@ -132,6 +132,12 @@ in {
   #   admin: make-token --sub nas-admin  --validity 2y --pull 2143nix --create-cache 2143nix --configure-cache 2143nix --configure-cache-retention 2143nix
   #   nixos/cluster hetzner/attic-token.age: --sub hetzner-nodes --validity 2y --pull 2143nix --push 2143nix
   # Minted 2026-12-21; all three expire two years later.
+  # A deploy alone does not activate a new secret. Once every host has switched:
+  #   1. nas:       systemctl restart atticd  (no restartTriggers; until this runs
+  #                 the old tokens stay valid and the new ones get 401)
+  #   2. github:    reboot once CI is idle (deploys only stage it)
+  #   3. each host: systemctl --user restart attic-login, as john (it copies the
+  #                 token into ~/.config/attic/config.toml only when it starts)
   # Admin token: only nas uses it (attic-cache-bootstrap); office+arch can re-encrypt.
   "attic-admin-token.age".publicKeys = [office arch nas];
   # Push token: pull+push on 2143nix. Read by nix (netrc, root 0400), the root
