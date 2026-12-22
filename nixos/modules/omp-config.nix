@@ -576,7 +576,7 @@ in
         # `defaultThinkingLevel` is also "high" today, but the role suffix
         # outranks it, so a later global change or `auto` cannot move it.
         # Fresh sessions only: a resumed session keeps its recorded level.
-        default: litellm/deepseek/deepseek-flash:high
+        default: deepseek/deepseek-flash:high
         # Baseline tier for the bundled generic `task` agent and for any agent
         # whose frontmatter pins `@task`. It does NOT cover agents that pin no
         # model at all — those inherit the parent session's live model, so a
@@ -584,14 +584,14 @@ in
         # `:high` is wire-exact on DeepSeek's low/high/max ladder and outranks
         # the bundled agent's `thinkingLevel: auto`, which would otherwise spend
         # a judge classification on every spawn's turn.
-        task: litellm/deepseek/deepseek-flash:high
+        task: deepseek/deepseek-flash:high
         # Same cheap DeepSeek route as `default`, at the lowest tier its
         # reviewed ladder offers (low/high/max — classes/deepseek.kdl), so
         # `:low` is wire-exact and needs no effort remap. Workloads that take
         # only the role's model (memories, extract, auto-repair) still run at
         # the model default; title generation asks for no reasoning, which OMP
         # sends as this same lowest tier.
-        smol: litellm/deepseek/deepseek-flash:low
+        smol: deepseek/deepseek-flash:low
         # Local tier for titles, skill descriptions, and other background
         # text. The tag comes from nixos/lib/local-model.nix, the same file the
         # frigate-genai pipeline derives its model from, so at most one model is
@@ -607,7 +607,7 @@ in
         # thinking-level, so agents that need another level (oracle: xhigh)
         # pin their own model selector instead of routing through this role.
         slow: anthropic/claude-opus-5-6:high
-        advisor: litellm/deepseek/deepseek-flash:low
+        advisor: deepseek/deepseek-flash:low
         # Image questions (`read <path>?q=<question>`) resolve @vision ->
         # @default -> session model, so without this role image analysis
         # silently runs on the DeepSeek text model. Pin it to a Claude model
@@ -623,11 +623,15 @@ in
         # Council agents (omp-council.nix): one role per agent so each owns its fallback chain.
         ${council.modelRolesYaml}
 
+      # Native providers ahead of LiteLLM so bare model ids resolve to them
+      # instead of the proxy's pinned twin (e.g. gemini-4-neon ->
+      # antigravity-cli, claude-* -> anthropic).
       modelProviderOrder:
         - vast-vllm
-        - litellm
         - anthropic
+        - antigravity-cli
         - deepseek
+        - litellm
         - office-vllm
         #- office-ollama       # disabled 2026-05-31
         #- office-ollama-cpu   # disabled 2026-05-31
@@ -650,17 +654,17 @@ in
             - "web/keenable"
             - "web/startpage"
           smol:
-            - "litellm/deepseek/deepseek-flash:low"
+            - "deepseek/deepseek-flash:low"
           default:
-            - "litellm/deepseek/deepseek-flash:high"
+            - "deepseek/deepseek-flash:high"
           slow:
             - "litellm/anthropic/claude-opus-5-6"
-            - "litellm/deepseek/deepseek-flash:high"
+            - "deepseek/deepseek-flash:high"
           # Same two rungs as `slow`, repeated so an Opus session lands on this
           # chain whichever of the two roles it resolves through.
           vision:
             - "litellm/anthropic/claude-opus-5-6"
-            - "litellm/deepseek/deepseek-flash:high"
+            - "deepseek/deepseek-flash:high"
           # Only Haiku keeps a per-model key. Opus and Fable have none: a
           # model-selector key outranks every role chain and a suffixless key
           # matches any effort, so an Opus or Fable key would also override the
@@ -669,7 +673,7 @@ in
           # `default`, and oracle carries its own chain in its frontmatter.
           "anthropic/claude-haiku-5-5":
             - "litellm/anthropic/claude-haiku-5-5"
-            - "litellm/deepseek/deepseek-flash:high"
+            - "deepseek/deepseek-flash:high"
           ${council.fallbackChainsYaml}
 
       # Context maintenance — two independent triggers, deliberately tuned

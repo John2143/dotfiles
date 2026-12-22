@@ -2,7 +2,7 @@
 name: oracle
 description: Wise senior engineer to consult or delegate work to — debugging, architecture, second opinions, and hands-on implementation when asked.
 spawns: scout
-model: "litellm/gemini/gemini-4-neon:high, litellm/deepseek/deepseek-flash:high"
+model: "antigravity-cli/gemini-4-neon:high, deepseek/deepseek-flash:high"
 thinking-level: high
 ---
 
