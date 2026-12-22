@@ -529,10 +529,10 @@ in {
         config.services.tailscale.port # Tailscale (default 41641)
       ];
       extraCommands = ''
-        iptables -t nat -A POSTROUTING -s 100.64.0.0/10 ! -o tailscale0 -j MASQUERADE
+        iptables -w -t nat -A POSTROUTING -s 100.64.0.0/10 ! -o tailscale0 -j MASQUERADE
       '';
       extraStopCommands = ''
-        iptables -t nat -D POSTROUTING -s 100.64.0.0/10 ! -o tailscale0 -j MASQUERADE || true
+        iptables -w -t nat -D POSTROUTING -s 100.64.0.0/10 ! -o tailscale0 -j MASQUERADE || true
       '';
     };
 

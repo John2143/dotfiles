@@ -1,0 +1,131 @@
+log() { printf 'firewall-reload: %s\n' "$*" >&2; }
+
+# Restore the pre-reload snapshot for one family, then remove the drop guard
+# only if the restored ruleset has a usable nixos-fw. If anything fails the
+# drop guard stays in place (fail-closed) rather than opening INPUT.
+restore_and_clean() {
+  local fam="$1"
+  if ! restore_snapshot "$fam"; then
+    log "IPv${fam}: rollback failed"
+    if [ "$(count_input_jumps "$fam" nixos-drop)" = 0 ] && ! fw_installed "$fam"; then
+      if apply_drop "$fam"; then
+        log "IPv${fam}: installed nixos-drop to stay fail-closed"
+      else
+        log "IPv${fam}: could not install nixos-drop"
+      fi
+    fi
+    TOUCHED[$fam]=0
+    return 1
+  fi
+
+  if fw_installed "$fam"; then
+    if clear_drop "$fam"; then
+      log "IPv${fam}: previous firewall restored"
+      TOUCHED[$fam]=0
+      return 0
+    fi
+    if [ "$(count_input_jumps "$fam" nixos-drop)" = 0 ]; then
+      apply_drop "$fam" || true
+    fi
+    log "IPv${fam}: previous firewall restored but nixos-drop cleanup failed; kept drop"
+    TOUCHED[$fam]=0
+    return 1
+  fi
+
+  if [ "$(count_input_jumps "$fam" nixos-drop)" = 0 ]; then
+    apply_drop "$fam" || true
+  fi
+  log "IPv${fam}: restored snapshot has no usable nixos-fw; kept nixos-drop fail-closed"
+  TOUCHED[$fam]=0
+  return 1
+}
+
+reload_family() {
+  local fam="$1"
+
+  if ! take_snapshot "$fam"; then
+    log "IPv${fam}: cannot snapshot the current ruleset"
+    return 1
+  fi
+  TOUCHED[$fam]=1
+
+  if ! apply_drop "$fam"; then
+    log "IPv${fam}: cannot install the nixos-drop guard"
+    clear_drop "$fam" || log "IPv${fam}: could not clean up the partial drop guard"
+    TOUCHED[$fam]=0
+    return 1
+  fi
+
+  local rc=0
+  run_extra_stop_commands "$fam"
+  rc=$?
+  if [ "$rc" -ne 0 ]; then
+    log "IPv${fam}: extraStopCommands failed"
+    restore_and_clean "$fam" || true
+    return 1
+  fi
+
+  build_family "$fam"
+  rc=$?
+  if [ "$rc" -ne 0 ]; then
+    log "IPv${fam}: firewall-start failed"
+    restore_and_clean "$fam" || true
+    return 1
+  fi
+
+  if ! fw_installed "$fam"; then
+    log "IPv${fam}: built ruleset has no usable nixos-fw jump/chain"
+    restore_and_clean "$fam" || true
+    return 1
+  fi
+
+  # Only now, after the new nixos-fw is in place, remove the fail-closed guard.
+  if ! clear_drop "$fam"; then
+    log "IPv${fam}: new firewall is up but nixos-drop cleanup failed; rolling back"
+    restore_and_clean "$fam" || true
+    return 1
+  fi
+
+  if [ "$(count_input_jumps "$fam" nixos-fw)" != 1 ] || [ "$(count_input_jumps "$fam" nixos-drop)" != 0 ]; then
+    log "IPv${fam}: post-reload invariant failed"
+    restore_and_clean "$fam" || true
+    return 1
+  fi
+
+  TOUCHED[$fam]=0
+  return 0
+}
+
+cleanup() {
+  local rc=$?
+  trap - EXIT INT TERM HUP
+  local fam
+  for fam in "${FAMILIES[@]}"; do
+    if [ "${TOUCHED[$fam]:-0}" = 1 ]; then
+      restore_and_clean "$fam" || true
+    fi
+  done
+  cleanup_tmp
+  exit "$rc"
+}
+
+if ! tmp=$("$MKTEMP" -d /tmp/firewall-reload.XXXXXX); then
+  log "cannot create a temporary directory"
+  tmp=""
+  exit 1
+fi
+
+trap cleanup EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
+trap 'exit 129' HUP
+
+rc=0
+for fam in "${FAMILIES[@]}"; do
+  reload_family "$fam"
+  fam_rc=$?
+  if [ "$fam_rc" -ne 0 ]; then
+    rc=1
+  fi
+done
+exit "$rc"

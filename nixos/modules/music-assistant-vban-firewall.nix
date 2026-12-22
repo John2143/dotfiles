@@ -7,7 +7,7 @@
 {lib, ...}: {
   networking.firewall.extraCommands = lib.mkAfter ''
     # Music Assistant VBAN Receiver: source-restricted to arch and office.
-    iptables -A nixos-fw -p udp -m udp --dport 6980 -s 192.168.5.76 -j nixos-fw-accept
-    iptables -A nixos-fw -p udp -m udp --dport 6981 -s 192.168.5.209 -j nixos-fw-accept
+    iptables -w -A nixos-fw -p udp -m udp --dport 6980 -s 192.168.5.76 -j nixos-fw-accept
+    iptables -w -A nixos-fw -p udp -m udp --dport 6981 -s 192.168.5.209 -j nixos-fw-accept
   '';
 }
