@@ -44,12 +44,11 @@ What the job trusts, and what to change when rotating anything:
 - Hosts switch to `tarball+https://git.2143.me/John2143/dotfiles/archive/<rev>.tar.gz`, Forgejo's
   archive of the exact commit (the GitHub mirror can lag).
 
-The runner gives the job a curated `PATH`: `nix`, `git`, `curl`, `bash` and coreutils, but **no
-`ssh`, `jq`, `grep` or `python3`**, and its user has no git identity. That is why the job runs the
-script inside `nix shell nixpkgs#openssh`, reads OpenBao with `nix run nixpkgs#jq`, matches with
-bash `case` rather than `grep`, and sets `GIT_AUTHOR_*`/`GIT_COMMITTER_*` for the bump commit.
-Drop the openssh wrapper and every host reports `FAILED (ssh)`, because the script tests the
-connection itself and discards ssh's own message.
+The runner gives the job a curated `PATH` (`runnerCommon.extraPackages` in
+`nixos/github-configuration.nix`). It has `ssh` and `jq` since 2026-12-21, but no `tofu` or
+`python3`, and its user has no git identity, so jobs that commit set `GIT_AUTHOR_*`/`GIT_COMMITTER_*`.
+The workflows still wrap their scripts in `nix shell nixpkgs#…`; on this host `nixpkgs` is pinned in
+`/etc/nix/registry.json` to the revision the system was built from, so those tools do not float.
 
 `REBOOT NEEDED` on every host is the steady state, not a failure: the job switches generations and
 never reboots, so a kernel bump waits for you. The job's own host adds
