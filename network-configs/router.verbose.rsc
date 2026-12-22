@@ -241,7 +241,7 @@ set jetkvm queue=only-hardware-queue
 set pite queue=only-hardware-queue
 set u7-lite queue=only-hardware-queue
 /routing bgp instance
-add as=65001 name=bgp-instance-1 router-id=192.168.5.1 vrf=main
+add as=65001 multipath=4 name=bgp-instance-1 router-id=192.168.5.1 vrf=main
 /routing bgp template
 set default afi=ip,ipv6 as=65001 name=default
 /snmp community
