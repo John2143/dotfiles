@@ -1,4 +1,4 @@
-# 2026-12-19 19:06:10 by RouterOS 7.24.5
+# 2026-12-22 01:23:42 by RouterOS 7.24.5
 # software id = 7RHC-3MMG
 #
 # model = RB5009UPr+S+
@@ -460,12 +460,6 @@ add address=192.168.5.209 client-id=1:c4:3d:1a:f3:e:76 comment=\
     "office k3s node (static)" mac-address=C4:3D:1A:F3:0E:76 server=dchp1
 add address=192.168.5.68 client-id=1:bc:24:11:19:22:f9 comment=\
     "big k3s node (static)" mac-address=BC:24:11:19:22:F9 server=dchp1
-add address=192.168.5.40 comment=np1 mac-address=BC:24:11:00:00:40 server=\
-    dchp1
-add address=192.168.5.41 comment=np2 mac-address=BC:24:11:00:00:41 server=\
-    dchp1
-add address=192.168.5.42 comment=np3 mac-address=BC:24:11:00:00:42 server=\
-    dchp1
 add address=192.168.5.50 comment=plat-home mac-address=BC:24:11:00:00:50 \
     server=dchp1
 /ip dhcp-server network
@@ -483,15 +477,12 @@ add address=192.168.5.175 comment=nas list=k8s-nodes
 add address=192.168.5.68 comment=big list=k8s-nodes
 add address=192.168.5.9 comment=pite list=k8s-nodes
 add address=192.168.5.209 comment=office list=k8s-nodes
-add address=192.168.5.40 comment=np1 list=k8s-nodes
-add address=192.168.5.41 comment=np2 list=k8s-nodes
-add address=192.168.5.42 comment=np3 list=k8s-nodes
 add address=108.56.153.222 comment="WAN IPv4, kept by script lan-hairpin" \
     list=wan-public
-add address=107.20.245.223 comment=reolink.com list=reolink-update
-add address=34.194.118.148 comment=reolink.com list=reolink-update
-add address=104.18.25.250 comment=apis.reolink.com list=reolink-update
+add address=54.157.60.254 comment=reolink.com list=reolink-update
+add address=98.86.47.19 comment=reolink.com list=reolink-update
 add address=104.18.24.250 comment=apis.reolink.com list=reolink-update
+add address=104.18.25.250 comment=apis.reolink.com list=reolink-update
 add address=104.18.31.228 comment=home-cdn.reolink.us list=reolink-update
 add address=104.18.30.228 comment=home-cdn.reolink.us list=reolink-update
 /ip firewall filter
@@ -701,15 +692,11 @@ add action=masquerade chain=srcnat comment="juush: home -> platform mongodb" \
 add disabled=no dst-address=192.168.1.0/24 gateway=bridge routing-table=main
 add blackhole comment="fail-closed: MetalLB v4 pool (unannounced VIPs drop)" \
     distance=250 dst-address=192.168.6.0/24
-add blackhole comment="fail-closed: reserved nonprod v4 pool" distance=250 \
-    dst-address=192.168.7.0/24
 add comment="juush: platform peers" dst-address=10.97.0.0/24 gateway=\
     wg-platform
 /ipv6 route
 add blackhole comment="fail-closed: MetalLB v6 pool (unannounced VIPs drop)" \
     distance=250 dst-address=fd00:6::/64
-add blackhole comment="fail-closed: reserved nonprod v6 pool" distance=250 \
-    dst-address=fd00:7::/64
 add blackhole comment=\
     "fail-closed: CR1000B-routed /60 (unassigned /64s drop)" distance=250 \
     dst-address=2600:4040:25fc:8df0::/60
@@ -881,12 +868,6 @@ add chain=metallb-in comment="k3s API VIP" rule=\
     "if (dst == 192.168.5.10/32) { accept }"
 add chain=metallb-in comment="metallb service /128s" rule=\
     "if (dst in fd00:6::/64 && dst-len == 128) { accept }"
-add chain=metallb-in comment="nonprod service /32s" rule=\
-    "if (dst in 192.168.7.0/24 && dst-len == 32) { accept }"
-add chain=metallb-in comment="nonprod k3s API VIP" rule=\
-    "if (dst == 192.168.7.2/32) { accept }"
-add chain=metallb-in comment="nonprod service /128s" rule=\
-    "if (dst in fd00:7::/64 && dst-len == 128) { accept }"
 add chain=metallb-in comment=\
     "metallb public service /128s (routed 8df1::/64)" rule=\
     "if (dst in 2600:4040:25fc:8df1::/64 && dst-len == 128) { accept }"
