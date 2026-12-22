@@ -99,6 +99,40 @@
     registryAuthFile = config.age.secrets.rots-render-registry.path;
   };
 
+  # edge-tofu's lab connector: a rootless container that dials edge slot s1 over WireGuard,
+  # serves `served-from-home`, relays the edge's log pushes and is the only SSH path to the
+  # slot (10.61.0.1). Its key and wg0.conf live in ~/.local/state/edge-tofu/lab, the script in
+  # the edge-tofu checkout; see that repo's README "The lab connector". john lingers, so this
+  # starts at boot. The unit mirrors what quadlet generates: `--sdnotify=conmon` + Type=notify
+  # so systemd tracks conmon, and pasta stays in this unit's cgroup for as long as it runs.
+  systemd.user.services.edge-lab = {
+    description = "edge-tofu lab connector (WireGuard to edge slot s1)";
+    unitConfig.ConditionUser = "john";
+    wantedBy = ["default.target"];
+    # `/run/wrappers` for newuidmap and newgidmap, which rootless podman needs setuid.
+    path = ["/run/wrappers" config.virtualisation.podman.package];
+    serviceConfig = {
+      Type = "notify";
+      NotifyAccess = "all";
+      Delegate = true;
+      KillMode = "mixed";
+      ExecStart = lib.concatStringsSep " " [
+        "${config.virtualisation.podman.package}/bin/podman run"
+        "--name edge-lab --replace --rm --cgroups=split --sdnotify=conmon -d"
+        "--cap-add NET_ADMIN --device /dev/net/tun"
+        "-v %h/.local/state/edge-tofu/lab:/lab:ro"
+        "-v %h/repos/edge-tofu/lab/run.sh:/opt/run.sh:ro"
+        "docker.io/library/alpine@sha256:f59abe656b692d901e184be3445e084786602108599d2a51d229c0f5a48c71bf"
+        "sh /opt/run.sh"
+      ];
+      ExecStop = "${config.virtualisation.podman.package}/bin/podman rm -v -f -i edge-lab";
+      ExecStopPost = "${config.virtualisation.podman.package}/bin/podman rm -v -f -i edge-lab";
+      Restart = "always";
+      RestartSec = 15;
+      TimeoutStartSec = 120;
+    };
+  };
+
   networking.hostName = "office"; # Define your hostname.
   networking.networkmanager.enable = true; # Easiest to use and most distros use this by default.
   # The Wi-Fi card (Intel 700-series CNVi) is 6 GHz capable, and the XGS serves
