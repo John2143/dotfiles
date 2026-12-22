@@ -12,7 +12,7 @@ platform cluster edges `2.25.220.79` (plat-bos) + `31.132.60.154` (plat-nyc), wr
 | dsstar.us | `@` A → home, `*` CNAME `john2143.com` | ddns (apex only) | `i` CNAME → 2143.me; `chess` LAN zone |
 | balabusta.homes | `@` A + `*` A → home; `@` + `*` AAAA → `8df1::6` | ddns | LAN |
 | poe.sale | `@` A → platform edges (TTL 900, since 2026-12-20), `*` CNAME `john2143.com` | hand | redirector on the platform cluster (cloud-argo `platform/john2143`, HTTP-01); `how.poe.sale`; DNS-01 |
-| poe2.sale | `@` A → platform edges (TTL 900); no `www`, no wildcard. Created 2026-12-20; registrar Porkbun, **DS not yet published** (unsigned at the parent) | hand | redirector on the platform cluster (HTTP-01) |
+| poe2.sale | `@` A → platform edges (TTL 900); no `www`, no wildcard. Created 2026-12-20; registrar Porkbun, DS published 2026-12-21 (key tag 29370, validating) | hand | redirector on the platform cluster (HTTP-01) |
 | 9s.pics | `*` CNAME `2143.me`, **no apex A or NS** | hand | DO cluster (`2143-59s`), HTTP-01 |
 | aross.studio | second account, token `desec-aross-studio-token` | hand | cert-manager only; LAN |
 
