@@ -86,8 +86,10 @@ rename the bad directory aside **within its own parent** (that only locks the
 parent, never the bad ZAP) and recreate it empty (`atticd:atticd`, mode 700); back
 up the DB with SQLite's backup API; then, in one transaction, delete the objects and
 NARs that reference any chunk in that shard, their chunkrefs, and the shard's chunk
-rows, so they become cache misses instead of 500s; start atticd. Its startup GC
-deletes the then-orphaned chunks in other shards.
+rows, so they become cache misses instead of 500s; start atticd. Its startup GC marks
+the then-orphaned chunks in other shards Deleted (state `D`, invisible to attic) but
+removes at most 500 chunk files per run, every 12 h, so the space stays used until
+it is reclaimed by hand (card #958: 2.28 M `D` chunks, ~170 GiB, as of 2026-12-22).
 
 Count by bytes, not objects: on 2026-12-22 shard `de` held 1/256 of the chunks and
 5.5% of the objects, but **89% of the NAR bytes** (490 of 553 GiB), because nearly
