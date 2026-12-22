@@ -182,14 +182,14 @@ in
             # models too so unsigned thinking blocks are never replayed.
             replayUnsignedThinking: false
           models:
-            - id: claude-opus-5-5
-              name: Claude Opus 5.5 (Max subscription)
+            - id: claude-opus-5-6
+              name: Claude Opus 5.6 (Max subscription)
               reasoning: true
               supportsTools: true
               input: [text, image]
               cost: { input: 4, output: 20, cacheRead: 0.2, cacheWrite: 5 }
               contextWindow: 1000000
-              maxTokens: 64000
+              maxTokens: 128000
               thinking:
                 mode: anthropic-adaptive
                 efforts: [low, medium, high, xhigh, max]
@@ -416,8 +416,8 @@ in
             # Costs are left unset on purpose: the numbers belong to the
             # Anthropic price list, not to this file, and omp falls back to the
             # catalog's anthropic entry which already carries them.
-            - id: anthropic/claude-opus-5-5
-              name: Claude Opus 5.5 (Anthropic API key)
+            - id: anthropic/claude-opus-5-6
+              name: Claude Opus 5.6 (Anthropic API key)
               api: openai-completions
               reasoning: true
               supportsTools: true
@@ -576,7 +576,7 @@ in
         # `defaultThinkingLevel` is also "high" today, but the role suffix
         # outranks it, so a later global change or `auto` cannot move it.
         # Fresh sessions only: a resumed session keeps its recorded level.
-        default: litellm/deepseek/deepseek-flash:high
+        default: deepseek/deepseek-flash:high
         # Baseline tier for the bundled generic `task` agent and for any agent
         # whose frontmatter pins `@task`. It does NOT cover agents that pin no
         # model at all — those inherit the parent session's live model, so a
@@ -584,14 +584,14 @@ in
         # `:high` is wire-exact on DeepSeek's low/high/max ladder and outranks
         # the bundled agent's `thinkingLevel: auto`, which would otherwise spend
         # a judge classification on every spawn's turn.
-        task: litellm/deepseek/deepseek-flash:high
+        task: deepseek/deepseek-flash:high
         # Same cheap DeepSeek route as `default`, at the lowest tier its
         # reviewed ladder offers (low/high/max — classes/deepseek.kdl), so
         # `:low` is wire-exact and needs no effort remap. Workloads that take
         # only the role's model (memories, extract, auto-repair) still run at
         # the model default; title generation asks for no reasoning, which OMP
         # sends as this same lowest tier.
-        smol: litellm/deepseek/deepseek-flash:low
+        smol: deepseek/deepseek-flash:low
         # Local tier for titles, skill descriptions, and other background
         # text. The tag comes from nixos/lib/local-model.nix, the same file the
         # frigate-genai pipeline derives its model from, so at most one model is
@@ -606,14 +606,14 @@ in
         # Pinned to Claude's `high` effort. Role suffixes outrank an agent's
         # thinking-level, so agents that need another level (oracle: xhigh)
         # pin their own model selector instead of routing through this role.
-        slow: anthropic/claude-opus-5-5:high
-        advisor: litellm/deepseek/deepseek-flash:low
+        slow: anthropic/claude-opus-5-6:high
+        advisor: deepseek/deepseek-flash:low
         # Image questions (`read <path>?q=<question>`) resolve @vision ->
         # @default -> session model, so without this role image analysis
         # silently runs on the DeepSeek text model. Pin it to a Claude model
         # that advertises input: [text, image] (see models.yml anthropic
         # provider).
-        vision: anthropic/claude-opus-5-5
+        vision: anthropic/claude-opus-5-6
         # Web search is a model-kind role (18.15+; the old providers.webSearch
         # key is auto-migrated here). Parallel tops the independent search
         # boards (Artificial Analysis Search Index, Vals Web Search, Nov 2026)
@@ -623,11 +623,15 @@ in
         # Council agents (omp-council.nix): one role per agent so each owns its fallback chain.
         ${council.modelRolesYaml}
 
+      # Native providers ahead of LiteLLM so bare model ids resolve to them
+      # instead of the proxy's pinned twin (e.g. gemini-4-neon ->
+      # antigravity-cli, claude-* -> anthropic).
       modelProviderOrder:
         - vast-vllm
-        - litellm
         - anthropic
+        - antigravity-cli
         - deepseek
+        - litellm
         - office-vllm
         #- office-ollama       # disabled 2026-05-31
         #- office-ollama-cpu   # disabled 2026-05-31
@@ -650,17 +654,17 @@ in
             - "web/keenable"
             - "web/startpage"
           smol:
-            - "litellm/deepseek/deepseek-flash:low"
+            - "deepseek/deepseek-flash:low"
           default:
-            - "litellm/deepseek/deepseek-flash:high"
+            - "deepseek/deepseek-flash:high"
           slow:
-            - "litellm/anthropic/claude-opus-5-5"
-            - "litellm/deepseek/deepseek-flash:high"
+            - "litellm/anthropic/claude-opus-5-6"
+            - "deepseek/deepseek-flash:high"
           # Same two rungs as `slow`, repeated so an Opus session lands on this
           # chain whichever of the two roles it resolves through.
           vision:
-            - "litellm/anthropic/claude-opus-5-5"
-            - "litellm/deepseek/deepseek-flash:high"
+            - "litellm/anthropic/claude-opus-5-6"
+            - "deepseek/deepseek-flash:high"
           # Only Haiku keeps a per-model key. Opus and Fable have none: a
           # model-selector key outranks every role chain and a suffixless key
           # matches any effort, so an Opus or Fable key would also override the
@@ -669,7 +673,7 @@ in
           # `default`, and oracle carries its own chain in its frontmatter.
           "anthropic/claude-haiku-5-5":
             - "litellm/anthropic/claude-haiku-5-5"
-            - "litellm/deepseek/deepseek-flash:high"
+            - "deepseek/deepseek-flash:high"
           ${council.fallbackChainsYaml}
 
       # Context maintenance — two independent triggers, deliberately tuned
@@ -886,6 +890,12 @@ in
       - Parallelize aggressively. When in doubt between serial execution and delegation, delegate. The cost of a subagent is negligible.
       - Subagents can resolve uncertainty peer-to-peer via IRC rather than blocking on sequential steps.
       </delegation>
+
+      <secretary>
+      - `secretaryctl` (on PATH) is omp-secretary: it tracks every chat in tmux and runs the `prefix u` menu. For fleet-wide questions (which chats need the user, what subagents are running, what is stuck, cancelling or steering another chat's subagents, restarting idle chats) ask the secretary instead of guessing from your own repo: `secretaryctl ask "<question>"`. It blocks until the secretary replies and prints the reply; give the bash tool a long timeout (it waits up to 900 s). To tell every chat a finding, ask it to broadcast: `secretaryctl ask "broadcast to all chats (except <your key>): <finding>"` — the secretary runs `secretaryctl broadcast`, which wakes every idle chat, so make the text a short FYI. Never use it for ordinary coding work.
+      - Control directly from a shell when you already know what you want: `secretaryctl list [--json]` (chat `key` is the `%pane:pid` id), `secretaryctl agents [--json]`, `secretaryctl agent cancel <key> [agent-id|all]`, `secretaryctl agent steer <key> <agent-id|main> <text>`, `secretaryctl agent model <key> <agent-id|main> <model>`, `secretaryctl broadcast [--except <key>] <text>`, `secretaryctl jump <key>`, `secretaryctl next`.
+      - Do not edit `~/.local/state/omp-secretary/` files by hand and do not stop the user's `omp-secretary` service; go through `secretaryctl` or the secretary.
+      </secretary>
 
       <async>
       - Long or independent work goes in the background and comes back as a follow-up turn. Both paths are on by default (`async.enabled`; `bash.autoBackground.enabled` at 60s), so this is a choice about what to wait on, not a flag to remember.

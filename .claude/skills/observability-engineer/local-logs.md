@@ -14,14 +14,12 @@ Verified live on 2026-11-05 with
 | `closet` | 104,978 | home Alloy DaemonSet |
 | `big` | 43,858 | home Alloy DaemonSet |
 | `arch` | 27,931 | home Alloy DaemonSet |
-| `np1` | 2,672 | nonprod Alloy, pushes straight to `192.168.6.24:3100` |
-| `np2` | 2,670 | nonprod Alloy |
-| `np3` | 2,604 | nonprod Alloy |
 
 **Absent: `office` and `pite`.** `office` carries the taints `wifi,seated` and `pite` carries `pi`;
 the home DaemonSet declares neither `nodeSelector` nor `tolerations`, so no Alloy pod is scheduled
 there (`argo/docs/2026-09-22-o11y-retention-and-health-audit.md:113-120`; re-checked against
-`argo/workloads/alloy/values-{prod,nonprod}.yaml`).
+`argo/workloads/alloy/values-prod.yaml`). The nonprod hosts np1-3 were removed from this table
+2026-12-22: nonprod was retired on 2026-12-19.
 
 **For those two nodes there is no Loki data at all — `ssh` is the only source.** The workloads you
 will be asked about and cannot find in Loki: `longhorn-manager`, `longhorn-csi-plugin`,

@@ -7,25 +7,25 @@
   # level of the creator tier and of the validator/judge tier. trust: weight of
   # this model's judge in the report's trust-weighted mean.
   members = [
-    { name = "deepseek-flash";   model = "litellm/deepseek/deepseek-flash"; high = "max";   low = "low"; trust = 1.0; }
+    { name = "deepseek-flash";   model = "deepseek/deepseek-flash";         high = "max";   low = "low"; trust = 1.0; }
     { name = "claude-fable-5-2"; model = "anthropic/claude-fable-5-2";      high = "high";  low = "low"; trust = 1.0; }
-    { name = "claude-opus-5-5";  model = "anthropic/claude-opus-5-5";       high = "xhigh"; low = "low"; trust = 1.0; }
-    { name = "gemini-4-neon";    model = "litellm/gemini/gemini-4-neon";    high = "high";  low = "low"; trust = 1.0; }
+    { name = "claude-opus-5-6";  model = "anthropic/claude-opus-5-6";       high = "xhigh"; low = "low"; trust = 1.0; }
+    { name = "gemini-4-neon";    model = "antigravity-cli/gemini-4-neon";   high = "high";  low = "low"; trust = 1.0; }
   ];
   # Cheap shared workers every council agent may delegate to.
   tasks = {
-    basic    = { model = "litellm/deepseek/deepseek-flash"; level = "low"; };
-    advanced = { model = "litellm/deepseek/deepseek-flash"; level = "high"; };
+    basic    = { model = "deepseek/deepseek-flash";         level = "low"; };
+    advanced = { model = "deepseek/deepseek-flash";         level = "high"; };
     elite    = { model = "anthropic/claude-fable-5-2";      level = "high"; };
   };
   # A manager that dies loses the run, so managers may move to the same model
   # on the proxy's API-key lane. Set fallback = [] to make them quit instead.
   managers = {
-    creator   = { model = "anthropic/claude-opus-5-5"; level = "high"; fallback = ["litellm/anthropic/claude-opus-5-5"]; };
-    validator = { model = "anthropic/claude-opus-5-5"; level = "high"; fallback = ["litellm/anthropic/claude-opus-5-5"]; };
-    judgement = { model = "anthropic/claude-opus-5-5"; level = "high"; fallback = ["litellm/anthropic/claude-opus-5-5"]; };
+    creator   = { model = "anthropic/claude-opus-5-6"; level = "high"; fallback = ["litellm/anthropic/claude-opus-5-6"]; };
+    validator = { model = "anthropic/claude-opus-5-6"; level = "high"; fallback = ["litellm/anthropic/claude-opus-5-6"]; };
+    judgement = { model = "anthropic/claude-opus-5-6"; level = "high"; fallback = ["litellm/anthropic/claude-opus-5-6"]; };
   };
-  prepare = { model = "litellm/deepseek/deepseek-flash"; level = "high"; };
+  prepare = { model = "deepseek/deepseek-flash";         level = "high"; };
   quorum = 2;
   creatorRequestBudget = 1000;
   maxRecursionDepth = 5;

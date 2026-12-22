@@ -41,7 +41,6 @@ workstation).
 | Loki query + push | `http://192.168.6.24:3100` (`fd00:6::24`) | svc `loki-push-lb`; its selector is the **gateway**, so it serves the whole query API despite the name |
 | Mimir query + push | `http://192.168.6.23:8080` (`fd00:6::23`) | svc `mimir-lb`; Prometheus API under `/prometheus/api/v1/…` |
 | Tempo query | — | ClusterIP only; use Grafana, not a LAN call |
-| Tempo OTLP ingest | `192.168.6.27:4317` | svc `tempo-otlp-lb`, gRPC only, for the nonprod cluster |
 | Syslog sink | `192.168.6.25:514/udp` | svc `syslog-lb` → Alloy `:1514` |
 | Stack health check | `http://192.168.6.23:8080/prometheus/api/v1/query?query=count%20by%20(job)(up)` | Mimir; every scrape job with its current target count |
 
