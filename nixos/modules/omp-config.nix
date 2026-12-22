@@ -887,6 +887,12 @@ in
       - Subagents can resolve uncertainty peer-to-peer via IRC rather than blocking on sequential steps.
       </delegation>
 
+      <secretary>
+      - `secretaryctl` (on PATH) is omp-secretary: it tracks every chat in tmux and runs the `prefix u` menu. For fleet-wide questions (which chats need the user, what subagents are running, what is stuck, cancelling or steering another chat's subagents, restarting idle chats) ask the secretary instead of guessing from your own repo: `secretaryctl ask "<question>"`. It blocks until the secretary replies and prints the reply; give the bash tool a long timeout (it waits up to 900 s). Never use it for ordinary coding work.
+      - Control directly from a shell when you already know what you want: `secretaryctl list [--json]` (chat `key` is the `%pane:pid` id), `secretaryctl agents [--json]`, `secretaryctl agent cancel <key> [agent-id|all]`, `secretaryctl agent steer <key> <agent-id|main> <text>`, `secretaryctl agent model <key> <agent-id|main> <model>`, `secretaryctl jump <key>`, `secretaryctl next`.
+      - Do not edit `~/.local/state/omp-secretary/` files by hand and do not stop the user's `omp-secretary` service; go through `secretaryctl` or the secretary.
+      </secretary>
+
       <async>
       - Long or independent work goes in the background and comes back as a follow-up turn. Both paths are on by default (`async.enabled`; `bash.autoBackground.enabled` at 60s), so this is a choice about what to wait on, not a flag to remember.
         - `bash` with `async: true` returns a job id immediately; `timeout: 0` removes the deadline. Non-pty commands still running after 60s background themselves anyway.
