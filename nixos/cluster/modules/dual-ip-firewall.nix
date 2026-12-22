@@ -49,61 +49,61 @@
       # On Hetzner, floating IP traffic arrives on the primary interface (not a secondary IP).
       # On clouds with true dual-IP (AWS, DO), FLOATING_IN handles the secondary IP.
       # All service ports allowed here so FIP -> primary IP works transparently.
-      iptables -N PRIMARY_IN 2>/dev/null || iptables -F PRIMARY_IN
+      iptables -w -N PRIMARY_IN 2>/dev/null || iptables -w -F PRIMARY_IN
 
-      iptables -A PRIMARY_IN -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT
-      iptables -A PRIMARY_IN -i lo -j ACCEPT
-      iptables -A PRIMARY_IN -i tailscale0 -j ACCEPT
-      iptables -A PRIMARY_IN -p tcp --dport 22 -j ACCEPT
+      iptables -w -A PRIMARY_IN -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT
+      iptables -w -A PRIMARY_IN -i lo -j ACCEPT
+      iptables -w -A PRIMARY_IN -i tailscale0 -j ACCEPT
+      iptables -w -A PRIMARY_IN -p tcp --dport 22 -j ACCEPT
 
       # Service ports (arrive via FIP on primary interface on Hetzner)
-      iptables -A PRIMARY_IN -p tcp --dport 80 -j ACCEPT
-      iptables -A PRIMARY_IN -p tcp --dport 443 -j ACCEPT
-      iptables -A PRIMARY_IN -p udp --dport 53 -j ACCEPT
-      iptables -A PRIMARY_IN -p tcp --dport 53 -j ACCEPT
-      iptables -A PRIMARY_IN -p udp --dport 3478 -j ACCEPT
-      iptables -A PRIMARY_IN -p tcp --dport 8080 -j ACCEPT
+      iptables -w -A PRIMARY_IN -p tcp --dport 80 -j ACCEPT
+      iptables -w -A PRIMARY_IN -p tcp --dport 443 -j ACCEPT
+      iptables -w -A PRIMARY_IN -p udp --dport 53 -j ACCEPT
+      iptables -w -A PRIMARY_IN -p tcp --dport 53 -j ACCEPT
+      iptables -w -A PRIMARY_IN -p udp --dport 3478 -j ACCEPT
+      iptables -w -A PRIMARY_IN -p tcp --dport 8080 -j ACCEPT
 
-      iptables -A PRIMARY_IN -j DROP
+      iptables -w -A PRIMARY_IN -j DROP
 
-      iptables -D INPUT -d "$PRIMARY_IP" -j PRIMARY_IN 2>/dev/null || true
-      iptables -I INPUT -d "$PRIMARY_IP" -j PRIMARY_IN
+      iptables -w -D INPUT -d "$PRIMARY_IP" -j PRIMARY_IN 2>/dev/null || true
+      iptables -w -I INPUT -d "$PRIMARY_IP" -j PRIMARY_IN
 
       # ── Floating IP chain (only if dual-IP) ──
       if [ -n "$FLOATING_IP" ]; then
-        iptables -N FLOATING_IN 2>/dev/null || iptables -F FLOATING_IN
+        iptables -w -N FLOATING_IN 2>/dev/null || iptables -w -F FLOATING_IN
 
-        iptables -A FLOATING_IN -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT
-        iptables -A FLOATING_IN -i lo -j ACCEPT
-        iptables -A FLOATING_IN -i tailscale0 -j ACCEPT
+        iptables -w -A FLOATING_IN -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT
+        iptables -w -A FLOATING_IN -i lo -j ACCEPT
+        iptables -w -A FLOATING_IN -i tailscale0 -j ACCEPT
 
         # SSH (management)
-        iptables -A FLOATING_IN -p tcp --dport 22 -j ACCEPT
+        iptables -w -A FLOATING_IN -p tcp --dport 22 -j ACCEPT
 
 
         # HTTP/HTTPS (k3s ingress via Traefik)
-        iptables -A FLOATING_IN -p tcp --dport 80  -j ACCEPT
-        iptables -A FLOATING_IN -p tcp --dport 443 -j ACCEPT
+        iptables -w -A FLOATING_IN -p tcp --dport 80  -j ACCEPT
+        iptables -w -A FLOATING_IN -p tcp --dport 443 -j ACCEPT
 
         # ── Service ports (6443 closed — API access via Tailscale now) ──
         # DNS (k8gb GSLB — authoritative for *.9s.pics)
-        iptables -A FLOATING_IN -p udp --dport 53 -j ACCEPT
-        iptables -A FLOATING_IN -p tcp --dport 53 -j ACCEPT
+        iptables -w -A FLOATING_IN -p udp --dport 53 -j ACCEPT
+        iptables -w -A FLOATING_IN -p tcp --dport 53 -j ACCEPT
 
 
         # Game servers / DERP / TeamSpeak
-        iptables -A FLOATING_IN -p udp --dport 3478  -j ACCEPT  # STUN/DERP
-        iptables -A FLOATING_IN -p udp --dport 9987  -j ACCEPT  # TeamSpeak voice
-        iptables -A FLOATING_IN -p tcp --dport 30033 -j ACCEPT  # TeamSpeak file
-        iptables -A FLOATING_IN -p tcp --dport 8080  -j ACCEPT  # DERP/other
+        iptables -w -A FLOATING_IN -p udp --dport 3478  -j ACCEPT  # STUN/DERP
+        iptables -w -A FLOATING_IN -p udp --dport 9987  -j ACCEPT  # TeamSpeak voice
+        iptables -w -A FLOATING_IN -p tcp --dport 30033 -j ACCEPT  # TeamSpeak file
+        iptables -w -A FLOATING_IN -p tcp --dport 8080  -j ACCEPT  # DERP/other
 
         # SYN rate limiting for HTTP/HTTPS on floating IP
-        iptables -A FLOATING_IN -p tcp --dport 80  --syn -m limit --limit 100/s --limit-burst 200 -j ACCEPT
-        iptables -A FLOATING_IN -p tcp --dport 443 --syn -m limit --limit 100/s --limit-burst 200 -j ACCEPT
+        iptables -w -A FLOATING_IN -p tcp --dport 80  --syn -m limit --limit 100/s --limit-burst 200 -j ACCEPT
+        iptables -w -A FLOATING_IN -p tcp --dport 443 --syn -m limit --limit 100/s --limit-burst 200 -j ACCEPT
 
-        iptables -A FLOATING_IN -j DROP
-        iptables -D INPUT -d "$FLOATING_IP" -j FLOATING_IN 2>/dev/null || true
-        iptables -I INPUT -d "$FLOATING_IP" -j FLOATING_IN
+        iptables -w -A FLOATING_IN -j DROP
+        iptables -w -D INPUT -d "$FLOATING_IP" -j FLOATING_IN 2>/dev/null || true
+        iptables -w -I INPUT -d "$FLOATING_IP" -j FLOATING_IN
       fi
 
       echo "Split-IP firewall applied."

@@ -1,0 +1,73 @@
+log() { printf 'firewall-stop: %s\n' "$*" >&2; }
+
+# Stop one address family independently. Every cleanup step runs even if an
+# earlier one fails, so one stuck rule cannot leave the other jump published.
+stop_family() {
+  local fam="$1" bin rc=0
+  bin=$(bin_for "$fam") || return 1
+
+  # Remove the fail-closed guard first; nixos-fw keeps enforcing until its own
+  # jump is removed below. Deletion loops clear duplicate jumps too.
+  while command "$bin" -w -D INPUT -j nixos-drop 2>/dev/null; do :; done
+  if [ "$(count_input_jumps "$fam" nixos-drop)" != 0 ]; then
+    log "IPv${fam}: nixos-drop jump still present"
+    rc=1
+  fi
+  command "$bin" -w -F nixos-drop 2>/dev/null || true
+  command "$bin" -w -X nixos-drop 2>/dev/null || true
+  if command "$bin" -w -S nixos-drop >/dev/null 2>&1; then
+    log "IPv${fam}: nixos-drop chain still present"
+    rc=1
+  fi
+
+  while command "$bin" -w -D INPUT -j nixos-fw 2>/dev/null; do :; done
+  if [ "$(count_input_jumps "$fam" nixos-fw)" != 0 ]; then
+    log "IPv${fam}: nixos-fw jump still present"
+    rc=1
+  fi
+
+  while command "$bin" -w -t mangle -D PREROUTING -j nixos-fw-rpfilter 2>/dev/null; do :; done
+  if [ "$(count_mangle_prerouting_jumps "$fam" nixos-fw-rpfilter)" != 0 ]; then
+    log "IPv${fam}: nixos-fw-rpfilter jump still present"
+    rc=1
+  fi
+
+  run_extra_stop_commands "$fam"
+  extra_rc=$?
+  if [ "$extra_rc" -ne 0 ]; then
+    log "IPv${fam}: extraStopCommands failed"
+    rc=1
+  fi
+  return "$rc"
+}
+
+cleanup() {
+  local rc=$?
+  trap - EXIT INT TERM HUP
+  local fam
+  for fam in "${FAMILIES[@]}"; do
+    if [ "${TOUCHED[$fam]:-0}" = 1 ]; then
+      stop_family "$fam" || true
+    fi
+  done
+  cleanup_tmp
+  exit "$rc"
+}
+
+trap cleanup EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
+trap 'exit 129' HUP
+
+rc=0
+for fam in "${FAMILIES[@]}"; do
+  TOUCHED[$fam]=1
+  stop_family "$fam"
+  fam_rc=$?
+  if [ "$fam_rc" -eq 0 ]; then
+    TOUCHED[$fam]=0
+  else
+    rc=1
+  fi
+done
+exit "$rc"

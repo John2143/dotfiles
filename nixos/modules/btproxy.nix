@@ -82,7 +82,7 @@ let
   # Same shape as matter-server on big: allow only cluster sources, so the
   # proxy API is not reachable from the LAN.
   firewallRules = lib.concatMapStrings (src: ''
-    iptables -A nixos-fw -p tcp -m tcp --dport ${toString cfg.port} -s ${src} -j nixos-fw-accept
+    iptables -w -A nixos-fw -p tcp -m tcp --dport ${toString cfg.port} -s ${src} -j nixos-fw-accept
   '') cfg.allowedSources;
 in {
   options.services.btproxy = {

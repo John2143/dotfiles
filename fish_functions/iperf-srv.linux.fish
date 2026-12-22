@@ -28,11 +28,11 @@ while test $i -le (count $argv)
 end
 
 # Insert firewall rule (silently skip if already present)
-sudo iptables -C nixos-fw -p tcp --dport $port -j nixos-fw-accept 2>/dev/null
+sudo iptables -w -C nixos-fw -p tcp --dport $port -j nixos-fw-accept 2>/dev/null
 set -l had_rule $status
 
 if test $had_rule -ne 0
-	sudo iptables -I nixos-fw -p tcp --dport $port -j nixos-fw-accept
+	sudo iptables -w -I nixos-fw -p tcp --dport $port -j nixos-fw-accept
 	echo "iperf-srv: opened port $port in firewall"
 else
 	echo "iperf-srv: port $port already open in firewall"
@@ -43,7 +43,7 @@ nix run nixpkgs#iperf3 -- -s -p $port $iperf_argv
 set -l iperf_exit $status
 
 if test $had_rule -ne 0
-	sudo iptables -D nixos-fw -p tcp --dport $port -j nixos-fw-accept 2>/dev/null
+	sudo iptables -w -D nixos-fw -p tcp --dport $port -j nixos-fw-accept 2>/dev/null
 	echo "iperf-srv: closed port $port in firewall"
 end
 

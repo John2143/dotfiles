@@ -1,0 +1,12 @@
+log() { printf 'firewall-start: %s\n' "$*" >&2; }
+
+rc=0
+for fam in "${FAMILIES[@]}"; do
+  build_family "$fam"
+  fam_rc=$?
+  if [ "$fam_rc" -ne 0 ]; then
+    log "IPv${fam}: failed to build firewall"
+    rc=1
+  fi
+done
+exit "$rc"

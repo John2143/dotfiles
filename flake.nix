@@ -140,6 +140,7 @@
             agenix.nixosModules.default
             ./nixos/modules/crash-capture.nix
             ./nixos/modules/ipv6-pmtu-guard.nix
+            ./nixos/modules/firewall-reload-safety.nix
             ./nixos/modules/swap-tuning.nix
             {
               system.configurationRevision = inputs.self.rev or inputs.self.dirtyRev or null;
@@ -206,6 +207,7 @@
           ./nixos/platform/base.nix
           ./nixos/platform/wg-plat.nix
           ./nixos/platform/k3s.nix
+          ./nixos/modules/firewall-reload-safety.nix
           ./nixos/platform/wg-home.nix
           ./nixos/platform/gvisor.nix
           ./nixos/platform/edge.nix
@@ -567,6 +569,7 @@
             agenix.nixosModules.default
             ./nixos/shared-cli-configuration.nix
             ./nixos/modules/user-john.nix
+            ./nixos/modules/firewall-reload-safety.nix
             ({modulesPath, ...}: {
               imports = [
                 (modulesPath + "/installer/cd-dvd/installation-cd-minimal.nix")

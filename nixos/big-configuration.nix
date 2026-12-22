@@ -214,15 +214,15 @@
   # the final reject rule, so -A nixos-fw ... -j nixos-fw-accept lands before the
   # drop (extraInputRules is nftables-backend-only and would be silently ignored).
   networking.firewall.extraCommands = ''
-    iptables -A nixos-fw -p tcp -m tcp --dport 5580 -s 10.42.0.0/16 -j nixos-fw-accept
-    iptables -A nixos-fw -p tcp -m tcp --dport 5580 -s 192.168.5.9 -j nixos-fw-accept
-    iptables -A nixos-fw -p tcp -m tcp --dport 5580 -s 192.168.5.36 -j nixos-fw-accept
-    iptables -A nixos-fw -p tcp -m tcp --dport 5580 -s 192.168.5.68 -j nixos-fw-accept
-    iptables -A nixos-fw -p tcp -m tcp --dport 5580 -s 192.168.5.76 -j nixos-fw-accept
-    iptables -A nixos-fw -p tcp -m tcp --dport 5580 -s 192.168.5.175 -j nixos-fw-accept
-    iptables -A nixos-fw -p tcp -m tcp --dport 5580 -s 192.168.5.209 -j nixos-fw-accept
-    ip6tables -A nixos-fw -p tcp -m tcp --dport 5580 -s fd42:42:42::/48 -j nixos-fw-accept
-    ip6tables -A nixos-fw -p tcp -m tcp --dport 5580 -s fd00:1::36 -j nixos-fw-accept
+    iptables -w -A nixos-fw -p tcp -m tcp --dport 5580 -s 10.42.0.0/16 -j nixos-fw-accept
+    iptables -w -A nixos-fw -p tcp -m tcp --dport 5580 -s 192.168.5.9 -j nixos-fw-accept
+    iptables -w -A nixos-fw -p tcp -m tcp --dport 5580 -s 192.168.5.36 -j nixos-fw-accept
+    iptables -w -A nixos-fw -p tcp -m tcp --dport 5580 -s 192.168.5.68 -j nixos-fw-accept
+    iptables -w -A nixos-fw -p tcp -m tcp --dport 5580 -s 192.168.5.76 -j nixos-fw-accept
+    iptables -w -A nixos-fw -p tcp -m tcp --dport 5580 -s 192.168.5.175 -j nixos-fw-accept
+    iptables -w -A nixos-fw -p tcp -m tcp --dport 5580 -s 192.168.5.209 -j nixos-fw-accept
+    ip6tables -w -A nixos-fw -p tcp -m tcp --dport 5580 -s fd42:42:42::/48 -j nixos-fw-accept
+    ip6tables -w -A nixos-fw -p tcp -m tcp --dport 5580 -s fd00:1::36 -j nixos-fw-accept
   '';
 
   system.stateVersion = "26.05";

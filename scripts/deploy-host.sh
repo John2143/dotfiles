@@ -223,23 +223,26 @@ if [ "$skip" = 0 ]; then
       [ "$now" = "$STORE_PATH" ] || rollback "activation incomplete (current is $(label "$now"))"
     fi
 
-    # --- 7. firewall: exactly one nixos-fw jump per family ---------------------
+    # --- 7. firewall: one nixos-fw jump, no nixos-drop jump, per family --------
     # 2026-12-20 plat-bos: a reload left nixos-fw twice in INPUT and a stale chain
-    # refused the wg-home Mongo ports.
+    # refused the wg-home Mongo ports. 2026-12-13 office (#62): a reload left
+    # IPv4 with nixos-drop and no nixos-fw. Check both edges of the invariant.
     fwcount() {
       local n=0 l
-      while IFS= read -r l; do [ "$l" = "-A INPUT -j nixos-fw" ] && n=$((n + 1)); done \
+      while IFS= read -r l; do [ "$l" = "-A INPUT -j $2" ] && n=$((n + 1)); done \
         < <(on "$SUDO /run/current-system/sw/bin/$1 -S INPUT" 2>/dev/null)
       echo "$n"
     }
     if on "systemctl is-active --quiet firewall.service" 2>/dev/null; then
-      v4=$(fwcount iptables); v6=$(fwcount ip6tables)
-      if [ "$v4" != 1 ] || [ "$v6" != 1 ]; then
-        log "firewall: v4=$v4 v6=$v6 INPUT jumps; restarting firewall.service"
+      v4=$(fwcount iptables nixos-fw); v4d=$(fwcount iptables nixos-drop)
+      v6=$(fwcount ip6tables nixos-fw); v6d=$(fwcount ip6tables nixos-drop)
+      if [ "$v4" != 1 ] || [ "$v4d" != 0 ] || [ "$v6" != 1 ] || [ "$v6d" != 0 ]; then
+        log "firewall: v4=$v4(drop=$v4d) v6=$v6(drop=$v6d); restarting firewall.service"
         on "$SUDO systemctl restart firewall.service"
-        v4=$(fwcount iptables); v6=$(fwcount ip6tables)
-        if [ "$v4" != 1 ] || [ "$v6" != 1 ]; then
-          rollback "firewall: v4=$v4 v6=$v6 INPUT jumps"
+        v4=$(fwcount iptables nixos-fw); v4d=$(fwcount iptables nixos-drop)
+        v6=$(fwcount ip6tables nixos-fw); v6d=$(fwcount ip6tables nixos-drop)
+        if [ "$v4" != 1 ] || [ "$v4d" != 0 ] || [ "$v6" != 1 ] || [ "$v6d" != 0 ]; then
+          rollback "firewall: v4=$v4(drop=$v4d) v6=$v6(drop=$v6d)"
         fi
         addnote "firewall reloaded"
       fi
