@@ -131,7 +131,7 @@ in {
   #   push:  make-token --sub fleet-push --validity 2y --pull 2143nix --push 2143nix
   #   admin: make-token --sub nas-admin  --validity 2y --pull 2143nix --create-cache 2143nix --configure-cache 2143nix --configure-cache-retention 2143nix
   #   nixos/cluster hetzner/attic-token.age: --sub hetzner-nodes --validity 2y --pull 2143nix --push 2143nix
-  # Minted ROTATION_DATE; all three expire two years later.
+  # Minted 2026-12-21; all three expire two years later.
   # Admin token: only nas uses it (attic-cache-bootstrap); office+arch can re-encrypt.
   "attic-admin-token.age".publicKeys = [office arch nas];
   # Push token: pull+push on 2143nix. Read by nix (netrc, root 0400), the root
