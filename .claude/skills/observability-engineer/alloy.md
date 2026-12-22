@@ -79,10 +79,8 @@ re-ships from the current tail.
 
 ## Adding a source or a job
 
-For the home cluster, edit `configMap.content`. For the nonprod cluster, the standalone Alloy on
-`np1`-`np3` writes to `192.168.6.24:3100` directly (`workloads/alloy/values-nonprod.yaml:50`) —
-which is why those three hosts appear in `{job="node-journal"}` without being part of the home
-DaemonSet's pod count.
+Edit `configMap.content`. (Until 2026-12-19 the nonprod hosts `np1`-`np3` also pushed to Loki
+directly; nonprod is retired and they no longer exist.)
 
 Never add a `cluster` label on a home job; see `mimir.md` for what that did to the series count.
 
