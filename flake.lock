@@ -650,11 +650,11 @@
         ]
       },
       "locked": {
-        "lastModified": 1797926516,
-        "narHash": "sha256-S3MpiA4Q82tjgCummuuA4xSnteZzVifUg8t2DTd5WXk=",
+        "lastModified": 1797932257,
+        "narHash": "sha256-Gi61y6Z/kDlm3Tn3n4Lw3sCaZ3IIgBgHjO50vP1xZ58=",
         "ref": "refs/heads/main",
-        "rev": "b24010ef1320b74b4fb9e16ff84cf71c762ab472",
-        "revCount": 46,
+        "rev": "46d83f7fbf602846d5b9f687cf131df90fe328a4",
+        "revCount": 49,
         "type": "git",
         "url": "https://git.2143.me/John2143/omp-secretary"
       },

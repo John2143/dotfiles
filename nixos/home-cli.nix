@@ -75,6 +75,9 @@ in {
   programs.omp-secretary = {
     enable = true;
     ntfyUrlFile = "/run/agenix/ntfy-topic-url";
+    # It can act on every chat, so it gets a strong model: on DeepSeek Flash it
+    # closed 39 chats when asked to tidy up.
+    secretary.model = "anthropic/claude-opus-5-6:high";
   };
 
   _module.args.pkgs-stable = import inputs.nixpkgs-stable {
