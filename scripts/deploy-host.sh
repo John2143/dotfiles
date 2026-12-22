@@ -61,7 +61,8 @@ addnote() { note="${note:+$note; }$1"; }
 # --- 1. deadman lock ---------------------------------------------------------
 # A locked host returned itself to an older generation after a failed boot or
 # switch. Never move it until an operator runs `sudo deadman unlock` on it.
-lockmsg=$(on "cat /var/lib/deadman/locked" 2>/dev/null); rc=$?
+# Only the remote side is silenced: ssh's own error must reach run.log.
+lockmsg=$(on "cat /var/lib/deadman/locked 2>/dev/null"); rc=$?
 [ "$rc" = 255 ] && finish "FAILED (ssh)"
 [ "$rc" = 0 ] && finish "LOCKED (deadman: ${lockmsg%%$'\n'*})"
 DEADMAN=0
@@ -74,7 +75,7 @@ mode=switch
 # GPU hosts: if the loaded nvidia module differs from the target driver, stage with
 # `boot` instead of `switch` (new NVIDIA userspace on an old module breaks NVML).
 # ssh exits 255 on connection failure; `cat` exits 1 when no nvidia module is loaded.
-loaded=$(on "cat /sys/module/nvidia/version" 2>/dev/null); rc=$?
+loaded=$(on "cat /sys/module/nvidia/version 2>/dev/null"); rc=$?
 [ "$rc" = 255 ] && finish "FAILED (ssh)"
 [ "$rc" = 0 ] || loaded=
 if [ -n "$loaded" ]; then
