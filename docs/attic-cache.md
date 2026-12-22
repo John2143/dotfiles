@@ -55,14 +55,49 @@ first becomes unkillable: `kill -9` leaves it in `R` with the voluntary context-
 counter frozen, because it never returns to a syscall boundary. `zpool status` is
 clean and a scrub finds nothing.
 
-This is an OpenZFS readdir/dentry hang, not atticd and not the DB:
+**Cause (found 2026-12-22, card #919): a damaged ZAP leaf on disk.** The directory's
+ZAP (its name index) has a leaf block that is all zeros. A lookup that hashes into
+that leaf follows `le_next` from chunk 0 back to chunk 0 forever, holding the
+directory's `i_rwsem`; every later `openat(O_CREAT)` in that directory blocks in
+`down_write`. Upstream: [openzfs#18572](https://github.com/openzfs/zfs/issues/18572)
+(open, no fix released; nas runs 2.4.5). The block checksums fine, so scrubs never
+see it. A reboot clears the stuck thread but **not the damage**: it re-wedged
+2026-12-19, -20 and -21, hours after each reboot, whenever atticd touched a name in
+the bad leaf. Earlier reports of the same family:
 [#4105](https://github.com/openzfs/zfs/issues/4105),
 [#11621](https://github.com/openzfs/zfs/issues/11621),
 [#5346](https://github.com/zfsonlinux/zfs/issues/5346),
-[#6918](https://github.com/openzfs/zfs/issues/6918). **Only a reboot clears it.** It
-was in-memory on 2026-11-19 — after the reboot the same directory listed in 97 ms.
-If it survives a reboot, the shard is damaged on disk: wipe that subtree and let the
-post-build hooks re-seed it (the cache is rebuildable).
+[#6918](https://github.com/openzfs/zfs/issues/6918).
+
+**Find the directory while wedged** (all read-only):
+
+- Paths the blocked threads are opening: for each `D` task of atticd with syscall
+  257 in `/proc/<pid>/task/<tid>/syscall`, read the pathname at arg 2 from
+  `/proc/<pid>/mem`. On 2026-12-21 all 78 were under `storage/d/de/`.
+- The spinning holder is in `R` and `/proc/.../stack` is empty; `echo l | sudo tee
+  /proc/sysrq-trigger` puts its backtrace in the kernel log (`zap_leaf_lookup` ←
+  `fzap_lookup` ← `zfs_dirent_lock` ← `zfs_lookup`).
+- Confirm on disk: `sudo zdb -dddd tank/atticd/storage <inode of the dir>` aborts
+  with `VERIFY3U(lh_block_type == ZBT_LEAF) failed (0 == ...)` on a damaged
+  directory and exits 0 on a healthy one. Run it over every shard dir to find others.
+
+**Fix:** reboot; stop `atticd` and `atticd-watchdog.timer` straight after boot;
+rename the bad directory aside **within its own parent** (that only locks the
+parent, never the bad ZAP) and recreate it empty (`atticd:atticd`, mode 700); back
+up the DB with SQLite's backup API; then, in one transaction, delete the objects and
+NARs that reference any chunk in that shard, their chunkrefs, and the shard's chunk
+rows, so they become cache misses instead of 500s; start atticd. Its startup GC
+deletes the then-orphaned chunks in other shards.
+
+Count by bytes, not objects: on 2026-12-22 shard `de` held 1/256 of the chunks and
+5.5% of the objects, but **89% of the NAR bytes** (490 of 553 GiB), because nearly
+every large NAR has a chunk in every shard. Losing any one shard costs most of the
+large paths.
+
+**`storage/d/.quarantine-de-20261222` is that damaged directory. Never read it**
+(`ls`, `find`, `du`, `rm -r` all hang the reading process for good). It goes away
+only when `tank/atticd/storage` is destroyed and recreated. DB backup from before
+the deletion: `/var/lib/atticd-backup-20261222/server.db`.
 
 ### 3. Planner regression (attic#377)
 
@@ -89,9 +124,9 @@ nix store verify --store http://nas:8280/2143nix \
 ```
 
 A NAR that delivers **some** bytes and then stops — `bytes=15898518` of 44,749,560
-with the transfer never terminating — is not corruption but the dentry wedge: a
-`du`/`find`/`ls -R` over `/tank/atticd/storage` wedges ZFS path lookups on `tank`
-(twice on 2026-11-19), every affected atticd thread parks in
+with the transfer never terminating — is not a bad NAR but the directory wedge in
+section 2. A `du`/`find`/`ls -R` that reaches a damaged directory wedges it too
+(twice on 2026-11-19, most likely the same leaf), every affected atticd thread parks in
 `path_openat`, and the chunk stream stalls mid-object while `narinfo` still answers
 in milliseconds. Confirm with the blocked-thread count:
 
