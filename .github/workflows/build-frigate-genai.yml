@@ -7,6 +7,8 @@ name: Build and push frigate-genai images
 # dotfiles-ci-registry; argo scripts/bao-forgejo-ci.sh) through scripts/ci-openbao-read.sh.
 # The push to argo uses the job's OIDC token directly, against the Authorized Integration
 # "dotfiles" (argo scripts/forgejo-ci-integrations.sh).
+# A workflow_dispatch run builds and pushes the images only: update-argo and the smoke tests
+# run on push to master.
 on:
   push:
     branches: [master]
