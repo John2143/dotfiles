@@ -25,7 +25,11 @@
 				compatible = "raspberrypi,firmware-ts";
 				touchscreen-size-x = <800>;
 				touchscreen-size-y = <480>;
+				// Same axis mapping the official vc4-kms-dsi-7inch overlay
+				// applies to the panel's ts@38 node (fragments 10 and 11):
+				// the touch controller reports both axes inverted.
 				touchscreen-inverted-x;
+				touchscreen-inverted-y;
 			};
 		};
 	};

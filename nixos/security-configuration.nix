@@ -17,17 +17,83 @@
     #./modules/ollama.nix
     # inputs.home-manager.nixosModules.default
   ];
-  home-manager.users."john" = import ./home.nix;
+  home-manager.users."john" = import ./home-remote.nix;
   services.getty.autologinUser = "john";
 
-  # Skip tuigreet on this kiosk-ish panel: greetd starts Hyprland directly as
-  # john. If Hyprland exits, greetd falls back to the tuigreet default_session.
-  # The session still runs through greetd's PAM session setup; autologin
-  # bypasses the password prompt, so gnome-keyring's login keyring stays locked
-  # until something unlocks it (fine for the panel; no keyring clients here).
-  services.greetd.settings.initial_session = {
-    command = lib.getExe' config.programs.hyprland.package "start-hyprland";
+  # term has no desktop stack: the shared module's Hyprland/keyring/portal/
+  # agents are gated off here (arch/office/secu keep them).
+  custom.desktop.enable = false;
+
+  # greetd → cage → one Chromium window with two tabs (OctoPrint, Home
+  # Assistant). The tab strip stays visible as the touch switcher.
+  services.term-kiosk = {
+    enable = true;
     user = "john";
+    urls = [
+      "http://127.0.0.1:5000"
+      "https://home.ts.2143.me/"
+    ];
+  };
+
+  # OctoPrint runs on term (the printer is USB-attached) and is reachable only
+  # over loopback. Login is zero-touch: autologinLocal lets Chromium (from
+  # 127.0.0.1) become john, firstRun=false skips the setup wizard, and the
+  # admin user is created on first start by the preStart hook below.
+  services.octoprint = {
+    enable = true;
+    host = "127.0.0.1";
+    port = 5000;
+    extraConfig = {
+      server.firstRun = false;
+      accessControl = {
+        autologinLocal = true;
+        autologinAs = "john";
+        autologinHeadsupAcknowledged = true;
+      };
+      printerConnection = {
+        autoconnect = true;
+        preferred = {
+          connector = "serial";
+          parameters = {
+            port = "/dev/ttyACM0";
+            baudrate = 115200;
+          };
+        };
+      };
+    };
+  };
+
+  # pytest-check 3.1.0's test_long_locals_follow_verbosity asserts the string
+  # "99" is absent from pytest output; on aarch64 the python interpreter's
+  # store path hash contains "99" (…hiz99inc…), so the test fails there for
+  # reasons unrelated to the package. nixpkgs already disables it on Darwin.
+  # Disable it here (via the global python package extension hook) so the
+  # OctoPrint closure can build for term.
+  nixpkgs.overlays = [
+    (final: prev: {
+      pythonPackagesExtensions = prev.pythonPackagesExtensions ++ [
+        (pyFinal: pyPrev: {
+          pytest-check = pyPrev.pytest-check.overridePythonAttrs (old: {
+            disabledTests = (old.disabledTests or []) ++ ["test_long_locals_follow_verbosity"];
+          });
+        })
+      ];
+    })
+  ];
+
+  systemd.services.octoprint = {
+    serviceConfig.Restart = "on-failure";
+    # lib.mkAfter: append after the module's own preStart (which copies
+    # config.yaml into the state dir). Without users.yaml OctoPrint's
+    # autologin has no user to log in as, so create john once with a random
+    # password; the password is never used because autologin always applies.
+    preStart = lib.mkAfter ''
+      base=${config.services.octoprint.stateDir}
+      if [ ! -f "$base/users.yaml" ]; then
+        pw="$(od -An -N16 -tx1 /dev/urandom | tr -d ' \n')"
+        ${pkgs.octoprint.python.withPackages (ps: [ ps.octoprint ])}/bin/octoprint --basedir "$base" user add john --password "$pw" --admin
+      fi
+    '';
   };
 
   # term's DSI panel is the only display, so the per-host subpixel order is

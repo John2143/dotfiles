@@ -410,7 +410,7 @@
           ./nixos/shared-cli-configuration.nix
           ./nixos/shared-configuration.nix
           ./nixos/security-configuration.nix
-          ./nixos/modules/greetd-login.nix
+          ./nixos/modules/term-kiosk.nix
           ./nixos/tailscale.nix
 
           ./nixos/modules/attic.nix
