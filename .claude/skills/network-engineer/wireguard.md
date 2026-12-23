@@ -1,7 +1,12 @@
-# WireGuard tunnel (`wg-remote`)
+# WireGuard on the router (`wg-remote`, `wg-platform`)
 
-Native RouterOS WireGuard. One peer today: the DigitalOcean cluster. It carries DO → home Postgres,
-Temporal, SeaweedFS S3, Mimir, Loki and Typesense, and home → DO MongoDB.
+The full link map (including the hosts' own interfaces) is in argo `docs/network-edge.md`,
+"WireGuard links". Native RouterOS WireGuard, two interfaces:
+
+- `wg-remote`: one peer, the DigitalOcean cluster. It carries DO → home Postgres, Temporal, SeaweedFS
+  S3, Mimir, Loki and Typesense.
+- `wg-platform`: the platform voters dial in. It carries platform → home SeaweedFS S3, Temporal and
+  Typesense, and home → platform MongoDB.
 
 | Property | Value |
 |---|---|
@@ -53,5 +58,21 @@ Dead keys — any config still pinning them is stale: `lNbjEa…` and `2HeIlsYng
 
 ## Rollback
 
-Removing `wg-remote` cuts DO off from closet Postgres and Temporal and home off from DO MongoDB.
+Removing `wg-remote` cuts DO off from closet Postgres and Temporal. MongoDB lives on the platform
+cluster, on `wg-platform`, which is unaffected.
 Remove in order: forward allows → tunnel deny rule → interface → `LAN` list member.
+
+## `wg-platform` — the platform voters dial in
+
+| Property | Value |
+|---|---|
+| Interface | `wg-platform`, listen **UDP 51822** |
+| Router address | `10.98.0.1/24` |
+| Peer `peer2` | plat-bos, `allowed-address=10.97.0.11/32`, dials in |
+| Peer `peer3` | plat-nyc, `allowed-address=10.97.0.12/32`, dials in |
+| Firewall | input accept UDP 51822 from WAN. The older `wireguard platform access` rule for 51821 is still there and unused: Verizon maps external 51821 to pite, which uses that port for `wg-home`, so the voters were delivered to pite until this moved to 51822 |
+| Forwarding | tunnel ACL: default-deny (`wg: platform deny tunnel traffic not allowed above`), allows `→ .6.31:8333` seaweedfs S3, `→ .6.20:7233` temporal, `→ .6.34:8108` typesense |
+| Home → platform | MongoDB replica set: DNAT of NodePorts 30017-30019 on `10.97.0.11`/`.12` is reached through the masquerade rule `juush: home -> platform mongodb` (`src-address=192.168.0.0/16`, `dst-address=10.97.0.0/24`, out-interface `wg-platform`) |
+
+Check the handshake on the router: `/interface wireguard peers print proplist=comment,current-endpoint-address,last-handshake`
+for `interface=wg-platform`.
