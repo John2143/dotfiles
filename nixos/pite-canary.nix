@@ -108,7 +108,7 @@ in {
     };
   };
 
-  # ── wg-edge — the s1 edge slot's host metrics ─────────────────
+  # ── wg-edge — the s1 edge slot's host metrics, logs and SSH ────
   # pite is s1's WireGuard peer 10.61.0.12 (s1's cloud-config is rendered with
   # --peer <pite pubkey>@10.61.0.12). The slot never dials: its peers carry no
   # Endpoint. pite dials the slot by name and re-resolves it, because a
@@ -130,6 +130,22 @@ in {
     ];
   };
 
+  # s1's Alloy pushes its nginx and coturn logs to 10.61.0.12:3500; the
+  # home Alloy (syslog-lb) forces the job label and stores them in Loki.
+  systemd.services.wg-edge-loki-proxy = {
+    wantedBy = ["multi-user.target"];
+    after = ["network-online.target" "wireguard-wg-edge.service"];
+    wants = ["network-online.target" "wireguard-wg-edge.service"];
+    serviceConfig = {
+      DynamicUser = true;
+      ExecStart = "${pkgs.socat}/bin/socat -d -d TCP-LISTEN:3500,bind=10.61.0.12,fork,reuseaddr TCP:192.168.6.25:3500";
+      Restart = "always";
+      RestartSec = 5;
+      NoNewPrivileges = true;
+      PrivateTmp = true;
+    };
+  };
+
   # ── Firewall — Prometheus + Alertmanager + Blackbox ────────────
   networking.firewall.allowedTCPPorts = [
     9090 # Prometheus
@@ -148,6 +164,7 @@ in {
     51821 # wg-home (home-internal path; no WAN forward)
   ];
   networking.firewall.interfaces.wg-home.allowedTCPPorts = [8080];
+  networking.firewall.interfaces.wg-edge.allowedTCPPorts = [3500];
 
   # ── Prometheus — SERVER mode, 2d retention ─────────────────────
   services.prometheus = {
