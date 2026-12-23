@@ -70,7 +70,7 @@ Remove in order: forward allows → tunnel deny rule → interface → `LAN` lis
 | Router address | `10.98.0.1/24` |
 | Peer `peer2` | plat-bos, `allowed-address=10.97.0.11/32`, dials in |
 | Peer `peer3` | plat-nyc, `allowed-address=10.97.0.12/32`, dials in |
-| Firewall | input accept UDP 51822 from WAN. The older `wireguard platform access` rule for 51821 is still there and unused: Verizon maps external 51821 to pite, which uses that port for `wg-home`, so the voters were delivered to pite until this moved to 51822 |
+| Firewall | input accept UDP 51822 from WAN. The older `wireguard platform access` rule for UDP 51821 was removed 2026-12-23: Verizon maps external 51821 to pite, which uses that port for `wg-home`, so the voters were delivered to pite until this moved to 51822 |
 | Forwarding | tunnel ACL: default-deny (`wg: platform deny tunnel traffic not allowed above`), allows `→ .6.31:8333` seaweedfs S3, `→ .6.20:7233` temporal, `→ .6.34:8108` typesense |
 | Home → platform | MongoDB replica set: DNAT of NodePorts 30017-30019 on `10.97.0.11`/`.12` is reached through the masquerade rule `juush: home -> platform mongodb` (`src-address=192.168.0.0/16`, `dst-address=10.97.0.0/24`, out-interface `wg-platform`) |
 

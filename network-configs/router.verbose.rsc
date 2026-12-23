@@ -1,4 +1,4 @@
-# 2026-12-22 01:23:43 by RouterOS 7.24.5
+# 2026-12-23 02:38:38 by RouterOS 7.24.5
 # software id = 7RHC-3MMG
 #
 # model = RB5009UPr+S+
@@ -241,7 +241,7 @@ set jetkvm queue=only-hardware-queue
 set pite queue=only-hardware-queue
 set u7-lite queue=only-hardware-queue
 /routing bgp instance
-add as=65001 multipath=4 name=bgp-instance-1 router-id=192.168.5.1 vrf=main
+add as=65001 name=bgp-instance-1 router-id=192.168.5.1 vrf=main
 /routing bgp template
 set default afi=ip,ipv6 as=65001 name=default
 /snmp community
@@ -892,17 +892,17 @@ add address=192.168.5.209 comment=office disabled=no dynamic=no list=\
     k8s-nodes
 add address=108.56.153.222 comment="WAN IPv4, kept by script lan-hairpin" \
     disabled=no dynamic=no list=wan-public
-add address=54.157.60.254 comment=reolink.com disabled=no dynamic=no list=\
-    reolink-update
 add address=98.86.47.19 comment=reolink.com disabled=no dynamic=no list=\
     reolink-update
-add address=104.18.24.250 comment=apis.reolink.com disabled=no dynamic=no \
-    list=reolink-update
+add address=100.52.155.64 comment=reolink.com disabled=no dynamic=no list=\
+    reolink-update
 add address=104.18.25.250 comment=apis.reolink.com disabled=no dynamic=no \
     list=reolink-update
-add address=104.18.31.228 comment=home-cdn.reolink.us disabled=no dynamic=no \
+add address=104.18.24.250 comment=apis.reolink.com disabled=no dynamic=no \
     list=reolink-update
 add address=104.18.30.228 comment=home-cdn.reolink.us disabled=no dynamic=no \
+    list=reolink-update
+add address=104.18.31.228 comment=home-cdn.reolink.us disabled=no dynamic=no \
     list=reolink-update
 /ip firewall filter
 add action=accept chain=forward comment="allow inter-subnet routing" \
@@ -927,8 +927,6 @@ add action=drop chain=input comment="no public postgres; log attempts" \
 add action=drop chain=input comment=\
     "bgp: only k8s-nodes (argo docs/node-maintenance.md)" dst-port=179 \
     protocol=tcp src-address-list=!k8s-nodes
-add action=accept chain=input comment="wireguard platform access" dst-port=\
-    51821 in-interface-list=WAN protocol=udp
 add action=accept chain=input comment="wireguard platform access 51822" \
     dst-port=51822 in-interface-list=WAN protocol=udp
 add action=drop chain=input comment="defconf: drop all not coming from LAN" \
