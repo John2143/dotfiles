@@ -1,4 +1,4 @@
-# 2026-12-22 01:23:42 by RouterOS 7.24.5
+# 2026-12-23 02:38:36 by RouterOS 7.24.5
 # software id = 7RHC-3MMG
 #
 # model = RB5009UPr+S+
@@ -43,7 +43,7 @@ add code=23 comment="lan-dns: DHCPv6 DNS = router ULA, not Verizon" name=\
 /ipv6 pool
 add name=ula-addr-pool prefix=fd00:1::/64 prefix-length=128
 /routing bgp instance
-add as=65001 multipath=4 name=bgp-instance-1 router-id=192.168.5.1 vrf=main
+add as=65001 name=bgp-instance-1 router-id=192.168.5.1 vrf=main
 /routing bgp template
 set default afi=ip,ipv6 as=65001
 /snmp community
@@ -479,12 +479,12 @@ add address=192.168.5.9 comment=pite list=k8s-nodes
 add address=192.168.5.209 comment=office list=k8s-nodes
 add address=108.56.153.222 comment="WAN IPv4, kept by script lan-hairpin" \
     list=wan-public
-add address=54.157.60.254 comment=reolink.com list=reolink-update
 add address=98.86.47.19 comment=reolink.com list=reolink-update
-add address=104.18.24.250 comment=apis.reolink.com list=reolink-update
+add address=100.52.155.64 comment=reolink.com list=reolink-update
 add address=104.18.25.250 comment=apis.reolink.com list=reolink-update
-add address=104.18.31.228 comment=home-cdn.reolink.us list=reolink-update
+add address=104.18.24.250 comment=apis.reolink.com list=reolink-update
 add address=104.18.30.228 comment=home-cdn.reolink.us list=reolink-update
+add address=104.18.31.228 comment=home-cdn.reolink.us list=reolink-update
 /ip firewall filter
 add action=accept chain=forward comment="allow inter-subnet routing" \
     dst-address=192.168.0.0/16 src-address=192.168.0.0/16
@@ -508,8 +508,6 @@ add action=drop chain=input comment="no public postgres; log attempts" \
 add action=drop chain=input comment=\
     "bgp: only k8s-nodes (argo docs/node-maintenance.md)" dst-port=179 \
     protocol=tcp src-address-list=!k8s-nodes
-add action=accept chain=input comment="wireguard platform access" dst-port=\
-    51821 in-interface-list=WAN protocol=udp
 add action=accept chain=input comment="wireguard platform access 51822" \
     dst-port=51822 in-interface-list=WAN protocol=udp
 add action=drop chain=input comment="defconf: drop all not coming from LAN" \
