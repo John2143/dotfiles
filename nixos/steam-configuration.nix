@@ -43,6 +43,20 @@
   # system closure. The lobby-watcher-up autostart wrapper below waits for the
   # Steam client, then keeps it running inside this graphical session.
   lobbyWatcherExec = "${inputs.timestone-lobby-watcher.packages.${pkgs.stdenv.hostPlatform.system}.default}/bin/lobby-watcher";
+
+  # Last-resort recovery, run by steam-deadman.timer below. bashOptions drops
+  # the default errexit, which would end the script when the log has no poll line.
+  steamDeadman = pkgs.writeShellApplication {
+    name = "steam-deadman";
+    bashOptions = [ "nounset" "pipefail" ];
+    runtimeInputs = [
+      pkgs.coreutils
+      pkgs.gawk
+      pkgs.gnugrep
+      config.systemd.package
+    ];
+    text = builtins.readFile ./modules/steam-deadman.sh;
+  };
 in {
   imports = [
     (modulesPath + "/profiles/qemu-guest.nix") # Proxmox VM virtio drivers
@@ -118,6 +132,16 @@ in {
         ${pkgs.coreutils}/bin/sleep 10
       done
     '')
+    # Respawns the Steam client when it exits. A deploy switch restarts the
+    # session's user services and the Steam client can SEGV afterwards.
+    (pkgs.writeShellScriptBin "steam-up" ''
+      while :; do
+        if ! ${pkgs.procps}/bin/pgrep -x steam >/dev/null; then
+          ${pkgs.steam}/bin/steam -silent
+        fi
+        ${pkgs.coreutils}/bin/sleep 5
+      done
+    '')
   ];
 
   # ================
@@ -169,12 +193,13 @@ in {
   };
 
   # Start Steam in the autologin session, quiet (no library window). After the
-  # first manual login (above), every boot restores the logged-in session.
+  # first manual login (above), every boot restores the logged-in session. The
+  # steam-up wrapper keeps the client alive and restarts it after a crash.
   environment.etc."xdg/autostart/steam.desktop".text = ''
     [Desktop Entry]
     Type=Application
     Name=Steam
-    Exec=${pkgs.steam}/bin/steam -silent
+    Exec=/run/current-system/sw/bin/steam-up
   '';
 
   # Start the lobby watcher once Steam is up. Inherits the steam user's session
@@ -199,6 +224,30 @@ in {
     missingok = true;
     notifempty = true;
     copytruncate = true;
+  };
+
+  # Reboot the VM when the watcher has not completed a poll for several minutes
+  # (thresholds and the daily reboot cap are in modules/steam-deadman.sh). To
+  # disable during maintenance: systemctl stop steam-deadman.timer
+  systemd.services.steam-deadman = {
+    description = "Reboot the steam VM when lobby-watcher polls stop";
+    # No RuntimeDirectory: it would delete /run/steam-deadman/unhealthy-since
+    # after every oneshot run and break the grace window.
+    serviceConfig = {
+      Type = "oneshot";
+      StateDirectory = "steam-deadman";
+      ExecStart = "${steamDeadman}/bin/steam-deadman";
+    };
+  };
+
+  systemd.timers.steam-deadman = {
+    description = "Check lobby-watcher poll freshness every minute";
+    wantedBy = [ "timers.target" ];
+    timerConfig = {
+      OnBootSec = "2min";
+      OnUnitActiveSec = "60s";
+      AccuracySec = "10s";
+    };
   };
 
   system.stateVersion = "25.11";
