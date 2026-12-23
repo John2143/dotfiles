@@ -925,11 +925,11 @@
         ]
       },
       "locked": {
-        "lastModified": 1797288920,
-        "narHash": "sha256-9dE6Mfb6/3cCUWl7BQa+XW88ePflB+WTaPTVAhtny4I=",
+        "lastModified": 1798011343,
+        "narHash": "sha256-9HEaPtcoeM0JyDu+ynys4Q8rgLShpx8MdZcl3EXP6Nw=",
         "owner": "2143-Labs",
         "repo": "timestone-lobby-watcher",
-        "rev": "f7a7c8e09c4bf5a29fc1b2099c939001c706129e",
+        "rev": "1db7fbcb7fb16c9d444bade06923ce595e5840a5",
         "type": "github"
       },
       "original": {
