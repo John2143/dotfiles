@@ -70,11 +70,11 @@
     };
 
     node-rally-tools = {
-      url = "github:John2143/node-rally-tools";
+      url = "git+https://git.2143.me/John2143/node-rally-tools";
     };
 
     timestone-lobby-watcher = {
-      url = "github:2143-Labs/timestone-lobby-watcher";
+      url = "git+https://git.2143.me/2143-Labs/timestone-lobby-watcher";
       inputs.nixpkgs.follows = "nixpkgs";
     };
 
