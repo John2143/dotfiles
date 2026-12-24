@@ -79,12 +79,14 @@ in {
     # closed 39 chats when asked to tidy up.
     secretary.model = "anthropic/claude-opus-5-6:high";
     # Jev sorts finished replies by what they need from John; DeepSeek writes
-    # the line for the ones that need something. The end of every finished
-    # reply goes to Jev.
+    # one line for each: what is left, or how the chat ended. The end of every
+    # finished reply goes to both.
     waiting = lib.mkIf ((osConfig.age.secrets or {}) ? llm-runtime-keys) {
       model = "litellm/openrouter/~typesafe/jev-latest";
       needModel = "litellm/deepseek/deepseek-flash:low";
     };
+    # Suggests replies in the menu. Sees the end of the selected chat.
+    replies.model = lib.mkIf ((osConfig.age.secrets or {}) ? llm-runtime-keys) "anthropic/claude-opus-5-6:low";
   };
 
   _module.args.pkgs-stable = import inputs.nixpkgs-stable {
