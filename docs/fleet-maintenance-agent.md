@@ -70,8 +70,9 @@ can fix from a repo.
 
 What already updates things:
 
-- **`fleet-patch.yml`** (this repo, Sundays) bumps `nixpkgs` and `nixpkgs-stable` in
-  dotfiles and switches every host. See `fleet-patching.md`. Unchanged by this design.
+- **`fleet-bump.yml`** (this repo, Sundays) bumps the nixpkgs inputs in dotfiles, and
+  **`fleet-deploy.yml`** switches every host on each push. See `fleet-patching.md`. Unchanged by this
+  design. (They replaced `fleet-patch.yml` on 2026-12-22.)
 - **Renovate CronJob** in argo (`workloads/renovate/cronjob.yaml`, Sundays 05:00
   America/New_York, `renovate/renovate:44.257.9`) opens PRs on `2143-Labs/argo` only, through a
   fine-grained PAT scoped to that repo. Regex managers for Helm charts and images; no automerge.
