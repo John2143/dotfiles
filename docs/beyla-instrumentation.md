@@ -1,8 +1,9 @@
 # Beyla eBPF Instrumentation — Status, Incident, Re-enable
 
-> **STATUS: DISABLED since 2026-08-16** — Beyla's `obi_protocol_tcp` eBPF program
-> kernel-panicked `big` (repeatedly). Re-enable only after the root cause is
-> understood (see [Re-enable checklist](#re-enable-checklist)).
+> **STATUS: REMOVED 2026-12-20. Do not re-enable.** Beyla's eBPF probes kept
+> panicking nodes (`big` again on 2026-12-19), so it was deleted from the cluster.
+> Apps now export their own telemetry: see `docs/app-telemetry.md` in the argo repo.
+> Everything below is history, including the re-enable checklist.
 
 ---
 
