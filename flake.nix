@@ -211,6 +211,7 @@
           ./nixos/platform/wg-home.nix
           ./nixos/platform/gvisor.nix
           ./nixos/platform/edge.nix
+          ./nixos/platform/sunspot-udp.nix
           ./nixos/platform/voice.nix
           ./nixos/platform/openbao-seal.nix
           ./nixos/platform/apiserver-oidc.nix
