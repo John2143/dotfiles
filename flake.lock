@@ -605,15 +605,15 @@
       "locked": {
         "lastModified": 1778770622,
         "narHash": "sha256-0Ly/u7twzvRqvPRPIAmwipNeW51OlPTJkm6d7xUWygA=",
-        "owner": "John2143",
-        "repo": "node-rally-tools",
+        "ref": "refs/heads/master",
         "rev": "2ed35007dd58cfd22eb889347996e3529a77b874",
-        "type": "github"
+        "revCount": 477,
+        "type": "git",
+        "url": "https://git.2143.me/John2143/node-rally-tools"
       },
       "original": {
-        "owner": "John2143",
-        "repo": "node-rally-tools",
-        "type": "github"
+        "type": "git",
+        "url": "https://git.2143.me/John2143/node-rally-tools"
       }
     },
     "oh-my-pi": {
@@ -927,15 +927,15 @@
       "locked": {
         "lastModified": 1798011343,
         "narHash": "sha256-9HEaPtcoeM0JyDu+ynys4Q8rgLShpx8MdZcl3EXP6Nw=",
-        "owner": "2143-Labs",
-        "repo": "timestone-lobby-watcher",
+        "ref": "refs/heads/main",
         "rev": "1db7fbcb7fb16c9d444bade06923ce595e5840a5",
-        "type": "github"
+        "revCount": 14,
+        "type": "git",
+        "url": "https://git.2143.me/2143-Labs/timestone-lobby-watcher"
       },
       "original": {
-        "owner": "2143-Labs",
-        "repo": "timestone-lobby-watcher",
-        "type": "github"
+        "type": "git",
+        "url": "https://git.2143.me/2143-Labs/timestone-lobby-watcher"
       }
     },
     "treefmt-nix": {
