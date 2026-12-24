@@ -830,6 +830,14 @@ in {
       com.teamspeak.TeamSpeak3 || true
   '';
 
+  # flatpak's xdg-download (com.teamspeak.TeamSpeak3 --filesystems=xdg-download)
+  # only resolves when ~/.config/user-dirs.dirs exists; without it the sandbox
+  # gets no ~/Downloads bind mount.
+  xdg.userDirs = lib.mkIf (compName == "arch") {
+    enable = true;
+    download = "$HOME/Downloads";
+  };
+
   xdg.configFile = {
     "alacritty/alacritty.toml".source = config.lib.file.mkOutOfStoreSymlink ../.config/alacritty/alacritty.toml;
 
