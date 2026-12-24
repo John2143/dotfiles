@@ -1,70 +1,67 @@
-# Fleet patching
+# Fleet deploys and patching
 
-> **Superseded (2026-12-21).** fleet-patch is gone. Deploys run from Forgejo Actions on every push to
-> master via `.github/workflows/fleet-deploy.yml` (`scripts/fleet-deploy.sh` → `tofu/fleet-deploy` →
-> `scripts/deploy-host.sh`), and the weekly nixpkgs bump is `.github/workflows/fleet-bump.yml`
-> (`scripts/fleet-bump.sh`). The reboot procedures below still apply; the fleet-patch commands do not.
+**Git is the deploy.** Every push to `master` on `git.2143.me` deploys every NixOS host, except pushes
+that touch only docs (`paths-ignore` in the workflow). Both jobs run on Forgejo Actions; GitHub
+`John2143/dotfiles` is a push mirror with Actions disabled.
 
-**The weekly patch runs from Forgejo Actions** on `git.2143.me` (GitHub Actions from 2026-11-23, Forgejo since 2026-12-21; GitHub `John2143/dotfiles` is now a push mirror with Actions disabled):
-
-| Job | Planned | Actual |
+| Job | When | What |
 |---|---|---|
-| `fleet-patch.yml` in dotfiles | Sundays 09:00 UTC (04:00 America/New_York), plus `workflow_dispatch` | Runs on the self-hosted Forgejo runners on VM 101 (`[self-hosted, nixos]`), logging in to OpenBao with its Forgejo OIDC token (`enable-openid-connect: true`) at `jwt-forgejo` as the `ci-fleet-patch` role. No stored credential: the token lasts 10 minutes and is revoked when the run ends. |
-| CronJob `renovate` in 2143-Labs/argo | Sundays 05:00 America/New_York | Runs in-cluster on k3s (`workloads/renovate/`); opens dependency PRs on argo only. It does not touch this fleet. |
+| `fleet-deploy.yml` | every push to master, plus `workflow_dispatch` | `scripts/fleet-deploy.sh` builds every host's closure once on the runner, then `tofu apply` in `tofu/fleet-deploy` runs `scripts/deploy-host.sh` per host |
+| `fleet-bump.yml` | Sundays 09:00 UTC (04:00 America/New_York, 05:00 in summer), plus `workflow_dispatch` | `scripts/fleet-bump.sh` bumps `nixpkgs`, `nixpkgs-stable` and `nixpkgs-master`, checks that every host still evaluates, pushes `flake.lock`, and dispatches `fleet-deploy.yml` |
+| CronJob `renovate` in 2143-Labs/argo | Sundays 05:00 America/New_York | opens dependency PRs on argo only (`workloads/renovate/`); it does not touch this fleet |
 
-The job bumps `nixpkgs`, `nixpkgs-stable` and `nixpkgs-master`, pushes `flake.lock`, and switches
-every NixOS host to that exact commit. It never reboots anything, and neither does the Renovate
-CronJob.
+It replaced `fleet-patch` (the workflow, the script and the office unit) on 2026-12-22.
 
-It replaces the office `fleet-patch` timer, which was masked during the i9-14900K stress test
-(card #363) and is now deleted; `systemd.services.fleet-patch` remains as the manual escape
-hatch (`sudo systemctl start fleet-patch`, or run the script by hand). The `github` host runs the
-CI job, so the job only *stages* its generation with `boot` instead of switching it: reboot
-`github` to activate, until then it keeps running the previous system.
+How a run behaves:
 
-What the job trusts, and what to change when rotating anything:
+- **Order.** `office` is the canary: if it does not build or deploy, nothing else is touched. Then the
+  other hosts, with the k3s servers one at a time per cluster: `arch → closet → nas`, and
+  `pite → plat-nyc → plat-home → plat-bos`. A host that fails holds the ones after it.
+- **Self-rollback.** A host that fails its health checks goes back to the generation it was running.
+  Hosts without deadman also arm a 30-minute rollback timer first, in case ssh is lost.
+- **Never reboots.** A new kernel waits: `REBOOT NEEDED` is the steady state, not a failure. The
+  `github` host runs the job, so it is only ever staged (`STAGED (host runs the CI job)`) and takes the
+  new generation at its next reboot.
+- **Bursts of pushes.** Forgejo queues every push. Each run checks out the newest master and exits at
+  once if that commit is already deployed.
+- **Every deployed commit switches every host**, even when nothing relevant to it changed: the system
+  embeds the flake's git revision. Services restart only if their own unit changed.
 
-- OpenBao role `auth/jwt-forgejo/role/ci-fleet-patch` (2143-Labs/argo `scripts/bao-forgejo-ci.sh`)
-  — `token_max_ttl 10m`, policies `fleet-patch-read` (read-only on the KV path below) and
-  `github-nix-read`, and `bound_claims` of `repository: John2143/dotfiles`,
-  `repository_owner: John2143`, `ref: refs/heads/master` and
-  `event_name: [schedule, workflow_dispatch]`. A dispatch from any other branch is refused at
-  login. (The old `auth/jwt-github/role/ci-fleet-patch` still exists for GitHub.)
-- KV `consumers/data/john2143-com/default/fleet-patch` — fields `ssh_private`, `ssh_public`,
-  `ntfy_file`, and `rots4_deploy_key`. The public half of `ssh_private` is also a `my-keys`
-  entry in `flake.nix`, which is what makes it work fleet-wide; a new key needs both places plus
-  one run of the job to distribute it. `rots4_deploy_key` is the read-only Forgejo deploy key
-  `dotfiles-fleet-rots4` on `2143-Labs/rots4`: the job fetches the private `rots4` flake input
-  (`git+ssh://git@git.2143.me/2143-Labs/rots4`) with it.
+What the jobs trust, and what to change when rotating anything:
+
+- OpenBao role `auth/jwt-forgejo/role/ci-fleet-deploy` (2143-Labs/argo `scripts/bao-forgejo-ci.sh`),
+  used by both workflows. The token lasts 10 minutes and is revoked once the keys are read. Policies:
+  `fleet-deploy-read` and `github-nix-read`. It accepts only `John2143/dotfiles` on
+  `refs/heads/master`, for push, schedule and `workflow_dispatch`.
+- KV `consumers/data/john2143-com/default/fleet-deploy` — fields `ssh_private`, `ssh_public`,
+  `ntfy_file` and `rots4_deploy_key`. The public half of `ssh_private` is also the `fleet-deploy-ci`
+  entry of `my-keys` in `flake.nix`. To rotate it, first deploy the new public key next to the old one,
+  then change the KV entry, then remove the old key. `rots4_deploy_key` is the read-only Forgejo deploy
+  key `dotfiles-fleet-rots4` on `2143-Labs/rots4`, for the private `rots4` flake input
+  (`git+ssh://git@git.2143.me/2143-Labs/rots4`).
 - KV `consumers/data/john2143-com/default/github-nix-token` — field `token`, a github.com token the
-  job puts into `NIX_CONFIG` (`access-tokens`) so `nix flake update` does not share the anonymous
-  60/hour API bucket. Forgejo's job token is no use against api.github.com.
+  job puts into `NIX_CONFIG` (`access-tokens`) so nix does not share the anonymous 60/hour API bucket.
+  Forgejo's job token is no use against api.github.com.
 - `scripts/fleet-known_hosts` — the host keys CI pins instead of reading a `~/.ssh`;
   `scripts/forgejo-known_hosts` — git.2143.me's SSH host key, for the rots4 fetch.
-- Hosts switch to `tarball+https://git.2143.me/John2143/dotfiles/archive/<rev>.tar.gz`, Forgejo's
-  archive of the exact commit (the GitHub mirror can lag).
 
 The runner gives the job a curated `PATH` (`runnerCommon.extraPackages` in
-`nixos/github-configuration.nix`). It has `ssh` and `jq` since 2026-12-21, but no `tofu` or
-`python3`, and its user has no git identity, so jobs that commit set `GIT_AUTHOR_*`/`GIT_COMMITTER_*`.
-The workflows still wrap their scripts in `nix shell nixpkgs#…`; on this host `nixpkgs` is pinned in
-`/etc/nix/registry.json` to the revision the system was built from, so those tools do not float.
+`nixos/github-configuration.nix`), with no `tofu` and no git identity, so the workflows wrap their
+scripts in `nix shell nixpkgs#…` and jobs that commit set `GIT_AUTHOR_*`/`GIT_COMMITTER_*`. On that
+host `nixpkgs` is pinned in `/etc/nix/registry.json` to the revision the system was built from, so
+those tools do not float.
 
-`REBOOT NEEDED` on every host is the steady state, not a failure: the job switches generations and
-never reboots, so a kernel bump waits for you. The job's own host adds
-`STAGED (host runs the CI job)`: `github` is only staged and takes the new generation on its next
-reboot.
-
-Run it by hand:
+Run it by hand, from `~/dotfiles` or with the workflow's "Run workflow" button:
 
 ```fish
-# from ~/dotfiles (origin is Forgejo); or the workflow's "Run workflow" button on git.2143.me
-fj actions dispatch fleet-patch.yml master                               # the full weekly run
-fj actions dispatch fleet-patch.yml master -I dry_run=true               # bump, evaluate, probe — changes nothing
-fj actions dispatch fleet-patch.yml master -I only=mirror -I bump=false
+fj actions dispatch fleet-deploy.yml master                      # deploy master to every host
+fj actions dispatch fleet-deploy.yml master -I dry_run=true      # build and plan, change nothing
+fj actions dispatch fleet-deploy.yml master -I only="mirror vpin"
+fj actions dispatch fleet-bump.yml master -I dry_run=true        # would the bump evaluate?
 ```
 
-Follow it under **Actions** at `https://git.2143.me/John2143/dotfiles/actions`.
+`only` adds each host's predecessors in its chain, and skips the canary unless it names `office`.
+Follow runs under **Actions** at `https://git.2143.me/John2143/dotfiles/actions`.
 
 ## What builds without being asked
 
@@ -80,17 +77,13 @@ Consequence for `omp`: it is `pkgs-master.omp` (nixpkgs master), so the weekly b
 Linux host to switch then compiles it, the attic post-build hook uploads it, and the other hooked
 hosts substitute it from attic. There is no warmer job.
 
-`fleet-patch` pushes to ntfy on failure (`notify-failure@fleet-patch`) and always sends its
-report, summarised in the notification title, so a broken week is visible without logging in.
-The argo Renovate CronJob pushes nowhere: its surface is `kubectl -n renovate get jobs` and
-the Dependency Dashboard going stale.
-
-The job never reboots, so the kernel it stages only takes effect at the next reboot. When a
-host's running kernel differs from the booted-only generation, its row says `REBOOT NEEDED`.
+`fleet-deploy` sends its table to ntfy when a host needs attention, and always after the weekly bump,
+summarised in the notification title. `fleet-bump` notifies when it fails. The argo Renovate CronJob
+pushes nowhere: its surface is `kubectl -n renovate get jobs` and the Dependency Dashboard going stale.
 
 GPU hosts (`big`, `arch`) are the exception to `switch`: if the loaded NVIDIA kernel module
-differs from the driver the new generation activates, the job runs `nixos-rebuild boot`
-instead and the row says `STAGED (nvidia X → Y): REBOOT NEEDED`. Activating new NVIDIA
+differs from the driver the new generation activates, the job only stages it for the next boot
+and the row says `STAGED (nvidia X → Y): REBOOT NEEDED`. Activating new NVIDIA
 userspace on top of an old kernel module breaks NVML ("Driver/library version mismatch")
 until reboot, which would take the frigate pod's GPU away on any restart. Until you reboot
 them they keep running the old generation with a working GPU.
@@ -115,47 +108,50 @@ ssh john@closet 'kubectl delete job -n ddns ddns-verify'
 
 ## Where the outcome lives
 
-- `~/.local/state/fleet-patch/last-run.md` — per-host table, plus a "Not managed" table for
-  bigp and unifi-os. Each row is one of:
-  - `ok`
-  - `REBOOT NEEDED`
-  - `STAGED (nvidia …): REBOOT NEEDED`
-  - `STALE` — the switch reported success but the host is not on the evaluated generation
-  - `LOCKED (deadman: …)` — the host failed its own boot/switch health check, returned itself
-    to the last generation that passed, and locked itself; the run skipped it
-  - `ROLLED BACK (deadman: …)` — this run's switch failed that same check and was rolled back
-  - `FAILED`
-  - `HELD` — a control plane stopped the run
-  - `OFFLINE`
-- `run.log` — this run's detail; `run.log.1` — the previous run.
-- `ATTENTION` — exists if and only if the last run recorded a failure.
-- `~/.local/state/fleet-patch/dotfiles` — the job's own clone of `origin/master`. It is
-  `reset --hard` every run. **Never edit it**; edit `~/dotfiles` and push.
+On the runner (`ssh github`), in `/var/lib/containers/work-dotfiles/fleet-deploy-state/`; the same report
+is attached to each run as the `fleet-deploy-report` artifact:
 
-## Run it by hand
+- `last-run.md` — one row per host. The run fails, and ntfy fires, if any row starts with one of the
+  first six:
+  - `FAILED (…)` — the reason is in the row; the detail is in `run.log`
+  - `ROLLED BACK (…)` — a check failed after the switch and the host is on its previous generation
+  - `LOCKED (deadman: …)` — an earlier boot or switch failed deadman's check; the run skipped the host
+  - `TIMEOUT (copy)` — copying the closure took longer than `HOST_TIMEOUT`
+  - `STALE` — the switch reported success but the host is not on the built generation
+  - `NOT APPLIED` — tofu failed before reaching the host
+  - `HELD (<host> not deployed)` — an earlier host in its chain did not deploy
+  - `OFFLINE` — port 22 did not answer. **A name that does not resolve looks the same**: `aman`
+    is up but skipped this way (board card #3826). If a host stays `OFFLINE`, test its `ADDR` from the
+    runner
+  - `REBOOT NEEDED`, `STAGED (…): REBOOT NEEDED`, `ok`, `ok (unchanged)`, `DRIFT (…)`
+- `run.log` — this run's detail; `run.log.1` — the previous run.
+- `deployed-rev` — the last commit a full run deployed with nothing needing attention.
+- `fleet-deploy.tfstate` — losing it is harmless: the next run re-checks every host.
+
+## Run it without CI
+
+When Forgejo, the runner or OpenBao is down, run the same script from a clean checkout of master on
+`office`, inside `tmux`. It uses your own ssh key:
 
 ```fish
-bash ~/dotfiles/scripts/fleet-patch.sh                 # bump + switch everything
-DRY_RUN=1 bash ~/dotfiles/scripts/fleet-patch.sh       # bump + evaluate + probe, change nothing
-BUMP=0 ONLY="mirror vpin" bash ~/dotfiles/scripts/fleet-patch.sh   # named hosts, no bump
+FLEET_KNOWN_HOSTS=$PWD/scripts/fleet-known_hosts DRY_RUN=1 bash scripts/fleet-deploy.sh
+FLEET_KNOWN_HOSTS=$PWD/scripts/fleet-known_hosts ONLY="mirror" bash scripts/fleet-deploy.sh
 ```
 
-Run these in `tmux`: if the shell dies the script dies between hosts (each individual switch
-still completes, because nixos-rebuild runs it under `systemd-run --wait`). Rerun with
-`ONLY=` to finish the rest; the script is idempotent per host.
+The tree must be clean, or hosts get a system built from uncommitted work. Its lock is per machine, so
+make sure no CI run is active. State and report go to `~/.local/state/fleet-deploy/`.
 
 ## Hold the schedule
 
-Disable the workflow under **Actions → fleet-patch.yml → ⋯ → Disable workflow** on
-git.2143.me, then:
+Under **Actions** on git.2143.me, pick the workflow, then **⋯ → Disable workflow**: `fleet-bump.yml` stops
+the weekly bump, `fleet-deploy.yml` stops every deploy. For Renovate:
 
 ```fish
 ssh closet 'sudo -n k3s kubectl -n renovate patch cronjob renovate --type merge -p "{\"spec\":{\"suspend\":true}}"'
 ```
 
-Re-enable it on the same page; resume the CronJob with the same patch
-and `{"spec":{"suspend":false}}`. Neither timer survives a missed window: trigger the workflow
-by hand after re-enabling, and the CronJob with
+Re-enable on the same page; resume the CronJob with the same patch and `{"spec":{"suspend":false}}`. A
+missed window is not made up: dispatch the workflow by hand after re-enabling, and the CronJob with
 `kubectl -n renovate create job --from=cronjob/renovate renovate-manual`.
 
 ## Roll back one host
@@ -163,6 +159,8 @@ by hand after re-enabling, and the CronJob with
 ```fish
 ssh john@<ip> 'sudo -n nixos-rebuild switch --rollback'
 ```
+
+This lasts until the next deploy, which puts the host back on master: revert the cause in git too.
 
 On `arch`, `closet` or `nas`, do the cordon/LB steps from "Rebooting a k3s node" first: the
 rollback restarts k3s, which means a 30–90 s API/ingress blip.
@@ -183,11 +181,11 @@ that spool with one batched `attic push` every 2 minutes (5 minutes after boot).
 To move omp out of cycle:
 
 ```fish
-cd ~/dotfiles && nix flake update nixpkgs-master   # then dispatch fleet-patch.yml (canary first)
+cd ~/dotfiles && nix flake update nixpkgs-master   # commit and push: that deploys it, canary first
 ```
 
-If a fleet patch fails with `unable to download 'http://nas:8280/2143nix/nar/<hash>.nar':
-HTTP error 500`, the cache is the problem, not the patch — nix treats a substituter
+If a deploy fails with `unable to download 'http://nas:8280/2143nix/nar/<hash>.nar':
+HTTP error 500`, the cache is the problem, not the deploy — nix treats a substituter
 500 as fatal and does **not** fall through to `cache.nixos.org`. Stop atticd for the
 run and it falls back cleanly (`sudo systemctl stop atticd` on nas). Failure modes,
 the watchdog and the DB's location are documented in `attic-cache.md`.
@@ -226,22 +224,18 @@ host after a nixpkgs bump:
 - **module wrappers** — `firejail-wrapped-binaries`, the fhs/bwrap wrappers,
   waybar's unit and fish completions: local-only artifacts.
 
-Consequence: after a bump, rebuild **one** host and let it upload, then let the
-rest substitute. Do not fan a fresh bump across the fleet in parallel — every
-host would build the same 500-odd derivations. If the first host is short on
-cores, `--max-jobs 0` hands the work to `big` instead of building locally.
+Consequence: never rebuild several hosts by hand in parallel after a bump — each would build the same
+500-odd derivations. `fleet-deploy` builds everything once on the runner and copies the results.
 
 ## Roll back a bump
 
 ```fish
-git -C ~/dotfiles revert <chore(fleet): weekly input bump …>   # push it
-fj actions dispatch fleet-patch.yml master -I bump=false         # deploy the revert
+git -C ~/dotfiles revert <chore(fleet): weekly input bump …>   # push it: the push deploys the revert
 ```
 
-Keep running with `bump=false` until the revert is understood: a normal run re-bumps to
-branch head, which would undo the revert. Disabling the workflow on git.2143.me stops the
-schedule entirely; `bao delete auth/jwt-forgejo/role/ci-fleet-patch` makes every run fail at
-login instead of touching a host.
+Disable `fleet-bump.yml` until the cause is understood: next Sunday's run bumps to branch head again and
+undoes the revert. To stop every deploy at once, disable `fleet-deploy.yml`;
+`bao delete auth/jwt-forgejo/role/ci-fleet-deploy` makes both jobs fail at login instead of touching a host.
 
 ## Roll back an argo bump
 
@@ -261,12 +255,13 @@ This binds manual reboots. kured does not read this rule and will take a queued 
 so never leave a pending NixOS generation across that window: `nixos-rebuild switch` activates at once and
 leaves none, while `boot` queues one. Check `kured_reboot_required` before leaving the fleet unattended.
 
-Not needed for the weekly job (it never reboots). Since 2026-11-03 `kured` reboots `arch`,
+Not needed for deploys (they never reboot). `kured` reboots `arch`,
 `closet` and `nas` one at a time, Wednesdays 12:00–17:00 America/New_York, and only when that
 node's own `deadman needs-reboot` gate says the cluster can absorb the loss (all nodes Ready,
 no degraded Longhorn volume, and every *existing* `openbao-N` / `*-db-N` pod Running and Ready —
 a hibernated or scaled-to-zero CNPG cluster has no pod, so it is neither inspected nor an
-obstacle). Its cordon is what makes
+obstacle). It has been configured since 2026-11-03, but until argo #23 (2026-12-23) its gate could not
+reach the API and always answered "no", so it never rebooted anything. Its cordon is what makes
 CNPG move each primary, so a kured reboot needs no promotion step. Expect the
 `lh-volume-degraded` alert for up to ~1 h afterwards while replicas rebuild.
 
@@ -342,56 +337,27 @@ with no effect), so a missing stick is a prompt rather than a boot that never ge
 
 ## How long a run takes
 
-A fresh `nixpkgs` bump usually substitutes from `nas:8280` and `cache.nixos.org`, and the x86
-hosts finish in minutes. The three aarch64 hosts (`pite`, `vpin`, `mirror`) are rank-0 sinks in
-`nixos/modules/remote-builders.nix`: they delegate to nobody, and when Hydra's aarch64 builds
-lag behind a bump they compile from source at `--max-jobs 1`. Seeing `rustc` and `cc1` under
-`nixbld1` on a Pi, with load above 10 and gigabytes of swap in use, is that — not a hang. On
-2026-11-02 one such build ran past six hours and was still going.
+The runner builds every closure, so the hosts only copy and switch. A push that changes little takes
+minutes. A fresh bump takes longer, mostly for the aarch64 hosts (`pite`, `vpin`, `mirror`, `aman`,
+`term`): whatever Hydra has not built yet is compiled on the runner under emulation. Seeing `rustc` or
+`cc1` there with high load is that, not a hang. The job is capped at 300 minutes.
 
-So each host's switch is capped by `HOST_TIMEOUT` (default 1800 s = 30 min). A host that is
-still building when the cap expires gets a `TIMEOUT (switch, 1800s)` row and the run moves on;
-it is **not** a failure, but the run counts the day as needing attention. The remote build is
-not cancelled — it keeps compiling after the script has stopped waiting, so the next
-`ONLY="<host>"` run usually finds the work already in that host's store and finishes in
-minutes. Give a genuinely slow host more room with
-`HOST_TIMEOUT=14400 ONLY=pite BUMP=0 bash ~/dotfiles/scripts/fleet-patch.sh`.
-
-The unit's own `TimeoutStartSec = 8h` is the outer backstop, sized above 13 hosts at the
-per-host cap. If a run is killed by *it*, the hosts after that point have no rows and every
-switch that already finished stays finished; finish the remainder with
-`ONLY="<hosts missing from the table>" BUMP=0`. Do not lower `--max-jobs 1` on those hosts to
-speed it up; they OOM.
-
-If ARM builds keep timing out week after week, the real fix is to let `pite`/`vpin` delegate
-aarch64 builds to `office` (which has `boot.binfmt.emulatedSystems = ["aarch64-linux"]` and is
-already an `aarch64-linux` builder). That means changing their `rank` from 0 to 2 in
-`nixos/modules/remote-builders.nix`. It cannot bootstrap itself — the host needs its old
-builderless config to build the new one — so the first switch after the change has to be given
-`HOST_TIMEOUT` room, or built on office and substituted.
+`HOST_TIMEOUT` (default 1800 s) caps only the copy to one host. A `TIMEOUT (copy)` row is usually a host
+far behind on a slow disk or link. What it already received stays there, so a rerun with
+`-I only=<host>` resumes. For more room, run it without CI (above) with `HOST_TIMEOUT=7200`.
 
 ## When a host fails
 
-`FAILED (switch)` on `github` with a Python traceback ending `No usable temporary directory
-found in ['/tmp', '/var/tmp', '/usr/tmp', '/home/john']` is a **full root filesystem**, not a
-broken nixos-rebuild (`tempfile` reports ENOENT whatever the real error was). It happens
-because `John2143/dotfiles` runs the frigate-genai image build on that host whenever a push
-touches `flake.nix` or `flake.lock` — which every weekly bump does — so the switch can land
-while the build is still writing to `/nix`.
+Read `run.log` before rerunning; the row names the step that failed. Then fix the cause in git, or rerun
+that host with `-I only=<host>`.
+
+The runner builds everything, so a **full disk on `github`** can fail a whole run, or a host that has
+nothing to do with it. Image builds run on the same machine:
 
 ```fish
-ssh john@github 'df -h / /dev/sda1'          # root is the one that matters
+ssh john@github 'df -h / /nix /var/lib/containers'
 fj actions tasks -r John2143/dotfiles | head -5        # is a build still running
 ```
-
-Wait for the build to finish, confirm the root filesystem is back under about 80%, then rerun
-that host alone: `ONLY=github BUMP=0 bash ~/dotfiles/scripts/fleet-patch.sh`. The same run
-logs `No space left on device` from the runner, `swapfile` and k3s etcd if you look at
-`journalctl` on that host at the time — those are symptoms of the same fill, not separate
-faults.
-
-`FAILED (switch)` on any other host is a real error: read the last 40 lines of `run.log`
-before rerunning.
 
 **A bumped `nixpkgs` can silently drop an option you still set.** `mkRemovedOptionModule` only
 throws when something *reads* the option; once the module that consumed it is gone, nothing
@@ -409,7 +375,7 @@ for a switch — a node lease renewed after the switch started. If it cannot wit
 (boot) or 10 min (switch), it points the profile at the last generation that passed, switches
 to it, writes `/var/lib/deadman/locked`, and publishes the node condition `DeadmanLocked`.
 
-A lock is a **freeze, not a cordon**: the node keeps serving, fleet-patch skips it, and kured
+A lock is a **freeze, not a cordon**: the node keeps serving, fleet-deploy skips it (row `LOCKED`, and the run fails), and kured
 holds every reboot cluster-wide. Grafana's `deadman-locked` alert fires.
 
 ```fish
@@ -417,7 +383,8 @@ ssh john@<host> 'deadman status'                   # state, why, last good, last
 ssh john@<host> 'deadman needs-reboot; echo $status'   # 0 = kured may reboot it
 ```
 
-Fix the cause in `~/dotfiles`, deploy to that host with `ONLY=<host>`, then clear the lock:
+Fix the cause in `~/dotfiles`, clear the lock, then push or dispatch with `-I only=<host>` (a locked host
+is never deployed to):
 
 ```fish
 ssh john@<host> 'sudo deadman unlock'
@@ -438,6 +405,9 @@ Deadman is also kured's reboot sentinel on the control planes:
   kubeconfig — answers "do not reboot". That is why kured only runs on arch, closet and nas:
   only those three can read `/etc/rancher/k3s/k3s.yaml`. `sudo deadman gate` prints the same
   verdict by hand.
+- kured runs it from its own pod, so argo `apps/kured.yaml` enters the host's network namespace first
+  (the API address is `127.0.0.1:6443`) and gives kured 320Mi for the gate's `kubectl`. A gate that says
+  yes by hand while kured's `kured_reboot_required` metric stays 0 means that wrapping is broken.
 
 ## After a bare reboot: a pod stuck in ContainerCreating
 
@@ -506,10 +476,12 @@ the tty since. Timestamp console lines against `uptime`/`who -b` before believin
 
 ## Adding a host
 
-1. Add `name:max-jobs:address` to `HOSTS` in `scripts/fleet-patch.sh`, keeping control planes
-   last. `1` max-jobs for the aarch64 Pis, `auto` for everything else.
-2. Collect the key with `ssh-keyscan -t ed25519 <lan-ip>`, compare it with
-   `ssh-keyscan -t ed25519 <tailnet-ip>`, and add it to `programs.ssh.knownHosts` in
-   `nixos/modules/fleet-patching.nix`. An unpinned host fails with `Host key verification
-   failed`; the job never trusts an unknown key.
-3. Before trusting it, run `DRY_RUN=1 ONLY=<host> bash ~/dotfiles/scripts/fleet-patch.sh`.
+1. Add it to `tofu/fleet-deploy/hosts.json` as a `leaf`, with an `ADDR` **the runner can resolve**
+   (`ssh github 'getent hosts <addr>'`). A k3s server goes into a chain instead: give it `AFTER`, and its
+   own resource with the matching `depends_on` in `main.tf`.
+2. Pin its key: `ssh-keyscan -H -t ed25519 <addr> >> scripts/fleet-known_hosts`, after comparing it with
+   the key read on the host itself (`/etc/ssh/ssh_host_ed25519_key.pub`). CI never trusts an unknown key.
+   For ssh between hosts, also add it to `programs.ssh.knownHosts` in `nixos/modules/fleet-patching.nix`.
+3. The host must already accept the CI key (`fleet-deploy-ci` in `my-keys`), and the first deploy is what
+   installs it. So do that one from `office`: see "Run it without CI", with `ONLY=<host>`.
+4. Push. Check that its row is `ok`, not `OFFLINE`.
