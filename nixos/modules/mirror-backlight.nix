@@ -58,83 +58,107 @@ let
   # fromJSON turns it back into a number for the assertion below.
   brightnessFloor = "1.0";
 
+  # The chosen level in percent, kept while the panel is off (the duty is parked
+  # then). On /run, so a boot starts again from cfg.brightness.
+  levelFile = "/run/mirror-backlight/level";
+
   brightnessCmd = pkgs.writeShellApplication {
     name = "mirror-brightness";
     runtimeInputs = [pkgs.coreutils pkgs.gawk pkgs.systemd];
     text = ''
-      pct="''${1:-}"
-      # Up to two decimals. The pwm clock is 10 MHz, so a 1 ms period is 10000
-      # cycles and 0.01 % is exactly one cycle: the finest step the peripheral
-      # can output, and therefore the finest worth accepting.
-      printf '%s\n' "$pct" | awk '
-        $0 !~ /^[0-9]+(\.[0-9]{1,2})?$/ { exit 1 }
-        $0 + 0 > 100 { exit 2 }
-      ' || { echo "usage: mirror-brightness <0-100>[.xx]" >&2; exit 2; }
+      # Power and level are separate: a number only sets the level, on/off only
+      # switch the panel. The level survives off, so `on` comes back to it.
+      arg="''${1:-}"
       chip=$(${pwmChip})
 
-      # 0 is off, and off is the enable line — never a zero duty, which the
-      # driver latches on. Park the duty at the floor first, so that if the pin
-      # floats high instead of being treated as low the panel comes up dim
-      # rather than latched.
-      if printf '%s\n' "$pct" | awk '{ exit !($1 + 0 == 0) }'; then
-        echo 10000 > "$chip/pwm0/duty_cycle"
-        systemctl stop mirror-backlight-on.service
-        echo 0
-        exit 0
-      fi
-
-      # Refuse the band that latches the driver.
-      if printf '%s\n' "$pct" | awk -v f=${brightnessFloor} '{ exit !($1 + 0 < f) }'; then
-        echo "mirror-brightness: below ${brightnessFloor} % the driver shuts down and latches off," >&2
-        echo "  and only an enable cycle brings it back. Use 0 for off, or ${brightnessFloor}+ for lit." >&2
-        exit 3
-      fi
-
       # pwm0 is GPIO18 -> P001 14 PWM. 1 ms period = 1e6 ns, so duty = pct * 1e4 ns.
-      duty=$(printf '%s\n' "$pct" | awk '{ printf "%d", $1 * 10000 + 0.5 }')
-      echo "$duty" > "$chip/pwm0/duty_cycle"
-      # Starting an already-running unit is a no-op; starting a stopped one runs
-      # the enable cycle below, which clears a driver left latched by an earlier
-      # out-of-range value. So this doubles as the recovery path.
-      systemctl start mirror-backlight-on.service
-      echo "$pct"
+      apply() {
+        awk -v p="$1" 'BEGIN { printf "%d\n", p * 10000 + 0.5 }' > "$chip/pwm0/duty_cycle"
+      }
+
+      case "$arg" in
+        off)
+          # Off is the enable line, never a zero duty, which the driver latches
+          # on. Park the duty at the floor first, so that if the pin floats high
+          # instead of being treated as low the panel comes up dim, not latched.
+          apply ${brightnessFloor}
+          systemctl stop mirror-backlight-on.service
+          ;;
+        on)
+          apply "$(cat ${levelFile})"
+          # A no-op if already running. From off it runs the enable cycle below,
+          # so off then on also recovers a latched driver.
+          systemctl start mirror-backlight-on.service
+          ;;
+        *)
+          # Up to two decimals. The pwm clock is 10 MHz, so a 1 ms period is
+          # 10000 cycles and 0.01 % is exactly one cycle: the finest step the
+          # peripheral can output, and therefore the finest worth accepting.
+          printf '%s\n' "$arg" | awk '
+            $0 !~ /^[0-9]+(\.[0-9]{1,2})?$/ { exit 1 }
+            $0 + 0 > 100 { exit 1 }
+          ' || { echo "usage: mirror-brightness <${brightnessFloor}-100>[.xx] | on | off" >&2; exit 2; }
+          # Refuse 0 and the band that latches the driver.
+          if printf '%s\n' "$arg" | awk -v f=${brightnessFloor} '{ exit !($1 + 0 < f) }'; then
+            echo "mirror-brightness: the minimum is ${brightnessFloor} %; below it the driver shuts down and latches off." >&2
+            echo "  Use 'mirror-brightness off' to turn the panel off." >&2
+            exit 3
+          fi
+          echo "$arg" > ${levelFile}
+          if systemctl is-active --quiet mirror-backlight-on.service; then
+            apply "$arg"
+          fi
+          ;;
+      esac
+      echo "$arg"
     '';
   };
 
   # HTTP control API for Home Assistant (REST sensor + rest_command). Authless
   # like arch's screen-control, reachable on the LAN; only the backlight can be
-  # changed. State is read from sysfs and the enable unit, not tracked in memory.
+  # changed. POST takes "on" (true/false), "brightness" (1-100) or both.
   brightnessApi = pkgs.writeScript "mirror-backlight-api" ''
     #!${pkgs.python3}/bin/python3
     import json
-    import os
     import subprocess
     import sys
+    import threading
     from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
     PORT = int(sys.argv[1])
     BRIGHTNESS = "${brightnessCmd}/bin/mirror-brightness"
     SYSTEMCTL = "${pkgs.systemd}/bin/systemctl"
     ENABLE_UNIT = "mirror-backlight-on.service"
-
-
-    def pwm_chip():
-        for name in sorted(os.listdir("/sys/class/pwm")):
-            if not name.startswith("pwmchip"):
-                continue
-            d = os.path.join("/sys/class/pwm", name)
-            dev = os.path.realpath(os.path.join(d, "device"))
-            if dev.endswith("/fe20c000.pwm"):
-                return d
-        raise RuntimeError("no pwmchip for fe20c000.pwm")
+    LEVEL_FILE = "${levelFile}"
+    FLOOR = ${brightnessFloor}
+    # A request is up to two commands; do not interleave them or read mid-write.
+    LOCK = threading.Lock()
 
 
     def state():
-        chip = pwm_chip()
-        with open(os.path.join(chip, "pwm0", "duty_cycle")) as f:
-            duty = int(f.read().strip())
+        with open(LEVEL_FILE) as f:
+            level = float(f.read())
         on = subprocess.run([SYSTEMCTL, "is-active", "--quiet", ENABLE_UNIT]).returncode == 0
-        return {"on": on, "brightness": round(duty / 10000.0, 2) if on else 0.0}
+        return {"on": on, "brightness": level}
+
+
+    def commands(data):
+        """Validate a request body and return the mirror-brightness arguments."""
+        if not isinstance(data, dict) or not data or set(data) - {"on", "brightness"}:
+            raise ValueError("body must have on, brightness or both")
+        args = []
+        if "brightness" in data:
+            value = data["brightness"]
+            if isinstance(value, bool) or not isinstance(value, (int, float)):
+                raise ValueError("brightness must be a number")
+            if not FLOOR <= value <= 100:
+                raise ValueError("brightness must be %s-100; use on: false to turn off" % FLOOR)
+            args.append("%.2f" % value)
+        if "on" in data:
+            if not isinstance(data["on"], bool):
+                raise ValueError("on must be true or false")
+            args.append("on" if data["on"] else "off")
+        return args
 
 
     class Handler(BaseHTTPRequestHandler):
@@ -155,7 +179,8 @@ let
             if self.path != "/brightness":
                 return self.reply(404, {"error": "not found"})
             try:
-                return self.reply(200, state())
+                with LOCK:
+                    return self.reply(200, state())
             except Exception as err:
                 return self.reply(500, {"error": str(err)})
 
@@ -166,23 +191,16 @@ let
                 length = int(self.headers.get("Content-Length") or "0")
                 if length <= 0 or length > 1024:
                     raise ValueError("body required, at most 1024 bytes")
-                data = json.loads(self.rfile.read(length))
-                value = data["brightness"]
-                if isinstance(value, bool) or not isinstance(value, (int, float)):
-                    raise ValueError("brightness must be a number")
-                value = float(value)
-                if value < 0 or value > 100:
-                    raise ValueError("brightness must be 0-100")
-                if 0 < value < 1.0:
-                    raise ValueError("brightness must be 0 or at least 1.0")
-            except (ValueError, KeyError, TypeError, json.JSONDecodeError) as err:
+                args = commands(json.loads(self.rfile.read(length)))
+            except ValueError as err:
                 return self.reply(400, {"error": str(err)})
-            arg = "0" if value == 0 else "%.2f" % value
-            proc = subprocess.run([BRIGHTNESS, arg], capture_output=True, text=True, timeout=20)
-            if proc.returncode != 0:
-                return self.reply(500, {"error": proc.stderr.strip() or "mirror-brightness failed"})
             try:
-                return self.reply(200, state())
+                with LOCK:
+                    for arg in args:
+                        proc = subprocess.run([BRIGHTNESS, arg], capture_output=True, text=True, timeout=20)
+                        if proc.returncode != 0:
+                            raise RuntimeError(proc.stderr.strip() or "mirror-brightness failed")
+                    return self.reply(200, state())
             except Exception as err:
                 return self.reply(500, {"error": str(err)})
 
@@ -201,8 +219,7 @@ in {
         Two decimals are meaningful: 0.01 % is one PWM cycle at 1 kHz.
 
         Must be at least ${brightnessFloor}: below that the driver shuts down and
-        latches off. 0 is a runtime-only value (`mirror-brightness 0`), because
-        booting dark is what latches it.
+        latches off. To turn the panel off, use `mirror-brightness off`.
       '';
     };
 
@@ -268,6 +285,8 @@ in {
         # floor(x + 0.5): round half up, and emit an integer — sysfs rejects
         # Nix's default float rendering ("1000.000000").
         echo ${toString (builtins.floor (1.0 * cfg.brightness * 10000 + 0.5))} > "$chip/pwm0/duty_cycle"
+        ${pkgs.coreutils}/bin/mkdir -p ${builtins.dirOf levelFile}
+        echo ${toString cfg.brightness} > ${levelFile}
         # Enable last, so the first output is already the configured level.
         echo 1 > "$chip/pwm1/enable"
         echo 1 > "$chip/pwm0/enable"
