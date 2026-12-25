@@ -47,8 +47,8 @@ Registrar NS → `ns1.desec.io` + `ns2.desec.org`; `desec new-domain <zone>`; pu
 `security_status: secure`. Then, as applicable:
 
 - **apex must follow the WAN IP** → add `sync <zone> @ '*'` to the CronJob *and* give the ddns token
-  rights on the new zone (OpenBao → ExternalSecret; rotate per `docs/fleet-patching.md:23-36`). If a
-  CNAME into `john2143.com` does the job, prefer it and change nothing.
+  rights on the new zone (OpenBao → ExternalSecret; rotate per the "Public DNS" section of
+  `docs/fleet-patching.md`). If a CNAME into `john2143.com` does the job, prefer it and change nothing.
 - **certificates over DNS-01** → add the zone to a solver's `dnsZones` in
   `argo/workloads/cert-manager/templates/cluster-issuer.yaml`. A second deSEC account needs its own
   solver and token, as `aross.studio` has.

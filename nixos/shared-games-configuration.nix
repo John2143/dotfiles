@@ -36,9 +36,5 @@
     defaultShared = true;
   };
 
-  services.udev.extraRules = (
-    builtins.readFile ./udev_embedded.rules
-    + "\n"
-    + builtins.readFile ./udev_keyboard_via.rules
-  );
+  services.udev.extraRules = builtins.readFile ./udev_keyboard_via.rules;
 }

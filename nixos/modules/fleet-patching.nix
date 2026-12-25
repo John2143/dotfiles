@@ -4,7 +4,7 @@
     publicKey = "ssh-ed25519 ${key}";
   };
 in {
-  # fleet-patch runs agentless with StrictHostKeyChecking=yes: an unknown or changed
+  # scripts/fleet-deploy.sh, run by hand, uses StrictHostKeyChecking=yes: an unknown or changed
   # host key is a hard failure. Keys collected 2026-10-30, cross-checked LAN vs tailnet.
   programs.ssh.knownHosts = {
     big = pin ["big" "192.168.5.68"] "AAAAC3NzaC1lZDI1NTE5AAAAIDTQYNKdAp9+7zT/R5kC8QlzowHqrNss6iQNOi7xnGhF";

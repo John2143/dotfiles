@@ -7,7 +7,7 @@
   "mirror":    {"ADDR":"mirror","SSH_USER":"john","GROUP":"leaf","AFTER":"","TF":"terraform_data.leaf[\"mirror\"]","STAGE":"0","READY":"","MONGO_PROBE":""},
   "vpin":      {"ADDR":"mullvad-us-vpin-deccam","SSH_USER":"john","GROUP":"leaf","AFTER":"","TF":"terraform_data.leaf[\"vpin\"]","STAGE":"0","READY":"","MONGO_PROBE":""},
   "secu":      {"ADDR":"secu","SSH_USER":"john","GROUP":"leaf","AFTER":"","TF":"terraform_data.leaf[\"secu\"]","STAGE":"0","READY":"","MONGO_PROBE":""},
-  "aman":      {"ADDR":"aman","SSH_USER":"john","GROUP":"leaf","AFTER":"","TF":"terraform_data.leaf[\"aman\"]","STAGE":"0","READY":"","MONGO_PROBE":""},
+  "aman":      {"ADDR":"aman.local","SSH_USER":"john","GROUP":"leaf","AFTER":"","TF":"terraform_data.leaf[\"aman\"]","STAGE":"0","READY":"","MONGO_PROBE":""},
   "term":      {"ADDR":"term","SSH_USER":"john","GROUP":"leaf","AFTER":"","TF":"terraform_data.leaf[\"term\"]","STAGE":"0","READY":"","MONGO_PROBE":""},
   "arch":      {"ADDR":"arch","SSH_USER":"john","GROUP":"chain","AFTER":"","TF":"terraform_data.arch","STAGE":"0","READY":"k3s","MONGO_PROBE":""},
   "closet":    {"ADDR":"closet","SSH_USER":"john","GROUP":"chain","AFTER":"arch","TF":"terraform_data.closet","STAGE":"0","READY":"k3s","MONGO_PROBE":""},
