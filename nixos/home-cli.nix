@@ -467,7 +467,11 @@ in {
       user = {
         email = "john@john2143.com";
         name = "John Schmidt";
-        signingkey = "${config.home.homeDirectory}/.ssh/id_github_sign.pub";
+        signingkey = "${config.home.homeDirectory}/.ssh/${
+          if builtins.elem osConfig.networking.hostName ["arch" "office" "macbook"]
+          then "id_ed25519.pub"
+          else "id_github_sign.pub"
+        }";
       };
       gpg = {
         format = "ssh";
