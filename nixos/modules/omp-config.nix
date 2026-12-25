@@ -676,6 +676,16 @@ in
             - "deepseek/deepseek-flash:high"
           ${council.fallbackChainsYaml}
 
+      # Saved-reset auto-redeem for Claude (`claudeResets.*`): `unset` asks
+      # before spending and never spends in headless runs, `yes` spends
+      # automatically, `no` never spends. The weekly key governs any block
+      # other than a 5h-only one (model-scoped caps included) and any salvage
+      # judged on the weekly window; `no` also suppresses the five-minute
+      # last-chance salvage, which still requires consent. 5h and Fable keep
+      # their `unset` default.
+      claudeResets:
+        autoRedeemWeekly: "no"
+
       # Context maintenance — two independent triggers, deliberately tuned
       # tighter than the defaults. Re-verified against omp 19.4.4:
       # session/context-settings.ts (defaults), session/idle-maintenance.ts
