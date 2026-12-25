@@ -115,7 +115,7 @@ Launchpad never index that volume — no nix GUI app is findable by name.
   `gh ssh-key add ~/.ssh/id_ed25519.pub --title "Macbook personal ssh id"`.
 - Signing keys need a different scope than auth keys. Fetch it with
   `gh auth refresh -h github.com -s admin:ssh_signing_key`, then
-  `gh ssh-key add ~/.ssh/id_github_sign.pub --type signing --title "Macbook personal signing key"`.
+  `gh ssh-key add ~/.ssh/id_ed25519.pub --type signing --title "Macbook id_ed25519 signing"`.
 - `~/.config/gh/config.yml` is Home Manager-managed (read-only store symlink),
   so `gh config set ...` fails with "permission denied" — harmless, since
   `programs.gh.settings` already sets `git_protocol = ssh` and `editor = nvim`.
@@ -130,3 +130,16 @@ Launchpad never index that volume — no nix GUI app is findable by name.
 
 `arch`, `office` and `macbook` sign commits with their Forgejo-registered
 `~/.ssh/id_ed25519.pub`; other Home Manager hosts keep `id_github_sign.pub`.
+The switch is `programs.git.settings.user.signingkey` in `nixos/home-cli.nix`.
+
+- Why not add the `id_github_sign` keys to Forgejo: it has no signing-only key
+  type, so each one would also have gained SSH access.
+- Forgejo looks up the signer by committer email, so it must be on the account.
+  `john@john2143.com` is a secondary address on `John2143` for this reason;
+  removing it breaks verification.
+- GitHub needs each `id_ed25519.pub` added again as a *signing* key, separate
+  from its auth entry.
+- Keep the old `id_github_sign` signing keys on GitHub: commits signed before
+  the switch are verified against them.
+- `git log --show-signature` prints a `gpg.ssh.allowedSignersFile` error because
+  that file is not configured. It affects local display only.
