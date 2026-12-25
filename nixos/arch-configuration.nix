@@ -105,6 +105,15 @@
     # deauthorized as it used to be: it is no longer idle, it is btproxy's
     # adapter, pinned by address in services.btproxy below.
     ACTION=="add|change", SUBSYSTEM=="usb", ATTR{idVendor}=="0b05", ATTR{idProduct}=="190e", TEST=="power/control", ATTR{power/control}="on"
+
+    # The ASM1074 hub behind the motherboard's internal USB 3 headers has two
+    # faulty USB 3 ports. The kernel retried them every 4 s with the hub locked
+    # ("Cannot enable. Maybe the USB cable is bad?"), so anything that reads
+    # every USB device stalled: `probe-rs list` took 112 s instead of 0.2 s
+    # (2026-12-24). This turns off only their USB 3 side; the same sockets keep
+    # working at USB 2 speed through hub 1-3. Remove it once the header cables
+    # are reseated or replaced. "bind" is a new hub, "add" the replay at boot.
+    ACTION=="add|bind", SUBSYSTEM=="usb", KERNEL=="2-7:1.0", ATTRS{idVendor}=="174c", ATTRS{idProduct}=="3074", TEST=="2-7-port1/disable", ATTR{2-7-port1/disable}="1", ATTR{2-7-port2/disable}="1"
   '';
 
   # Panic dumps in reserved RAM: efivarfs is 192K with ~136K free here, too
