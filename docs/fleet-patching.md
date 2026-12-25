@@ -120,9 +120,8 @@ is attached to each run as the `fleet-deploy-report` artifact:
   - `STALE` — the switch reported success but the host is not on the built generation
   - `NOT APPLIED` — tofu failed before reaching the host
   - `HELD (<host> not deployed)` — an earlier host in its chain did not deploy
-  - `OFFLINE` — port 22 did not answer. **A name that does not resolve looks the same**: `aman`
-    is up but skipped this way (board card #3826). If a host stays `OFFLINE`, test its `ADDR` from the
-    runner
+  - `OFFLINE` — port 22 did not answer. **A name that does not resolve looks the same**.
+    If a host stays `OFFLINE`, test its `ADDR` from the runner
   - `REBOOT NEEDED`, `STAGED (…): REBOOT NEEDED`, `ok`, `ok (unchanged)`, `DRIFT (…)`
 - `run.log` — this run's detail; `run.log.1` — the previous run.
 - `deployed-rev` — the last commit a full run deployed with nothing needing attention.

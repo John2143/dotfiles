@@ -250,6 +250,7 @@
           ./nixos/modules/restic-backup.nix
           ./nixos/modules/nas-mounts.nix
           ./nixos/tailscale.nix
+          ./nixos/modules/hil-host.nix
 
           ./nixos/modules/attic.nix
 
@@ -285,6 +286,7 @@
           ./nixos/modules/nas-mounts.nix
           ./nixos/modules/basestation.nix
           ./nixos/tailscale.nix
+          ./nixos/modules/hil-host.nix
 
           ./nixos/modules/attic.nix
 
@@ -350,11 +352,12 @@
           ./nixos/shared-cli-configuration.nix
           ./nixos/remote-cli-config.nix
           ./nixos/tailscale.nix
+          ./nixos/modules/hil-host.nix
 
-          # No mullvad.nix: aman is a blank slate being considered as the
-          # LAN DNS reflector, not a VPN exit. Adding it re-enables the
-          # firewall override plus the reboot-on-failure watchdog.
-          ./nixos/modules/attic.nix
+          # No mullvad.nix: aman is a Sunspot test host (hil-host.nix), not a
+          # VPN exit. Adding it re-enables the firewall override plus the
+          # reboot-on-failure watchdog. No attic.nix: aman cannot reach the cache
+          # or decrypt its push token.
 
           ({...}: {
             services.avahi = {
