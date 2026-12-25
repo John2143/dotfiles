@@ -253,7 +253,7 @@
           ./nixos/modules/k3s-agent.nix
           ./nixos/modules/restic-backup.nix
           ./nixos/modules/nas-mounts.nix
-          ./nixos/tailscale.nix
+          ./nixos/tailmix.nix
           ./nixos/modules/hil-host.nix
 
           ./nixos/modules/attic.nix
@@ -289,7 +289,7 @@
           ./nixos/modules/restic-backup.nix
           ./nixos/modules/nas-mounts.nix
           ./nixos/modules/basestation.nix
-          ./nixos/tailscale.nix
+          ./nixos/tailmix.nix
           ./nixos/modules/hil-host.nix
 
           ./nixos/modules/attic.nix
@@ -586,7 +586,69 @@
             })
           ];
         };
+      }
+      // {
+        vm-tailmix-test = nixpkgs.lib.nixosSystem {
+          system = "x86_64-linux";
+          specialArgs = {inherit inputs;};
+          modules = [
+            ({modulesPath, pkgs, ...}: {
+              imports = [
+                ./nixos/modules/tailmix-linux.nix
+                (modulesPath + "/virtualisation/qemu-vm.nix")
+              ];
+              services.tailmix = {
+                enable = true;
+                profiles = ["home"];
+              };
+              services.k3s = {
+                enable = true;
+                role = "server";
+                disable = ["traefik" "servicelb"];
+              };
+              environment.etc."rancher/k3s/resolv.conf".text = "nameserver 100.100.100.100\n";
+              systemd.services.k3s.environment.K3S_RESOLV_CONF = "/etc/rancher/k3s/resolv.conf";
+              networking.firewall = {
+                enable = true;
+                trustedInterfaces = ["tailscale0"];
+                interfaces.cni0 = {
+                  allowedUDPPorts = [53];
+                  allowedTCPPorts = [53];
+                };
+              };
+              environment.systemPackages = [pkgs.dnsmasq];
+              services.openssh = {
+                enable = true;
+                settings.PasswordAuthentication = true;
+              };
+              users.users.john = {
+                isNormalUser = true;
+                extraGroups = ["wheel"];
+                initialPassword = "john";
+                openssh.authorizedKeys.keys = my-keys;
+              };
+              virtualisation = {
+                memorySize = 4096;
+                cores = 2;
+                graphics = false;
+                forwardPorts = [
+                  {
+                    from = "host";
+                    host.port = 2222;
+                    guest.port = 22;
+                  }
+                ];
+              };
+              system.stateVersion = "25.11";
+            })
+          ];
+        };
       };
+
+    packages.x86_64-linux.tailmix =
+      nixpkgs.legacyPackages.x86_64-linux.callPackage ./nixos/packages/tailmix.nix {};
+    packages.aarch64-darwin.tailmix =
+      nixpkgs.legacyPackages.aarch64-darwin.callPackage ./nixos/packages/tailmix.nix {};
 
     packages.x86_64-linux.installer = nixosConfigurations.installer.config.system.build.isoImage;
     packages.x86_64-linux.waytop = nixpkgs.legacyPackages.x86_64-linux.callPackage ./nixos/waytop.nix {
@@ -768,6 +830,7 @@
         inputs.home-manager.darwinModules.default
         agenix.darwinModules.default
         ./nixos/darwin-macbook.nix
+        ./nixos/tailmix-darwin.nix
       ];
     };
   };

@@ -164,12 +164,10 @@
   ];
 
   # No tailnet subnet route from this desktop. k3s-server.nix advertises the LAN
-  # and MetalLB subnets from every k3s server, and headscale makes the online,
-  # approved router with the lowest node ID the primary on each restart. arch is
-  # node 1, so it kept winning that election, and a host-level exit node on arch
-  # then cut the rest of the tailnet off from both subnets. closet is the
-  # primary, nas the standby; arch is not a router.
-  services.tailscale.extraSetFlags = lib.mkForce [];
+  # and MetalLB subnets from k3s servers that run Tailscale, and headscale makes
+  # the online, approved router with the lowest node ID the primary on each
+  # restart. arch runs tailmix, not tailscaled, so it is not a router; closet is
+  # the primary, nas the standby.
 
   # mDNS on the stable links only. Left to itself avahi joins every interface,
   # including each k3s pod's ephemeral veth pair; the pod churn makes it

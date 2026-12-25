@@ -1,0 +1,58 @@
+# Shared options for the tailmix multi-tailnet daemon. Platform-specific
+# service definitions live in tailmix-linux.nix and tailmix-darwin.nix so the
+# NixOS and nix-darwin module systems never evaluate each other's options.
+{
+  lib,
+  pkgs,
+  ...
+}: {
+  options.services.tailmix = {
+    enable = lib.mkEnableOption "tailmix multi-tailnet daemon";
+
+    package = lib.mkOption {
+      type = lib.types.package;
+      default = pkgs.callPackage ../packages/tailmix.nix {};
+      description = "tailmix package to run.";
+    };
+
+    tunName = lib.mkOption {
+      type = lib.types.str;
+      default = if pkgs.stdenv.hostPlatform.isDarwin then "utun" else "tailscale0";
+      description = "Host TUN interface name.";
+    };
+
+    profiles = lib.mkOption {
+      type = lib.types.listOf lib.types.str;
+      default = [];
+      description = "tailmix profile names to ensure after the daemon starts.";
+    };
+
+    extraFlags = lib.mkOption {
+      type = lib.types.listOf lib.types.str;
+      default = [];
+      description = "Additional flags passed to tailmixd.";
+    };
+
+    homeExtraHosts = lib.mkOption {
+      type = lib.types.listOf lib.types.str;
+      default = [
+        "home.ts.2143.me"
+        "files-ui.ts.2143.me"
+        "longhorn.ts.2143.me"
+        "argocd.ts.2143.me"
+        "immich.ts.2143.me"
+        "cameras.ts.2143.me"
+        "cams.ts.2143.me"
+        "temporal.ts.2143.me"
+        "unifi.ts.2143.me"
+        "openbao.ts.2143.me"
+        "stalwart.ts.2143.me"
+        "mail.ts.2143.me"
+        "registry.ts.2143.me"
+        "grafana.ts.2143.me"
+        "book.aross.studio"
+      ];
+      description = "Headscale home extra_records names that tailmix MagicDNS cannot serve; mapped to 192.168.6.6.";
+    };
+  };
+}

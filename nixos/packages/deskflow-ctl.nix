@@ -15,6 +15,7 @@
   writeShellApplication,
   avahi,
   coreutils,
+  curl,
   gawk,
   gnugrep,
   iproute2,
@@ -22,6 +23,7 @@
   libnotify,
   systemd,
   tailscale,
+  tailmix,
   util-linux,
   # Interfaces carrying the dedicated MacBook wire on this host
   # (services.macbookLink.interfaces). A client routed out of one of them is on
@@ -30,7 +32,7 @@
 }:
 writeShellApplication {
   name = "deskflow-ctl";
-  runtimeInputs = [avahi coreutils gawk gnugrep iproute2 jq libnotify systemd tailscale util-linux];
+  runtimeInputs = [avahi coreutils curl gawk gnugrep iproute2 jq libnotify systemd tailscale tailmix util-linux];
   text = ''
     port=24800
     # History length. Each client keeps its own file. The bar polls every 2 s
@@ -96,15 +98,31 @@ writeShellApplication {
       if [ -n "$cached" ]; then
         name=$cached
       else
-        # The tailnet is 100.64.0.0/10 and mDNS never sees it, so ask the
-        # tailscale daemon there; every other peer is answered from avahi's
+        # Prefer tailmix effective addresses, then fall back to Tailscale's
+        # canonical CGNAT addresses; every other peer is answered from avahi's
         # cache, which is what makes the lookup cheap enough to repeat.
-        case "$ip" in
-          100.6[4-9].* | 100.[7-9][0-9].* | 100.1[01][0-9].* | 100.12[0-7].*)
-            name=$(tailscale status --json 2>/dev/null |
-              jq -r --arg ip "$ip" '[.Peer[] | select((.TailscaleIPs // []) | index($ip)) | .HostName][0] // empty' 2>/dev/null || true)
-            ;;
-        esac
+        if tailmix status --json >/dev/null 2>&1; then
+          ids=$(tailmix status --json 2>/dev/null |
+            jq -r '.profiles[]? | select(.runtimeState != "disabled" and .runtimeState != "removed") | .id // empty' 2>/dev/null || true)
+          while IFS= read -r id; do
+            [ -n "$id" ] || continue
+            name=$(curl -fsS --unix-socket /var/run/tailmix/tailmixd.sock "http://localhost/v1/profiles/by-id/$id/peers" 2>/dev/null |
+              jq -r --arg ip "$ip" '[.peers[]? | select((.effectiveAddresses // []) | index($ip)) | .dnsName][0] // empty' 2>/dev/null || true)
+            if [ -n "$name" ]; then
+              name=''${name%.}
+              name=''${name%%.*}
+              break
+            fi
+          done <<<"$ids"
+        fi
+        if [ -z "$name" ]; then
+          case "$ip" in
+            100.6[4-9].* | 100.[7-9][0-9].* | 100.1[01][0-9].* | 100.12[0-7].*)
+              name=$(tailscale status --json 2>/dev/null |
+                jq -r --arg ip "$ip" '[.Peer[] | select((.TailscaleIPs // []) | index($ip)) | .HostName][0] // empty' 2>/dev/null || true)
+              ;;
+          esac
+        fi
         if [ -z "$name" ]; then
           name=$(avahi-resolve -a "$ip" 2>/dev/null | cut -f2 || true)
           name=''${name%.local}
