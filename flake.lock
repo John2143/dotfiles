@@ -94,8 +94,7 @@
       "inputs": {
         "flake-parts": "flake-parts_2",
         "nixpkgs": [
-          "oh-my-pi",
-          "nixpkgs"
+          "nixpkgs-stable"
         ],
         "systems": "systems_5",
         "treefmt-nix": "treefmt-nix"
@@ -477,11 +476,11 @@
     },
     "nixpkgs-master": {
       "locked": {
-        "lastModified": 1798189203,
-        "narHash": "sha256-4OEgvoIfklz5I9cJJHTKmcXr5TZuTmP3Dcdsz5hWE78=",
+        "lastModified": 1798200533,
+        "narHash": "sha256-3SYXFoNajShXHWqaHrZitvV6XMrdY1v+ZS66U1nLcdA=",
         "owner": "NixOS",
         "repo": "nixpkgs",
-        "rev": "63a419783d5c5c899846b90c9dcdb1e2825cf652",
+        "rev": "5d6c695483c18e08f8a3c5dff71e7f4a7e21f780",
         "type": "github"
       },
       "original": {

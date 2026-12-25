@@ -55,6 +55,10 @@
     oh-my-pi = {
       url = "github:John2143/oh-my-pi/john";
       inputs.nixpkgs.follows = "nixpkgs";
+      # bun2nix builds its cache-entry-creator with zig_0_15, which fails on
+      # Darwin under nixpkgs' clang 23 (incompatible pointer types in stage1).
+      # nixpkgs-stable still builds 0.15.2 with clang 21 and is substitutable.
+      inputs.bun2nix.inputs.nixpkgs.follows = "nixpkgs-stable";
     };
 
     waytop = {

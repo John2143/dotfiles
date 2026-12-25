@@ -75,6 +75,12 @@ in {
   programs.omp-secretary = {
     enable = true;
     ntfyUrlFile = "/run/agenix/ntfy-topic-url";
+    # The test fixtures' fake `omp` uses `echo` on JSON containing `\n`; macOS
+    # /bin/sh expands escapes, splitting the JSON. `printf` leaves it intact.
+    # Drop this override when omp-secretary carries the fix itself.
+    package = inputs.omp-secretary.packages.${pkgs.stdenv.hostPlatform.system}.default.overrideAttrs (old: {
+      patches = (old.patches or []) ++ [./patches/omp-secretary-tests-printf.patch];
+    });
     # It can act on every chat, so it gets a strong model: on DeepSeek Flash it
     # closed 39 chats when asked to tidy up.
     secretary.model = "anthropic/claude-opus-5-6:high";
