@@ -8,7 +8,8 @@
 // This node binds mainline's raspberrypi-ts driver (raspberrypi,firmware-ts),
 // which polls the firmware's shared-memory touch buffer. It pairs with
 // `dtoverlay=vc4-kms-dsi-7inch,disable_touch` in config.txt to drop the
-// dead i2c node.
+// dead i2c node; with that node gone, systemd's term-touch-reset service
+// releases the touch controller's reset-gpio (attiny line 1) instead.
 //
 // Compile with: dtc -@ -I dts -O dtb -o term-rpi-7inch-fwts.dtbo term-rpi-7inch-fwts.dts
 
@@ -25,11 +26,10 @@
 				compatible = "raspberrypi,firmware-ts";
 				touchscreen-size-x = <800>;
 				touchscreen-size-y = <480>;
-				// Same axis mapping the official vc4-kms-dsi-7inch overlay
-				// applies to the panel's ts@38 node (fragments 10 and 11):
-				// the touch controller reports both axes inverted.
-				touchscreen-inverted-x;
-				touchscreen-inverted-y;
+				// No axis flags: the firmware buffer already reports the
+				// panel's top-left origin (a bottom-left touch is low x,
+				// high y). The official overlay's inverted-x/y fragments
+				// belong to the edt_ft5x06 node, not this firmware buffer.
 			};
 		};
 	};

@@ -63,6 +63,47 @@
     };
   };
 
+  # The official overlay's touch node is disabled (see the boot.loader comment),
+  # so no kernel driver takes the official panel's reset-gpios edge
+  # (<&reg_display 1 1>): the attiny holds RST_TP_N low, the FT5506 does not
+  # ACK on I2C, and the firmware touch buffer stays empty. Release it through
+  # the attiny gpiochip (offset 1 = RST_TP_N) once the display has come up:
+  # the boot run waits for cage to have taken DRM master (so the panel
+  # regulator is enabled before we set the bit), and the timer re-asserts it
+  # every 30 s in case a display power cycle re-sets the attiny's PORTC.
+  systemd.services.term-touch-reset = {
+    description = "Release the 7-inch touch controller from reset";
+    after = ["systemd-udevd.service"];
+    path = [pkgs.libgpiod pkgs.coreutils pkgs.procps];
+    serviceConfig.Type = "oneshot";
+    script = ''
+      for _ in $(seq 1 180); do
+        pgrep -f 'bin/cage -s' >/dev/null && break
+        sleep 1
+      done
+      chip=
+      for d in /sys/bus/i2c/devices/10-0045/gpiochip*; do
+        [ -e "$d" ] && chip="/dev/$(basename "$d")"
+      done
+      if [ -z "$chip" ]; then
+        echo "term-touch-reset: attiny gpiochip not found" >&2
+        exit 1
+      fi
+      # gpioset v2 holds the line until killed; the line value lives in the
+      # attiny register (and the kernel's gpio cache), so 1 s is plenty.
+      timeout 1 gpioset -c "$chip" 1=1 || true
+    '';
+  };
+
+  systemd.timers.term-touch-reset = {
+    wantedBy = ["timers.target"];
+    timerConfig = {
+      OnBootSec = "60s";
+      OnUnitInactiveSec = "30s";
+      Unit = "term-touch-reset.service";
+    };
+  };
+
   # pytest-check 3.1.0's test_long_locals_follow_verbosity asserts the string
   # "99" is absent from pytest output; on aarch64 the python interpreter's
   # store path hash contains "99" (…hiz99inc…), so the test fails there for
@@ -142,6 +183,9 @@
     # i2c ts@38 node: the official panel's touch controller has no IRQ, so
     # edt_ft5x06 cannot probe; the firmware polls the controller instead and
     # the fwts overlay binds mainline's raspberrypi-ts driver to that buffer.
+    # Dropping ts@38 also drops the driver that deasserts the touch
+    # controller's reset-gpio, so systemd's term-touch-reset releases it via
+    # the attiny gpiochip (and re-asserts it every 30 s).
     # The original is config.txt.bak. `noaudio` is required: on this mainline kernel HDMI
     # audio defers forever (-517), vc4's bind loops, the DSI bridge never
     # attaches, and the looping driver hangs shutdown until the 10-minute
