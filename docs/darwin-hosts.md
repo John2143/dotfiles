@@ -123,3 +123,8 @@ Launchpad never index that volume — no nix GUI app is findable by name.
 - The dotfiles remote is SSH (`git@github.com:John2143/dotfiles.git`).
 - Verified once with a signed empty commit on a scratch branch: GitHub reports
   `commit.verification.verified: true`.
+
+## Commit signing
+
+`arch`, `office` and `macbook` sign commits with their Forgejo-registered
+`~/.ssh/id_ed25519.pub`; other Home Manager hosts keep `id_github_sign.pub`.
