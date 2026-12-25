@@ -120,7 +120,9 @@ Launchpad never index that volume — no nix GUI app is findable by name.
   so `gh config set ...` fails with "permission denied" — harmless, since
   `programs.gh.settings` already sets `git_protocol = ssh` and `editor = nvim`.
   `hosts.yml` is user-writable and is where the token lives.
-- The dotfiles remote is SSH (`git@github.com:John2143/dotfiles.git`).
+- The primary dotfiles remote is Forgejo over SSH (`origin`,
+  `ssh://git@git.2143.me/John2143/dotfiles.git`); GitHub is kept as the
+  `github` remote.
 - Verified once with a signed empty commit on a scratch branch: GitHub reports
   `commit.verification.verified: true`.
 
