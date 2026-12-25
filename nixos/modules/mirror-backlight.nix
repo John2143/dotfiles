@@ -100,6 +100,95 @@ let
       echo "$pct"
     '';
   };
+
+  # HTTP control API for Home Assistant (REST sensor + rest_command). Authless
+  # like arch's screen-control, reachable on the LAN; only the backlight can be
+  # changed. State is read from sysfs and the enable unit, not tracked in memory.
+  brightnessApi = pkgs.writeScript "mirror-backlight-api" ''
+    #!${pkgs.python3}/bin/python3
+    import json
+    import os
+    import subprocess
+    import sys
+    from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+    PORT = int(sys.argv[1])
+    BRIGHTNESS = "${brightnessCmd}/bin/mirror-brightness"
+    SYSTEMCTL = "${pkgs.systemd}/bin/systemctl"
+    ENABLE_UNIT = "mirror-backlight-on.service"
+
+
+    def pwm_chip():
+        for name in sorted(os.listdir("/sys/class/pwm")):
+            if not name.startswith("pwmchip"):
+                continue
+            d = os.path.join("/sys/class/pwm", name)
+            dev = os.path.realpath(os.path.join(d, "device"))
+            if dev.endswith("/fe20c000.pwm"):
+                return d
+        raise RuntimeError("no pwmchip for fe20c000.pwm")
+
+
+    def state():
+        chip = pwm_chip()
+        with open(os.path.join(chip, "pwm0", "duty_cycle")) as f:
+            duty = int(f.read().strip())
+        on = subprocess.run([SYSTEMCTL, "is-active", "--quiet", ENABLE_UNIT]).returncode == 0
+        return {"on": on, "brightness": round(duty / 10000.0, 2) if on else 0.0}
+
+
+    class Handler(BaseHTTPRequestHandler):
+        protocol_version = "HTTP/1.1"
+
+        def reply(self, code, payload):
+            body = json.dumps(payload).encode()
+            self.send_response(code)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
+        def log_message(self, fmt, *args):
+            print("%s %s" % (self.address_string(), fmt % args), file=sys.stderr, flush=True)
+
+        def do_GET(self):
+            if self.path != "/brightness":
+                return self.reply(404, {"error": "not found"})
+            try:
+                return self.reply(200, state())
+            except Exception as err:
+                return self.reply(500, {"error": str(err)})
+
+        def do_POST(self):
+            if self.path != "/brightness":
+                return self.reply(404, {"error": "not found"})
+            try:
+                length = int(self.headers.get("Content-Length") or "0")
+                if length <= 0 or length > 1024:
+                    raise ValueError("body required, at most 1024 bytes")
+                data = json.loads(self.rfile.read(length))
+                value = data["brightness"]
+                if isinstance(value, bool) or not isinstance(value, (int, float)):
+                    raise ValueError("brightness must be a number")
+                value = float(value)
+                if value < 0 or value > 100:
+                    raise ValueError("brightness must be 0-100")
+                if 0 < value < 1.0:
+                    raise ValueError("brightness must be 0 or at least 1.0")
+            except (ValueError, KeyError, TypeError, json.JSONDecodeError) as err:
+                return self.reply(400, {"error": str(err)})
+            arg = "0" if value == 0 else "%.2f" % value
+            proc = subprocess.run([BRIGHTNESS, arg], capture_output=True, text=True, timeout=20)
+            if proc.returncode != 0:
+                return self.reply(500, {"error": proc.stderr.strip() or "mirror-brightness failed"})
+            try:
+                return self.reply(200, state())
+            except Exception as err:
+                return self.reply(500, {"error": str(err)})
+
+
+    ThreadingHTTPServer(("0.0.0.0", PORT), Handler).serve_forever()
+  '';
 in {
   options.services.mirror-backlight = {
     enable = lib.mkEnableOption "Lululemon Mirror panel backlight";
@@ -115,6 +204,12 @@ in {
         latches off. 0 is a runtime-only value (`mirror-brightness 0`), because
         booting dark is what latches it.
       '';
+    };
+
+    apiPort = lib.mkOption {
+      type = lib.types.port;
+      default = 50052;
+      description = "TCP port for the backlight HTTP API (LAN, no authentication).";
     };
   };
 
@@ -199,6 +294,21 @@ in {
         ''}";
         Restart = "always";
         RestartSec = 1;
+      };
+    };
+
+    networking.firewall.allowedTCPPorts = [cfg.apiPort];
+
+    systemd.services.mirror-backlight-api = {
+      description = "HTTP API for the mirror panel backlight";
+      wantedBy = ["multi-user.target"];
+      after = ["network-online.target" "mirror-backlight.service"];
+      wants = ["network-online.target"];
+      requires = ["mirror-backlight.service"];
+      serviceConfig = {
+        ExecStart = "${brightnessApi} ${toString cfg.apiPort}";
+        Restart = "always";
+        RestartSec = 2;
       };
     };
   };
