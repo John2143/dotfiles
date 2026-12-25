@@ -5,6 +5,7 @@
   pkgs-master,
   inputs,
   compName,
+  osConfig,
   ...
 }: let
   # omp wrapper: checks the agenix runtime keys are readable (omp resolves them
@@ -53,6 +54,46 @@
       mkdir -p "$HOME/.claude"
       ${claude-unwrapped}/bin/claude "$@"
     '';
+
+  # Forgejo Actions runner for git.2143.me, labels self-hosted and macos. A
+  # LaunchAgent in john's login session: it runs whenever the MacBook is on and
+  # awake (when the lid is closed, jobs wait in Forgejo until it wakes). The
+  # registration secret lives in agenix (secrets/forgejo-runner-mac.age, 40
+  # characters); config.yaml is written under ~/Library at startup so no secret
+  # reaches the nix store. The UUID is the hex form of the secret's first 16
+  # characters, matching the NixOS runners in github-configuration.nix.
+  forgejoRunnerMac = pkgs.writeShellScript "forgejo-runner-mac" ''
+        set -eu
+        export PATH="${lib.makeBinPath [pkgs.coreutils pkgs.gnused pkgs.xxd]}:$PATH"
+        state="$HOME/Library/Application Support/forgejo-runner"
+        umask 077
+        mkdir -p "$state"
+        cd "$state"
+        secret=$(tr -d '\n' < /run/agenix/forgejo-runner-mac)
+        uuid=$(printf '%s' "$(printf '%s' "$secret" | cut -c1-16)" | xxd -p -c 64 |
+          sed -E 's/^(.{8})(.{4})(.{4})(.{4})(.{12})$/\1-\2-\3-\4-\5/')
+        cat > config.yaml <<EOF
+    log:
+      level: info
+      job_level: info
+    runner:
+      capacity: 1
+      labels:
+        - "self-hosted:host"
+        - "macos:host"
+      envs:
+        RUNNER_NAME: forgejo-mac
+    server:
+      connections:
+        forgejo:
+          url: https://git.2143.me/
+          uuid: $uuid
+          token_url: file:/run/agenix/forgejo-runner-mac
+    cache:
+      enabled: true
+    EOF
+        exec ${pkgs.forgejo-runner}/bin/forgejo-runner daemon --config "$state/config.yaml"
+  '';
 in {
   imports = [./home-cli.nix];
 
@@ -98,6 +139,26 @@ in {
   # throttles CPU and I/O: measured 18 tok/s that way versus 43 at Standard on
   # this machine. Standard is the launchd default and applies no such limits.
   launchd.agents.ollama.config.ProcessType = lib.mkForce "Standard";
+
+  # Enabled once secrets/forgejo-runner-mac.age exists (declared in
+  # darwin-macbook.nix). Register the runner and create the secret first; see
+  # docs/darwin-hosts.md.
+  launchd.agents.forgejo-runner = {
+    enable = osConfig.age.secrets ? forgejo-runner-mac;
+    config = {
+      ProgramArguments = ["${forgejoRunnerMac}"];
+      WorkingDirectory = "/Users/john";
+      EnvironmentVariables = {
+        HOME = "/Users/john";
+        PATH = "/etc/profiles/per-user/john/bin:/run/current-system/sw/bin:/nix/var/nix/profiles/default/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin";
+      };
+      RunAtLoad = true;
+      KeepAlive = true;
+      ProcessType = "Standard";
+      StandardOutPath = "/Users/john/Library/Logs/forgejo-runner.log";
+      StandardErrorPath = "/Users/john/Library/Logs/forgejo-runner.err.log";
+    };
+  };
 
   xdg.configFile = {
     # Read at the top of .config/fish/config.fish before any platform block.

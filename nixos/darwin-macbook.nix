@@ -1,4 +1,5 @@
 {
+  lib,
   pkgs,
   pkgs-stable,
   pkgs-master,
@@ -31,7 +32,11 @@
 
   nix.gc = {
     automatic = true;
-    interval = {Weekday = 0; Hour = 3; Minute = 0;};
+    interval = {
+      Weekday = 0;
+      Hour = 3;
+      Minute = 0;
+    };
     options = "--delete-older-than 14d";
   };
   nix.registry.nixpkgs.flake = inputs.nixpkgs;
@@ -96,18 +101,32 @@
   };
 
   age.identityPaths = ["/Users/john/.ssh/age"];
-  age.secrets.llm-runtime-keys = {
-    file = ../secrets/llm-runtime-keys.age;
-    mode = "0400";
-    owner = "john";
-    group = "staff";
-  };
-  age.secrets.llm-admin-keys = {
-    file = ../secrets/llm-admin-keys.age;
-    mode = "0400";
-    owner = "john";
-    group = "staff";
-  };
+  age.secrets =
+    {
+      llm-runtime-keys = {
+        file = ../secrets/llm-runtime-keys.age;
+        mode = "0400";
+        owner = "john";
+        group = "staff";
+      };
+      llm-admin-keys = {
+        file = ../secrets/llm-admin-keys.age;
+        mode = "0400";
+        owner = "john";
+        group = "staff";
+      };
+    }
+    // lib.optionalAttrs (builtins.pathExists (toString ../secrets + "/forgejo-runner-mac.age")) {
+      # Created after registering the Mac runner in Forgejo (docs/darwin-hosts.md).
+      # Guarded so a rebuild before then still evaluates; the LaunchAgent in
+      # home-macbook.nix enables itself once this secret exists.
+      forgejo-runner-mac = {
+        file = ../secrets/forgejo-runner-mac.age;
+        mode = "0400";
+        owner = "john";
+        group = "staff";
+      };
+    };
 
   # cleanup = "none" and no --cleanup/--zap: the Tailscale.app bundle and any
   # other manually installed app must survive activation.

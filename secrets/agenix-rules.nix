@@ -25,7 +25,8 @@ let
   # (LLM API keys, admin tools). Do NOT grant: hass-credentials, ntfy-topic-url,
   # restic passwords, smb credentials, gocryptfs, NAS, or personal secrets.
   mac = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIDOnQAO6xyPOM67ut324LHAm07OQ67bKJ0R9c0aTWA1o jschmidt@DCIL-L562P1Q5NQ-M";
-  # macbook is the personal Mac; it receives only the two LLM key files below.
+  # macbook is the personal Mac; it receives the two LLM key files below and its
+  # own Forgejo runner secret.
   macbook = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIAZ+dJLBD+o5mDZm+YrLZPPdafCXh3g9HNg/rMlPmGmq john@macbook-age";
   # US platform voters. These are the hosts' SSH host keys
   # (/etc/ssh/ssh_host_ed25519_key.pub), which is what agenix decrypts with
@@ -88,6 +89,10 @@ in {
   #   OPENAI_ADMIN_KEY=sk-admin-...
   #   OPENROUTER_ADMIN_KEY=sk-or-mgmt-...  (https://openrouter.ai/settings/management-keys)
   "llm-admin-keys.age".publicKeys = [office arch mac macbook];
+
+  # Forgejo Actions runner on macbook (labels self-hosted, macos). 40-character
+  # runner secret; see docs/darwin-hosts.md.
+  "forgejo-runner-mac.age".publicKeys = [office arch macbook];
 
   # Bait runtime keys for the pite canary. Same env-var names as the real
   # runtime file but with canarytokens.org-issued AWS-shaped tokens that ping

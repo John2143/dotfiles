@@ -34,9 +34,37 @@ The Darwin block in `.config/fish/config.fish` runs work-only setup
   key can log in if it is in `my-keys` **or** pasted into that file — and a
   rebuild never removes what was pasted. Add client keys to `my-keys`.
 - agenix: per-host age public keys live in `secrets/agenix-rules.nix`
-  (`~/.ssh/age` on each host). macbook is granted only
-  `llm-runtime-keys` and `llm-admin-keys`; it is not in `allKeys`.
+  (`~/.ssh/age` on each host). macbook is granted `llm-runtime-keys`,
+  `llm-admin-keys` and its own `forgejo-runner-mac`; it is not in `allKeys`.
 - Re-encrypt after editing rules: `cd secrets && agenix -r -i ~/.ssh/age`.
+
+## Forgejo Actions runner
+
+`home-macbook.nix` declares `launchd.agents.forgejo-runner`: the nixpkgs
+`forgejo-runner` daemon as a LaunchAgent in john's login session, with labels
+`self-hosted` and `macos` (capacity 1, host backend). It polls git.2143.me while
+the MacBook is on and awake; when the lid is closed, Forgejo holds the job until
+it wakes. The agent is enabled once `secrets/forgejo-runner-mac.age` exists (the
+secret is declared, guarded by `pathExists`, in `darwin-macbook.nix`).
+
+Register the runner once on git.2143.me for the `2143-Labs` org, name
+`forgejo-mac`, then store its 40-character secret:
+
+```fish
+cd ~/dotfiles/secrets
+agenix -e forgejo-runner-mac.age -i ~/.ssh/age
+darwin-rebuild switch --flake ~/dotfiles#macbook
+```
+
+The wrapper reads the secret at startup, derives the runner UUID from its first
+16 characters (the same convention as the NixOS runners in
+`nixos/github-configuration.nix`), writes
+`~/Library/Application Support/forgejo-runner/config.yaml` with mode 0600, and
+starts the daemon. Jobs request it with `runs-on: [self-hosted, macos]`.
+
+The runner executes jobs as `john`, so it can read john's keychain (including
+the Xcode signing account) and `/run/agenix/*` secrets. Keep its Forgejo scope
+to trusted repositories and workflows.
 
 ## SSH on macbook
 
