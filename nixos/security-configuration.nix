@@ -78,7 +78,7 @@
     serviceConfig.Type = "oneshot";
     script = ''
       for _ in $(seq 1 180); do
-        pgrep -x cage >/dev/null && break
+        pgrep -f 'bin/cage -s' >/dev/null && break
         sleep 1
       done
       chip=
@@ -89,7 +89,9 @@
         echo "term-touch-reset: attiny gpiochip not found" >&2
         exit 1
       fi
-      gpioset -c "$chip" 1=1
+      # gpioset v2 holds the line until killed; the line value lives in the
+      # attiny register (and the kernel's gpio cache), so 1 s is plenty.
+      timeout 1 gpioset -c "$chip" 1=1 || true
     '';
   };
 
