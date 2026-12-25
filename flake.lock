@@ -477,11 +477,11 @@
     },
     "nixpkgs-master": {
       "locked": {
-        "lastModified": 1798170586,
-        "narHash": "sha256-mA7y3yOiqS+yCZqvcGTgUpl+N/1tMLmyZJ6dpX7O2w8=",
+        "lastModified": 1798189203,
+        "narHash": "sha256-4OEgvoIfklz5I9cJJHTKmcXr5TZuTmP3Dcdsz5hWE78=",
         "owner": "NixOS",
         "repo": "nixpkgs",
-        "rev": "5470dd841e505d2b8eeac50f4e56da95f4b5a2bd",
+        "rev": "63a419783d5c5c899846b90c9dcdb1e2825cf652",
         "type": "github"
       },
       "original": {
@@ -522,11 +522,11 @@
     },
     "nixpkgs_2": {
       "locked": {
-        "lastModified": 1797460341,
-        "narHash": "sha256-vaHcLEvJYSWZxA8JACbMyoInlrige/XJbC8mJBsitds=",
-        "rev": "23bf3288d87fd6d46b0f2ef6e7050b770839f5d6",
+        "lastModified": 1798133650,
+        "narHash": "sha256-ejmD5mC0S2N2E7mJDaY4AW9CZSJ1CThjysHPc/swVrg=",
+        "rev": "cdaea047fcab9e534ffff5011e32872ec500665d",
         "type": "tarball",
-        "url": "https://releases.nixos.org/nixos/unstable/nixos-27.05pre1143916.23bf3288d87f/nixexprs.tar.zst"
+        "url": "https://releases.nixos.org/nixos/unstable/nixos-27.05pre1151249.cdaea047fcab/nixexprs.tar.zst"
       },
       "original": {
         "type": "tarball",
@@ -650,11 +650,11 @@
         ]
       },
       "locked": {
-        "lastModified": 1798171696,
-        "narHash": "sha256-Mz9ZY5C8P2eVVA3abcXDNFE8Z/RdV+xcMnZdNuH1K/8=",
+        "lastModified": 1798188876,
+        "narHash": "sha256-ckZm8O9kn2BTJ5p4AzNW8RvuykVyEH7rY83lQIxyR0M=",
         "ref": "refs/heads/main",
-        "rev": "106dd42edcab212ca447bf2351f0b4501b4eaccc",
-        "revCount": 70,
+        "rev": "70a4068c614a808df261d4ae41f475b183b64782",
+        "revCount": 73,
         "type": "git",
         "url": "https://git.2143.me/John2143/omp-secretary"
       },
