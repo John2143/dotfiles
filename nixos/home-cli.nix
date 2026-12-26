@@ -140,6 +140,8 @@ in {
       forgejo-mcp
       porkbun # registrar/DNS at porkbun.com, defined above
 
+      openssl
+
       fastfetch
       nh
       nixd
