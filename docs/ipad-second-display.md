@@ -191,11 +191,22 @@ cable (auto-MDIX on both ends, so any cable works), and either desktop serves it
   WireGuard tunnel to DOKS, so whichever desktop had the cable lost DOKS (arch's pods could not reach
   DOKS MongoDB). Rebuild the Mac after a renumber: its activation script swaps the old
   `thunderbolt` line for the new one.
-- The Mac leases a `10.66.0.10-254` address and reaches the server at `10.66.0.1`, so **nothing on
-  the Mac changes when the cable moves rooms**. nix-darwin appends `10.66.0.1 thunderbolt` to the
+- The Mac leases a `10.66.0.10-254` address and reaches the server at `10.66.0.1`, so **the cable
+  address is the same in either room**. nix-darwin appends `10.66.0.1 thunderbolt` to the
   Mac's `/etc/hosts`, so Deskflow can target a name instead of an address. The name is historical:
   this is plain Ethernet, not Thunderbolt. Until `darwin-rebuild` has run on the Mac, that entry
   does not exist — use the literal `10.66.0.1`.
+- The Mac's `deskflow-wire-switch` LaunchAgent (`nixos/packages/deskflow-wire-switch.nix`) keeps
+  Deskflow's host at `thunderbolt,<LAN IP>`, where the LAN IP belongs to the desktop that last had
+  the cable. Deskflow tries hosts in order, so it falls back to the LAN by itself; the agent
+  restarts the app to return to the cable after a re-plug. Its window comes forward each time unless
+  `autoHide=true` is set under `[gui]` in `~/Library/Deskflow/Deskflow.conf` (edit it with Deskflow
+  closed). Pressing Stop in that window is respected: the agent does not start a stopped core. Log:
+  `~/Library/Logs/deskflow-wire-switch.log`. A new cable-port MAC or LAN IP must be added to the
+  script's `lan_ip` table. To do it by hand, stop the agent
+  (`launchctl bootout gui/501/org.nix-community.home.deskflow-wire-switch`), type
+  `thunderbolt,192.168.5.76` (arch) or `thunderbolt,192.168.5.209` (office) in Deskflow's host
+  field, and press Restart.
 - Shared mode **also provides NAT**, in its own nftables table (`table ip nm-shared-<iface>`,
   created when the link comes up, removed when it goes down). So the wire can carry the Mac's
   internet as well; whether it does is purely the Mac's service order. Check with
@@ -319,5 +330,5 @@ deskflow-ctl client 1 | jq -r '.text'            # the first per-client pill; sl
 | `iPad USB ○` stays while streaming | `cable:` is false — the NCM netdev is up but NetworkManager has not bound the profile. Run `sudo ipad-usb-attach`. |
 | iPad's Tailscale/Headscale says *failed to resolve* `net.john2143.com` on the cable | The link does advertise DNS (`10.77.0.1`) and dnsmasq answers that name with the public IP, but the iPad sends **zero** queries to `:53` — it resolves via encrypted DNS and never contacts the control server, so it fails while Wi-Fi works. Moonlight is unaffected; use Wi-Fi for the VPN until the device-side resolver is understood. |
 | Deskflow unit cycles every 3 s | No `deskflow-server.conf` yet (exit 4), or the GUI's core owns the port (exit 5). |
-| `DF` is blue although the Mac is cabled | The widget colours by the route to the client, so the Mac's Deskflow client is connected through the LAN address. Point it at `thunderbolt` (`10.66.0.1`). |
+| `DF` is blue although the Mac is cabled | The widget colours by the route to the client, so the Mac's Deskflow client is connected through the LAN address. The Mac's `deskflow-wire-switch` agent should move it back within 30 s; check `~/Library/Logs/deskflow-wire-switch.log`. |
 | A client pill shows an IP instead of a name | The peer does not answer mDNS for that address (`avahi-resolve -a <ip>`); the bar falls back to the address. |
