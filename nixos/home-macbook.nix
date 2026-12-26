@@ -1,4 +1,5 @@
 {
+  config,
   lib,
   pkgs,
   pkgs-stable,
@@ -102,7 +103,7 @@ in {
   home.packages =
     (with pkgs; [
       alacritty
-      openrct2
+      #openrct2
       imagemagick
       kind
       doctl
@@ -154,6 +155,19 @@ in {
       ProcessType = "Standard";
       StandardOutPath = "/Users/john/Library/Logs/forgejo-runner.log";
       StandardErrorPath = "/Users/john/Library/Logs/forgejo-runner.err.log";
+    };
+  };
+
+  # Moves Deskflow back to the direct cable on re-plug and keeps its LAN
+  # fallback pointed at the desktop that has the cable.
+  launchd.agents.deskflow-wire-switch = {
+    enable = true;
+    config = {
+      ProgramArguments = [(lib.getExe (pkgs.callPackage ./packages/deskflow-wire-switch.nix {}))];
+      RunAtLoad = true;
+      KeepAlive = true;
+      StandardOutPath = "${config.home.homeDirectory}/Library/Logs/deskflow-wire-switch.log";
+      StandardErrorPath = "${config.home.homeDirectory}/Library/Logs/deskflow-wire-switch.log";
     };
   };
 
