@@ -108,6 +108,14 @@
     owner = "john";
     group = "staff";
   };
+  # OMP MCP server config (server definitions + bearer tokens). Home-manager
+  # links ~/.omp/agent/.mcp.json to it via nixos/modules/omp-config.nix.
+  age.secrets.omp-mcp = {
+    file = ../secrets/omp-mcp.json.age;
+    mode = "0400";
+    owner = "john";
+    group = "staff";
+  };
 
   # cleanup = "none" and no --cleanup/--zap: the Tailscale.app bundle and any
   # other manually installed app must survive activation.

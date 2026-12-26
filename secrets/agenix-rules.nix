@@ -25,7 +25,8 @@ let
   # (LLM API keys, admin tools). Do NOT grant: hass-credentials, ntfy-topic-url,
   # restic passwords, smb credentials, gocryptfs, NAS, or personal secrets.
   mac = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIDOnQAO6xyPOM67ut324LHAm07OQ67bKJ0R9c0aTWA1o jschmidt@DCIL-L562P1Q5NQ-M";
-  # macbook is the personal Mac; it receives only the two LLM key files below.
+  # macbook is the personal Mac; it receives only the two LLM key files and
+  # omp-mcp below.
   macbook = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIAZ+dJLBD+o5mDZm+YrLZPPdafCXh3g9HNg/rMlPmGmq john@macbook-age";
   # US platform voters. These are the hosts' SSH host keys
   # (/etc/ssh/ssh_host_ed25519_key.pub), which is what agenix decrypts with

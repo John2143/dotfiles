@@ -18,7 +18,7 @@
 # (/run/agenix/omp-mcp): one secret to rotate, every write carries the agent's
 # identity. Enabled only where that secret exists -- same gate as .mcp.json in
 # omp-config.nix -- so hosts importing home-cli.nix without it (nas, big,
-# closet, strradmsad, darwin) never evaluate the secret path.
+# closet, strradmsad, mac) never evaluate the secret path.
 #
 # The API token must be permitted on the routes used here:
 #   /tasks/:id/attachments (GET, POST)            -- attach list/upload/download
