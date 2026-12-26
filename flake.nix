@@ -600,6 +600,7 @@
               services.tailmix = {
                 enable = true;
                 profiles = ["home"];
+                defaultDnsProfile = "home";
               };
               services.k3s = {
                 enable = true;

@@ -4,5 +4,7 @@
   services.tailmix = {
     enable = true;
     profiles = ["home" "plat"];
+    # k3s sends pod DNS to 100.100.100.100, so it must resolve public names too.
+    defaultDnsProfile = "home";
   };
 }

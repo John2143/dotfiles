@@ -27,6 +27,12 @@
       description = "tailmix profile names to ensure after the daemon starts.";
     };
 
+    defaultDnsProfile = lib.mkOption {
+      type = lib.types.nullOr lib.types.str;
+      default = null;
+      description = "Profile whose tailnet resolvers answer names no tailnet owns. Without one, 100.100.100.100 returns SERVFAIL for public names.";
+    };
+
     extraFlags = lib.mkOption {
       type = lib.types.listOf lib.types.str;
       default = [];

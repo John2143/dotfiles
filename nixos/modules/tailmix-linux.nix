@@ -39,6 +39,9 @@
       exit 1
     fi
     ${ensureProfiles}
+    ${lib.optionalString (cfg.defaultDnsProfile != null) ''
+      tailmix dns routes bind --profile ${lib.escapeShellArg cfg.defaultDnsProfile} . --replace
+    ''}
   '';
 in {
   imports = [./tailmix-common.nix];
@@ -58,6 +61,11 @@ in {
         ["network-online.target"]
         ++ lib.optional config.networking.networkmanager.enable "NetworkManager-wait-online.service";
       stopIfChanged = false;
+      # Without openresolv here, tailmixd runs systemd's resolvconf shim, which
+      # rejects its arguments, and applies no DNS configuration at all.
+      path =
+        [pkgs.procps pkgs.getent pkgs.kmod]
+        ++ lib.optional config.networking.resolvconf.enable config.networking.resolvconf.package;
       serviceConfig = {
         Type = "simple";
         ExecStart = "${lib.getExe' cfg.package "tailmixd"} ${lib.escapeShellArgs daemonFlags}";
