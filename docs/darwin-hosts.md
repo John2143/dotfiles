@@ -35,7 +35,7 @@ The Darwin block in `.config/fish/config.fish` runs work-only setup
   rebuild never removes what was pasted. Add client keys to `my-keys`.
 - agenix: per-host age public keys live in `secrets/agenix-rules.nix`
   (`~/.ssh/age` on each host). macbook is granted only
-  `llm-runtime-keys` and `llm-admin-keys`; it is not in `allKeys`.
+  `llm-runtime-keys`, `llm-admin-keys` and `omp-mcp`; it is not in `allKeys`.
 - Re-encrypt after editing rules: `cd secrets && agenix -r -i ~/.ssh/age`.
 
 ## SSH on macbook

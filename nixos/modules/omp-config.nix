@@ -827,7 +827,7 @@ in
     # link. To disable a server, add it to "disabledServers" in
     # ~/.omp/agent/mcp.json by hand -- `/mcp disable <name>` may write the
     # decrypted config back out as a plain file; force replaces such a copy.
-    # Only present on hosts that declare the secret (office, arch).
+    # Only present on hosts that declare the secret (office, arch, macbook).
     ".omp/agent/.mcp.json" = lib.mkIf ((osConfig.age.secrets or { }) ? omp-mcp) {
       source = config.lib.file.mkOutOfStoreSymlink osConfig.age.secrets.omp-mcp.path;
       force = true;
