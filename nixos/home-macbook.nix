@@ -1,4 +1,5 @@
 {
+  config,
   lib,
   pkgs,
   pkgs-stable,
@@ -98,6 +99,19 @@ in {
   # throttles CPU and I/O: measured 18 tok/s that way versus 43 at Standard on
   # this machine. Standard is the launchd default and applies no such limits.
   launchd.agents.ollama.config.ProcessType = lib.mkForce "Standard";
+
+  # Moves Deskflow back to the direct cable on re-plug and keeps its LAN
+  # fallback pointed at the desktop that has the cable.
+  launchd.agents.deskflow-wire-switch = {
+    enable = true;
+    config = {
+      ProgramArguments = [(lib.getExe (pkgs.callPackage ./packages/deskflow-wire-switch.nix {}))];
+      RunAtLoad = true;
+      KeepAlive = true;
+      StandardOutPath = "${config.home.homeDirectory}/Library/Logs/deskflow-wire-switch.log";
+      StandardErrorPath = "${config.home.homeDirectory}/Library/Logs/deskflow-wire-switch.log";
+    };
+  };
 
   xdg.configFile = {
     # Read at the top of .config/fish/config.fish before any platform block.
