@@ -129,9 +129,10 @@
       Resolve = {
         DNSOverTLS = "true";
         DNSSEC = "true";
-        Domains = [
-          "~."
-        ];
+        # No global "~." domain: tailmix claims "~." on tailscale0, and resolved
+        # queries every scope with an equal match and keeps the first answer, so
+        # tailnet names raced public DNS and lost. The servers in
+        # networking.nameservers still answer whenever tailmix is down.
         FallbackDNS = [
           "1.1.1.1"
           "1.0.0.1"
