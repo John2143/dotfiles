@@ -65,7 +65,7 @@ in {
   home.packages =
     (with pkgs; [
       alacritty
-      openrct2
+      #openrct2
       imagemagick
       kind
       doctl
