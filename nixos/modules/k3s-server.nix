@@ -76,15 +76,20 @@
     # (MetalLB LoadBalancer services, e.g. traefik at .6.11). Approved in headscale per-node.
     # closet serves both prefixes and nas is the standby: headscale elects the
     # online, approved router with the lowest node ID on each restart. arch
-    # (node 1) overrides this to advertise nothing — arch-configuration.nix.
+    # runs tailmix, not tailscaled, so the guard keeps this flag off there.
     # extraSetFlags, not extraUpFlags: the latter is applied only with an
     # authKeyFile, which these hosts do not set. `tailscale set` keeps any
     # existing exit-node advertisement.
-    services.tailscale.extraSetFlags = ["--advertise-routes=192.168.6.0/24,192.168.5.0/24"];
+    services.tailscale.extraSetFlags = lib.mkIf config.services.tailscale.enable ["--advertise-routes=192.168.6.0/24,192.168.5.0/24"];
 
     # k3s needs avahi for mDNS server discovery (closet.local, arch.local, nas.local)
     systemd.services.k3s = {
-      after = [ "avahi-daemon.service" "tailscaled.service" ] ++ config.custom.k3sStorageAfter;
+      after =
+        ["avahi-daemon.service"]
+        ++ lib.optional config.services.tailscale.enable "tailscaled.service"
+        ++ lib.optional (config.services.tailmix.enable or false) "tailmixd.service"
+        ++ lib.optional ((config.services.tailmix.enable or false) && (config.services.tailmix.profiles or []) != []) "tailmix-profiles.service"
+        ++ config.custom.k3sStorageAfter;
       wants = [ "avahi-daemon.service" ];
       environment.K3S_RESOLV_CONF = "/etc/rancher/k3s/resolv.conf";
       serviceConfig = {

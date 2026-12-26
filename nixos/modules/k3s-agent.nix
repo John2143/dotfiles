@@ -111,7 +111,8 @@
     # falls through to Tailscale's rules as normal.
     #
     # See research: ai_research/what-is-the-best-way-to-run-a-kubernetes-node-on-a-computer-that/final_report.md
-    systemd.services.pod-cidr-route = {
+    # Only Tailscale uses rule 5270/table 52; tailmix does not install that rule.
+    systemd.services.pod-cidr-route = lib.mkIf config.services.tailscale.enable {
       description = "Add ip rule for pod CIDR traffic before Tailscale";
       after = [ "tailscaled.service" "network.target" ];
       wants = [ "tailscaled.service" ];

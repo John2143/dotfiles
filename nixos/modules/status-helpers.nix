@@ -28,6 +28,8 @@
   refreshPlugin = entry: "noctalia msg plugin john/dotfiles-bar:${entry} all refresh >/dev/null 2>&1 || true";
 
   isDesk = builtins.elem compName ["arch" "office"];
+  tailmixPkg = pkgs.callPackage ../packages/tailmix.nix {};
+  tailmixRuntime = lib.optional (osConfig.services.tailmix.enable or false) tailmixPkg;
 
   # Copy the date and time; the clock widget's right-click action runs this.
   copy-date = pkgs.writeShellApplication {
@@ -431,8 +433,30 @@
 
   tailscale-status = pkgs.writeShellApplication {
     name = "tailscale-status";
-    runtimeInputs = with pkgs; [tailscale jq coreutils gawk];
+    runtimeInputs = with pkgs; [tailscale jq coreutils gawk] ++ tailmixRuntime;
     text = ''
+      if command -v tailmix >/dev/null 2>&1 && tmix=$(tailmix status --json 2>/dev/null); then
+        state=$(printf '%s' "$tmix" | jq -r '.state // "down"')
+        if printf '%s' "$tmix" | jq -e '[.profiles[]? | select(.runtimeState == "needs-login")] | length > 0' >/dev/null 2>&1; then
+          jq -nc '{text: "", class: "needs-login", tooltip: "Tailmix: Needs login"}'
+        elif [ "$state" = "up" ]; then
+          ip=$(printf '%s' "$tmix" | jq -r '[.profiles[]? | .selfIps[]?][0] // "?"')
+          name=$(printf '%s' "$tmix" | jq -r '([.profiles[]? | select(.selfDnsName != null and .selfDnsName != "") | .selfDnsName][0] // "?") | rtrimstr(".")')
+          profiles=$(printf '%s' "$tmix" | jq -r '[.profiles[]? | select(.runtimeState == "running") | .name] | join(", ")')
+          exit_name=$(printf '%s' "$tmix" | jq -r '(.exitNodes.selected.dnsName // .exitNodes.selected.profileName // "") | rtrimstr(".")')
+          if [ -n "$exit_name" ]; then
+            jq -nc --arg ip "$ip" --arg name "$name" --arg profiles "$profiles" --arg exit_name "$exit_name" \
+              '{text: "", class: "connected", tooltip: "Tailmix: Connected (\($name))\nIP: \($ip)\nProfiles: \($profiles)\nExit: \($exit_name)"}'
+          else
+            jq -nc --arg ip "$ip" --arg name "$name" --arg profiles "$profiles" \
+              '{text: "", class: "connected", tooltip: "Tailmix: Connected (\($name))\nIP: \($ip)\nProfiles: \($profiles)"}'
+          fi
+        else
+          jq -nc --arg state "$state" '{text: "", class: "disconnected", tooltip: "Tailmix: \($state)"}'
+        fi
+        exit 0
+      fi
+
       data=$(tailscale status --json 2>/dev/null) || {
         jq -nc '{text: "", class: "disconnected", tooltip: "Tailscale: not running"}'
         exit 0
@@ -480,8 +504,47 @@
   # (Nerd Font codepoints) so the script stays ASCII.
   tailscale-panel-data = pkgs.writeShellApplication {
     name = "tailscale-panel-data";
-    runtimeInputs = with pkgs; [tailscale jq coreutils gawk];
+    runtimeInputs = with pkgs; [tailscale jq coreutils gawk] ++ tailmixRuntime;
     text = ''
+      if command -v tailmix >/dev/null 2>&1 && output=$(tailmix status --json 2>/dev/null); then
+        selected=$(printf '%s' "$output" | jq -c '.exitNodes.selected // null')
+        peers='[]'
+        while IFS= read -r profile; do
+          [ -n "$profile" ] || continue
+          pdata=$(tailmix ts -p "$profile" status --json 2>/dev/null) || continue
+          peers=$(jq -nc --argjson acc "$peers" --arg pn "$profile" --argjson d "$pdata" \
+            '$acc + [($d.Peer // {})[] | {
+              profile: $pn,
+              name: (.HostName // ""),
+              ip: (.TailscaleIPs[0] // ""),
+              online: (.Online // false),
+              os: (.OS // ""),
+              exit_node: (.ExitNodeOption // false),
+              active: (.Active // false)
+            }]')
+        done < <(printf '%s' "$output" | jq -r '.profiles[]? | select(.runtimeState == "running" or .runtimeState == "starting") | .name')
+        printf '%s' "$output" | jq -c --argjson peers "$peers" --argjson selected "$selected" '
+          (.profiles // []) as $profiles
+          | ([ $profiles[] | select(.runtimeState == "needs-login") ] | length > 0) as $needs
+          | (if $needs then "Needs Login"
+             elif .state == "up" then "Connected"
+             else "Stopped" end) as $state
+          | {
+              tailnet: ([ $profiles[] | select(.magicDnsSuffix != null and .magicDnsSuffix != "") | .magicDnsSuffix | rtrimstr(".") ] | unique | join(", ")),
+              state: $state,
+              icon: (if $needs then "\uf071" elif .state != "up" then "\uf1e6" elif $selected != null then "\uf023" else "\uf127" end),
+              self_name: (([ $profiles[] | select(.selfDnsName != null and .selfDnsName != "") | .selfDnsName | rtrimstr(".") | split(".")[0] ][0]) // ""),
+              self_ip: (([ $profiles[] | .selfIps[]? ][0]) // ""),
+              exit_name: (if $selected == null then "None" else (($selected.dnsName // $selected.profileName // "") | rtrimstr(".") | if . == "" then "?" else . end) end),
+              exit_ip: (if $selected == null then "" else ($selected.peerIp // "") end),
+              peers_online: ([$peers[] | select(.online)] | length),
+              peers_total: ([$peers[]] | length),
+              exit_count: ([$peers[] | select(.exit_node)] | length),
+              peers: ($peers | sort_by(.name))
+            }'
+        exit 0
+      fi
+
       output=$(tailscale status --json 2>/dev/null) || {
         jq -nc '{
           tailnet: "", state: "Stopped", icon: "\uf1e6",
@@ -545,15 +608,24 @@
 
   tailscale-toggle = pkgs.writeShellApplication {
     name = "tailscale-toggle";
-    runtimeInputs = with pkgs; [tailscale jq coreutils];
+    runtimeInputs = with pkgs; [tailscale jq coreutils] ++ tailmixRuntime;
     text = ''
-      running=$(tailscale status --json 2>/dev/null | jq -e '.BackendState == "Running"' >/dev/null 2>&1 && echo true || echo false)
       # The setuid wrapper, by path: a service or widget session's PATH need not
       # carry it.
-      if [ "$running" = "true" ]; then
-        /run/wrappers/bin/sudo tailscale down
+      if command -v tailmix >/dev/null 2>&1 && tmix=$(tailmix status --json 2>/dev/null); then
+        state=$(printf '%s' "$tmix" | jq -r '.state // "down"')
+        if [ "$state" = "up" ]; then
+          /run/wrappers/bin/sudo tailmix down
+        else
+          /run/wrappers/bin/sudo tailmix up
+        fi
       else
-        /run/wrappers/bin/sudo tailscale up --login-server=https://net.john2143.com
+        running=$(tailscale status --json 2>/dev/null | jq -e '.BackendState == "Running"' >/dev/null 2>&1 && echo true || echo false)
+        if [ "$running" = "true" ]; then
+          /run/wrappers/bin/sudo tailscale down
+        else
+          /run/wrappers/bin/sudo tailscale up --login-server=https://net.2143.me
+        fi
       fi
       sleep 2
       ${refreshPlugin "tailscale"}
@@ -565,19 +637,35 @@
     name = "tailscale-exit-node";
     # `noctalia` comes from PATH: the dmenu reads stdin lines and prints the
     # picked one, the same contract wofi --dmenu had.
-    runtimeInputs = with pkgs; [tailscale jq coreutils libnotify];
+    runtimeInputs = with pkgs; [tailscale jq coreutils libnotify] ++ tailmixRuntime;
     text = ''
-      nodes=$(tailscale status --json | jq -r '.Peer[] | select(.ExitNodeOption == true) | .DNSName | rtrimstr(".")' 2>/dev/null | sort || true)
-      if [ -z "$nodes" ]; then
-        notify-send "Tailscale" "No exit node candidates found"
-        exit 0
-      fi
-      choice=$(printf 'None\n%s\n' "$nodes" | noctalia dmenu -p "Exit Node" 2>/dev/null || true)
       # The setuid wrapper, by path: the bar's PATH only has the plain sudo binary.
-      if [ "$choice" = None ]; then
-        /run/wrappers/bin/sudo tailscale set --exit-node=
-      elif [ -n "$choice" ]; then
-        /run/wrappers/bin/sudo tailscale set --exit-node="$choice" --exit-node-allow-lan-access
+      if command -v tailmix >/dev/null 2>&1 && tailmix status --json >/dev/null 2>&1; then
+        nodes=$(tailmix exit-node list --json 2>/dev/null | jq -r '.available[]? | (.dnsName // "" | rtrimstr(".")) as $dns | "\(.profileName):\(if $dns == "" then .nodeId else $dns end)"' 2>/dev/null | sort -u || true)
+        if [ -z "$nodes" ]; then
+          notify-send "Tailmix" "No exit node candidates found"
+          exit 0
+        fi
+        choice=$(printf 'None\n%s\n' "$nodes" | noctalia dmenu -p "Exit Node" 2>/dev/null || true)
+        if [ "$choice" = None ]; then
+          /run/wrappers/bin/sudo tailmix exit-node clear
+        elif [ -n "$choice" ]; then
+          profile=''${choice%%:*}
+          peer=''${choice#*:}
+          /run/wrappers/bin/sudo tailmix exit-node set --profile "$profile" "$peer"
+        fi
+      else
+        nodes=$(tailscale status --json | jq -r '.Peer[] | select(.ExitNodeOption == true) | .DNSName | rtrimstr(".")' 2>/dev/null | sort || true)
+        if [ -z "$nodes" ]; then
+          notify-send "Tailscale" "No exit node candidates found"
+          exit 0
+        fi
+        choice=$(printf 'None\n%s\n' "$nodes" | noctalia dmenu -p "Exit Node" 2>/dev/null || true)
+        if [ "$choice" = None ]; then
+          /run/wrappers/bin/sudo tailscale set --exit-node=
+        elif [ -n "$choice" ]; then
+          /run/wrappers/bin/sudo tailscale set --exit-node="$choice" --exit-node-allow-lan-access
+        fi
       fi
       sleep 1
       ${refreshPlugin "tailscale"}
@@ -592,6 +680,7 @@
   # from the host's macbook-link module; hosts without it have none.
   deskflow-ctl = pkgs.callPackage ../packages/deskflow-ctl.nix {
     wireIfaces = osConfig.services.macbookLink.interfaces or [];
+    tailmix = tailmixPkg;
   };
 in {
   # The iPad and Deskflow helpers only mean anything where those modules are
