@@ -134,7 +134,7 @@ python3.pkgs.buildPythonApplication rec {
     # plugin_manager). buildPythonApplication entry points inject sys.path
     # in-process only, so those children would not find the package or its
     # transitive dependencies. Export the closed set for them.
-    dependencyPath = lib.makeSearchPath python3.sitePackages (lib.closePropagation dependencies);
+    dependencyPath = lib.makeSearchPath python3.sitePackages (python3.pkgs.requiredPythonModules dependencies);
   in ''
     gappsWrapperArgs+=(
       --prefix PATH : ${lib.makeBinPath [bluez dbus systemd]}

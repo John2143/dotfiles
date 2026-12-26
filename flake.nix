@@ -253,7 +253,7 @@
           ./nixos/modules/k3s-agent.nix
           ./nixos/modules/restic-backup.nix
           ./nixos/modules/nas-mounts.nix
-          ./nixos/tailscale.nix
+          ./nixos/tailmix.nix
           ./nixos/modules/hil-host.nix
 
           ./nixos/modules/attic.nix
@@ -289,7 +289,7 @@
           ./nixos/modules/restic-backup.nix
           ./nixos/modules/nas-mounts.nix
           ./nixos/modules/basestation.nix
-          ./nixos/tailscale.nix
+          ./nixos/tailmix.nix
           ./nixos/modules/hil-host.nix
 
           ./nixos/modules/attic.nix
@@ -588,6 +588,11 @@
         };
       };
 
+    packages.x86_64-linux.tailmix =
+      nixpkgs.legacyPackages.x86_64-linux.callPackage ./nixos/packages/tailmix.nix {};
+    packages.aarch64-darwin.tailmix =
+      nixpkgs.legacyPackages.aarch64-darwin.callPackage ./nixos/packages/tailmix.nix {};
+
     packages.x86_64-linux.installer = nixosConfigurations.installer.config.system.build.isoImage;
     packages.x86_64-linux.waytop = nixpkgs.legacyPackages.x86_64-linux.callPackage ./nixos/waytop.nix {
       src = waytop;
@@ -768,6 +773,7 @@
         inputs.home-manager.darwinModules.default
         agenix.darwinModules.default
         ./nixos/darwin-macbook.nix
+        ./nixos/tailmix-darwin.nix
       ];
     };
   };

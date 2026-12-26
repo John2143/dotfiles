@@ -115,6 +115,14 @@
         owner = "john";
         group = "staff";
       };
+      # OMP MCP server config (server definitions + bearer tokens). Home-manager
+      # links ~/.omp/agent/.mcp.json to it via nixos/modules/omp-config.nix.
+      omp-mcp = {
+        file = ../secrets/omp-mcp.json.age;
+        mode = "0400";
+        owner = "john";
+        group = "staff";
+      };
     }
     // lib.optionalAttrs (builtins.pathExists (toString ../secrets + "/forgejo-runner-mac.age")) {
       # Created after registering the Mac runner in Forgejo (docs/darwin-hosts.md).

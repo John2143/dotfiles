@@ -121,7 +121,9 @@ is attached to each run as the `fleet-deploy-report` artifact:
   - `NOT APPLIED` — tofu failed before reaching the host
   - `HELD (<host> not deployed)` — an earlier host in its chain did not deploy
   - `OFFLINE` — port 22 did not answer. **A name that does not resolve looks the same**.
-    If a host stays `OFFLINE`, test its `ADDR` from the runner
+    If a host stays `OFFLINE`, test its `ADDR` from the runner. An omp agent's `bash` tool has no
+    `/dev/tcp`, so running the script there reports every host `OFFLINE`; run it with
+    `/run/current-system/sw/bin/bash`
   - `REBOOT NEEDED`, `STAGED (…): REBOOT NEEDED`, `ok`, `ok (unchanged)`, `DRIFT (…)`
 - `run.log` — this run's detail; `run.log.1` — the previous run.
 - `deployed-rev` — the last commit a full run deployed with nothing needing attention.

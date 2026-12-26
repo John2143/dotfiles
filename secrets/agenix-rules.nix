@@ -25,8 +25,8 @@ let
   # (LLM API keys, admin tools). Do NOT grant: hass-credentials, ntfy-topic-url,
   # restic passwords, smb credentials, gocryptfs, NAS, or personal secrets.
   mac = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIDOnQAO6xyPOM67ut324LHAm07OQ67bKJ0R9c0aTWA1o jschmidt@DCIL-L562P1Q5NQ-M";
-  # macbook is the personal Mac; it receives the two LLM key files below and its
-  # own Forgejo runner secret.
+  # macbook is the personal Mac; it receives the two LLM key files, omp-mcp and
+  # its own Forgejo runner secret below.
   macbook = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIAZ+dJLBD+o5mDZm+YrLZPPdafCXh3g9HNg/rMlPmGmq john@macbook-age";
   # US platform voters. These are the hosts' SSH host keys
   # (/etc/ssh/ssh_host_ed25519_key.pub), which is what agenix decrypts with
@@ -152,7 +152,7 @@ in {
   # cryptographic secret (public server, anyone with the name can publish),
   # but keeping it out of the Nix store avoids accidental exposure.
   "ntfy-topic-url.age".publicKeys = [office arch pite nas];
-  "omp-mcp.json.age".publicKeys = [office arch];
+  "omp-mcp.json.age".publicKeys = [office arch macbook];
   # Porkbun API key pair, CLI config.json format: {"apikey","secretapikey"}.
   "porkbun-api.json.age".publicKeys = [office arch];
   # MikroTik SSH key — router (192.168.1.1) + two switches.

@@ -23,10 +23,14 @@
   lib,
   ...
 }: let
-  # Only hosts that actually run Tailscale can order on it.
+  # Only hosts that actually run Tailscale or tailmix can order on them.
   tailscaledOrder = lib.optionals config.services.tailscale.enable [
     "x-systemd.requires=tailscaled.service"
     "x-systemd.after=tailscaled.service"
+  ];
+  tailmixOrder = lib.optionals (config.services.tailmix.enable or false) [
+    "x-systemd.requires=tailmixd.service"
+    "x-systemd.after=tailmixd.service"
   ];
   mountOpts = [
     "x-systemd.automount"
@@ -48,7 +52,7 @@
     "file_mode=0644"
     "dir_mode=0755"
     "nofail"
-  ] ++ tailscaledOrder;
+  ] ++ tailscaledOrder ++ tailmixOrder;
 in {
   environment.systemPackages = [pkgs.cifs-utils];
 
