@@ -58,20 +58,17 @@
   # Forgejo Actions runner for git.2143.me, labels self-hosted and macos. A
   # LaunchAgent in john's login session: it runs whenever the MacBook is on and
   # awake (when the lid is closed, jobs wait in Forgejo until it wakes). The
-  # registration secret lives in agenix (secrets/forgejo-runner-mac.age, 40
-  # characters); config.yaml is written under ~/Library at startup so no secret
-  # reaches the nix store. The UUID is the hex form of the secret's first 16
-  # characters, matching the NixOS runners in github-configuration.nix.
+  # runner was registered once for the 2143-Labs org (docs/darwin-hosts.md); its
+  # token lives in agenix (secrets/forgejo-runner-mac.age, 40 characters) and its
+  # UUID is recorded here, since the API assigns an opaque one. config.yaml is
+  # written under ~/Library at startup so no secret reaches the nix store.
   forgejoRunnerMac = pkgs.writeShellScript "forgejo-runner-mac" ''
         set -eu
-        export PATH="${lib.makeBinPath [pkgs.coreutils pkgs.gnused pkgs.xxd]}:$PATH"
+        export PATH="${lib.makeBinPath [pkgs.coreutils]}:$PATH"
         state="$HOME/Library/Application Support/forgejo-runner"
         umask 077
         mkdir -p "$state"
         cd "$state"
-        secret=$(tr -d '\n' < /run/agenix/forgejo-runner-mac)
-        uuid=$(printf '%s' "$(printf '%s' "$secret" | cut -c1-16)" | xxd -p -c 64 |
-          sed -E 's/^(.{8})(.{4})(.{4})(.{4})(.{12})$/\1-\2-\3-\4-\5/')
         cat > config.yaml <<EOF
     log:
       level: info
@@ -87,7 +84,7 @@
       connections:
         forgejo:
           url: https://git.2143.me/
-          uuid: $uuid
+          uuid: ae6db797-88d0-420f-a893-227e6e6f15c8
           token_url: file:/run/agenix/forgejo-runner-mac
     cache:
       enabled: true
