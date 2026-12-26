@@ -147,7 +147,7 @@ in {
   # cryptographic secret (public server, anyone with the name can publish),
   # but keeping it out of the Nix store avoids accidental exposure.
   "ntfy-topic-url.age".publicKeys = [office arch pite nas];
-  "omp-mcp.json.age".publicKeys = [office arch];
+  "omp-mcp.json.age".publicKeys = [office arch macbook];
   # Porkbun API key pair, CLI config.json format: {"apikey","secretapikey"}.
   "porkbun-api.json.age".publicKeys = [office arch];
   # MikroTik SSH key — router (192.168.1.1) + two switches.
