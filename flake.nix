@@ -586,64 +586,6 @@
             })
           ];
         };
-      }
-      // {
-        vm-tailmix-test = nixpkgs.lib.nixosSystem {
-          system = "x86_64-linux";
-          specialArgs = {inherit inputs;};
-          modules = [
-            ({modulesPath, pkgs, ...}: {
-              imports = [
-                ./nixos/modules/tailmix-linux.nix
-                (modulesPath + "/virtualisation/qemu-vm.nix")
-              ];
-              services.tailmix = {
-                enable = true;
-                profiles = ["home"];
-                defaultDnsProfile = "home";
-              };
-              services.k3s = {
-                enable = true;
-                role = "server";
-                disable = ["traefik" "servicelb"];
-              };
-              environment.etc."rancher/k3s/resolv.conf".text = "nameserver 100.100.100.100\n";
-              systemd.services.k3s.environment.K3S_RESOLV_CONF = "/etc/rancher/k3s/resolv.conf";
-              networking.firewall = {
-                enable = true;
-                trustedInterfaces = ["tailscale0"];
-                interfaces.cni0 = {
-                  allowedUDPPorts = [53];
-                  allowedTCPPorts = [53];
-                };
-              };
-              environment.systemPackages = [pkgs.dnsmasq];
-              services.openssh = {
-                enable = true;
-                settings.PasswordAuthentication = true;
-              };
-              users.users.john = {
-                isNormalUser = true;
-                extraGroups = ["wheel"];
-                initialPassword = "john";
-                openssh.authorizedKeys.keys = my-keys;
-              };
-              virtualisation = {
-                memorySize = 4096;
-                cores = 2;
-                graphics = false;
-                forwardPorts = [
-                  {
-                    from = "host";
-                    host.port = 2222;
-                    guest.port = 22;
-                  }
-                ];
-              };
-              system.stateVersion = "25.11";
-            })
-          ];
-        };
       };
 
     packages.x86_64-linux.tailmix =
