@@ -96,7 +96,7 @@ in
       wantedBy = [ "multi-user.target" ];
       after = [ "network.target" ];
       serviceConfig = {
-        ExecStart = "${pkgs.prometheus-nvidia-gpu-exporter}/bin/nvidia_gpu_exporter --nvidia-smi-command=${config.hardware.nvidia.package.bin}/bin/nvidia-smi --web.listen-address=:9835";
+        ExecStart = "${pkgs.prometheus-nvidia-gpu-exporter}/bin/nvidia_gpu_exporter --collect.backend=exec --nvidia-smi-command=${config.hardware.nvidia.package.bin}/bin/nvidia-smi --web.listen-address=:9835";
         Restart = "on-failure";
       };
     };
