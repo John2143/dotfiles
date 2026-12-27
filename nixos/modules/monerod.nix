@@ -4,15 +4,20 @@
 # restricted RPC on arch's pod gateway address. Nothing else can connect:
 # in-peers=0 and the closed 18080 stop inbound P2P, and 18089 is accepted from
 # pod addresses only. Outbound sync still works.
-{lib, ...}: let
+{
+  lib,
+  pkgs,
+  ...
+}: let
   # arch's cni0 address (pod CIDR 10.42.5.0/24). It changes if arch is ever
   # re-registered as a cluster node; workloads/btcpay in the argo repo uses it too.
   podGateway = "10.42.5.1";
   port = 18089;
+  dataDir = "/mnt/monero/monero";
 in {
   services.monero = {
     enable = true;
-    dataDir = "/mnt/monero/monero";
+    inherit dataDir;
     limits.threads = 4;
     limits.syncSize = 100;
     extraConfig = ''
@@ -35,6 +40,8 @@ in {
     # At boot cni0 may not exist yet, so the bind fails: keep retrying.
     startLimitIntervalSec = 0;
     serviceConfig = {
+      # The chain was synced by john's own monerod; "+" runs this as root.
+      ExecStartPre = lib.mkBefore ["+${pkgs.coreutils}/bin/chown -R monero:monero ${dataDir}"];
       RestartSec = 10;
       # Closing the database can take minutes.
       TimeoutStopSec = "5min";
