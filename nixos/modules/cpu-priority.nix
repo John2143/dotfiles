@@ -35,7 +35,7 @@
 # Getting a process into a tier needs the launcher to name the slice; weights
 # alone cannot separate two processes that already share a cgroup. Discord,
 # Fluxer and firefox are wrapped below; alacritty and voxtype in home.nix;
-# steam and monerod in .config/startup.fish. The game is not launched from this repo: put
+# steam in .config/startup.fish. The game is not launched from this repo: put
 #   systemd-run --user --scope --slice=games.slice -- %command%
 # in the game's Steam launch options.
 {
