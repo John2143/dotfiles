@@ -287,7 +287,7 @@ in {
           #
           # OMP agents do come back, through hooks rather than a recorded pane
           # command: `record` writes each agent pane's session file on every save
-          # (continuum saves every 5 min), and `resume` sends `omp --resume <file>`
+          # (continuum saves every 2 min), and `resume` sends `omp --resume <file>`
           # into the panes resurrect recreated. Panes that were plain shells had no
           # start command to replay, hence the mapping. See scripts/omp-tmux.sh.
           set -g @resurrect-hook-post-save-all '${pkgs.bash}/bin/bash ${../scripts/omp-tmux.sh} record >/dev/null 2>&1'
@@ -297,9 +297,9 @@ in {
       {
         plugin = continuum;
         extraConfig = ''
-          # Restore on server start (the default is off) and save every 5 minutes.
+          # Restore on server start (the default is off) and save every 2 minutes.
           set -g @continuum-restore 'on'
-          set -g @continuum-save-interval '5'
+          set -g @continuum-save-interval '2'
           # Must be set here, before continuum's run-shell: continuum saves only
           # through a `#(continuum_save.sh)` interpolation that it prepends to
           # status-right at load. Setting it from .tmux.conf instead (emitted after
@@ -458,7 +458,6 @@ in {
     enable = true;
     scdaemonSettings = {
       disable-ccid = "";
-      disable-pcsc = "";
     };
   };
 

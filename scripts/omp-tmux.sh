@@ -6,16 +6,18 @@
 # snapshot has no command to replay (@resurrect-processes stays off). Two
 # resurrect hooks, set in nixos/home-cli.nix, make OMP come back on its own:
 #
-#   record  @resurrect-hook-post-save-all     every 5 min via continuum: write
+#   record  @resurrect-hook-post-save-all     every 2 min via continuum: write
 #           "target<TAB>title<TAB>session-file" for each agent pane to
 #           ~/.local/state/omp-tmux/panes.tsv
 #   resume  @resurrect-hook-post-restore-all  after a restore: send
 #           `omp --resume <file>` into each restored pane
 #
 # Session identification, best first:
-#   1. `--resume <path>`, `--resume <id-prefix>` or `--session-id <uuid>` from the
-#      omp process cmdline (exact)
-#   2. pane title contains the session's title record (fallback; newest mtime
+#   1. the session `.jsonl` the omp process on the pane tty holds open (exact;
+#      follows chats switched inside the TUI, which leave the cmdline stale)
+#   2. `--resume <path>`, `--resume <id-prefix>` or `--session-id <uuid>` from the
+#      omp process cmdline (the chat omp was started with)
+#   3. pane title contains the session's title record (fallback; newest mtime
 #      wins, and a session file is claimed by at most one pane)
 set -u
 
@@ -44,6 +46,28 @@ find_omp() {
 		case "$args" in
 			*"/bin/omp "* | *"/bin/omp" | *".omp-wrapped"*) printf '%s\n' "$args"; return 0 ;;
 		esac
+	done < <(ps -ww -t "$tty" -o pid=,args= 2>/dev/null)
+	return 0
+}
+
+# The session file an omp process on the pane tty holds open. The bash wrapper
+# holds none; its omp child does. Subagent transcripts sit one directory deeper
+# (`<project>/<session>/<agent>.jsonl`) and are not the pane's chat.
+session_from_fds() {
+	local tty="$1" pid args fd f rel
+	while read -r pid args; do
+		case "$args" in
+			*"/bin/omp "* | *"/bin/omp" | *".omp-wrapped"*) ;;
+			*) continue ;;
+		esac
+		for fd in "/proc/$pid/fd/"*; do
+			f=$(readlink -- "$fd" 2>/dev/null) || continue
+			case "$f" in "$SESSIONS"/*/*.jsonl) ;; *) continue ;; esac
+			rel="${f#"$SESSIONS"/}"
+			case "$rel" in */*/*) continue ;; esac
+			printf '%s\n' "$f"
+			return 0
+		done
 	done < <(ps -ww -t "$tty" -o pid=,args= 2>/dev/null)
 	return 0
 }
@@ -134,7 +158,7 @@ record() {
 		args=$(find_omp "$tty")
 		[ -n "$args" ] || continue
 
-		file=""
+		file=$(session_from_fds "$tty")
 		local -a toks=()
 		read -ra toks <<< "$args"
 		for ((i = 0; i < ${#toks[@]}; i++)); do

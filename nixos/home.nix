@@ -829,6 +829,14 @@ in {
       com.teamspeak.TeamSpeak3 || true
   '';
 
+  # blueman-applet's KillSwitch plugin soft-blocks hci0 whenever BlueZ restarts
+  # and momentarily reports no powered adapter (2026-12-27 05:22:49, after
+  # btproxy restarted bluetoothd). plugin-list holds user overrides only, so
+  # "!KillSwitch" disables just that default plugin without pinning the others.
+  home.activation.bluemanDisableKillSwitch = lib.hm.dag.entryAfter ["writeBoundary"] ''
+    XDG_RUNTIME_DIR="''${XDG_RUNTIME_DIR:-/run/user/$(id -u)}" ${pkgs.dbus}/bin/dbus-run-session -- ${pkgs.dconf}/bin/dconf write /org/blueman/general/plugin-list "['!KillSwitch']" || true
+  '';
+
   # flatpak's xdg-download (com.teamspeak.TeamSpeak3 --filesystems=xdg-download)
   # only resolves when ~/.config/user-dirs.dirs exists; without it the sandbox
   # gets no ~/Downloads bind mount.
