@@ -23,6 +23,7 @@
     ./modules/blueferry.nix
     ./modules/btproxy.nix
     ./modules/cpu-priority.nix
+    ./modules/monerod.nix
     ./modules/vban-send.nix
 
     # inputs.home-manager.nixosModules.default
@@ -300,7 +301,6 @@
   networking.firewall.allowedTCPPorts = [
     50051 # screen-control REST API (arch-configuration.nix:290, screen-control/src/main.rs:129)
     10250 # kubelet (k3s agent)
-    18080 # monero p2p (monerod)
     5580 # matter-server (hostNetwork pod)
     179 # BGP (MetalLB speaker)
   ];

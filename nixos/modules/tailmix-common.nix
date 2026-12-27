@@ -56,6 +56,7 @@
         "mail.ts.2143.me"
         "registry.ts.2143.me"
         "grafana.ts.2143.me"
+        "btcpay.ts.2143.me"
         "big-oil.ts.2143.me"
         "music.ts.2143.me"
         "rots-replays.ts.2143.me"
