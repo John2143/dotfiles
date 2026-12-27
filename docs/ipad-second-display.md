@@ -207,6 +207,11 @@ cable (auto-MDIX on both ends, so any cable works), and either desktop serves it
   (`launchctl bootout gui/501/org.nix-community.home.deskflow-wire-switch`), type
   `thunderbolt,192.168.5.76` (arch) or `thunderbolt,192.168.5.209` (office) in Deskflow's host
   field, and press Restart.
+- **The cable can stay dead after the Mac sleeps.** On 2026-12-26 the USB adapter (RTL8153, `en8`)
+  lost its link when the Mac slept and had none after a full wake, although arch's port still showed
+  carrier. Deskflow falls back to the LAN, but the agent cannot return to a cable that macOS reports
+  as down. `ifconfig en8 | grep status` prints `inactive` in that state. Not yet tested as a fix:
+  unplugging the adapter from the Mac and plugging it back in.
 - Shared mode **also provides NAT**, in its own nftables table (`table ip nm-shared-<iface>`,
   created when the link comes up, removed when it goes down). So the wire can carry the Mac's
   internet as well; whether it does is purely the Mac's service order. Check with
