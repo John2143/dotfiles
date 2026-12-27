@@ -476,11 +476,11 @@
     },
     "nixpkgs-master": {
       "locked": {
-        "lastModified": 1798246598,
-        "narHash": "sha256-jfZGjHgA4jHH23B0NuZTohp+YgEeevZ4HhuaRidzG+o=",
+        "lastModified": 1798360865,
+        "narHash": "sha256-7jeoxfiTml1bikrOpT8nGLC3cNHfYBkB/PFNuDUbDXc=",
         "owner": "NixOS",
         "repo": "nixpkgs",
-        "rev": "3912925e09306ea26a09b33f9c5972b32a11ddad",
+        "rev": "d690dd457dea4c8992895b185aedb2387e6a31ee",
         "type": "github"
       },
       "original": {
@@ -521,11 +521,11 @@
     },
     "nixpkgs_2": {
       "locked": {
-        "lastModified": 1798133650,
-        "narHash": "sha256-ejmD5mC0S2N2E7mJDaY4AW9CZSJ1CThjysHPc/swVrg=",
-        "rev": "cdaea047fcab9e534ffff5011e32872ec500665d",
+        "lastModified": 1798271609,
+        "narHash": "sha256-ImXzMF0uU8QIoXfKlrcpfTsa22ICVBPxGHyh2TgRhAQ=",
+        "rev": "08188e72276848880a783b2a36619fe3766f3173",
         "type": "tarball",
-        "url": "https://releases.nixos.org/nixos/unstable/nixos-27.05pre1151249.cdaea047fcab/nixexprs.tar.zst"
+        "url": "https://releases.nixos.org/nixos/unstable/nixos-27.05pre1152056.08188e722768/nixexprs.tar.zst"
       },
       "original": {
         "type": "tarball",
