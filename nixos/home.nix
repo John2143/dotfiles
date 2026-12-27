@@ -833,8 +833,9 @@ in {
   # and momentarily reports no powered adapter (2026-12-27 05:22:49, after
   # btproxy restarted bluetoothd). plugin-list holds user overrides only, so
   # "!KillSwitch" disables just that default plugin without pinning the others.
+  # The activation unit's PATH has no dbus-daemon, hence the explicit path.
   home.activation.bluemanDisableKillSwitch = lib.hm.dag.entryAfter ["writeBoundary"] ''
-    XDG_RUNTIME_DIR="''${XDG_RUNTIME_DIR:-/run/user/$(id -u)}" ${pkgs.dbus}/bin/dbus-run-session -- ${pkgs.dconf}/bin/dconf write /org/blueman/general/plugin-list "['!KillSwitch']" || true
+    XDG_RUNTIME_DIR="''${XDG_RUNTIME_DIR:-/run/user/$(id -u)}" ${pkgs.dbus}/bin/dbus-run-session --dbus-daemon=${pkgs.dbus}/bin/dbus-daemon -- ${pkgs.dconf}/bin/dconf write /org/blueman/general/plugin-list "['!KillSwitch']" || true
   '';
 
   # flatpak's xdg-download (com.teamspeak.TeamSpeak3 --filesystems=xdg-download)
