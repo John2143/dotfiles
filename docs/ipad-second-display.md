@@ -133,11 +133,12 @@ The unit files appear at activation; because `graphical-session.target` is alrea
 new `WantedBy=` unit is installed, they do not start until the next login or an explicit `start`.
 
 iPad (once): Moonlight (App Store `1000551566`) + Tailscale. Add **one** host entry per desktop
-using its tailnet address (`arch` = `100.64.0.1`); that entry survives the cable going in or out,
-because Tailscale's WireGuard endpoint roams while the inner 5-tuple stays identical. Pair with
-the PIN from `https://localhost:47990`.
+using its tailnet address (`arch` = `100.64.0.42`, `office` = `100.64.0.41`); that entry survives
+the cable going in or out, because Tailscale's WireGuard endpoint roams while the inner 5-tuple
+stays identical. Pair with the PIN from `https://localhost:47990`.
 
-Mac (once): Deskflow.app → client → server `100.64.0.1` → grant Accessibility, Input Monitoring,
+Mac (once): Deskflow.app → client → server `thunderbolt,192.168.5.76` (arch) or
+`thunderbolt,192.168.5.209` (office) → grant Accessibility, Input Monitoring,
 Local Network. If Gatekeeper calls it damaged: `xattr -dr com.apple.quarantine /Applications/Deskflow.app`.
 
 ## Two Apple devices on one cable
@@ -305,7 +306,7 @@ That is why forcing the cable meant turning Wi-Fi off: with Wi-Fi gone, Tailscal
 **Making it automatic** needs the iPad to route a *permanent* address over the cable. Two candidates, neither implemented:
 
 1. **Give the cable internet** — already true, and therefore not the lever. `shared` mode installs NAT in its own nftables table (`table ip nm-shared-usb0`: `ip saddr 10.77.0.0/24 ip daddr != 10.77.0.0/24 masquerade`), and a cabled device really does reach the internet through the host: `/proc/net/nf_conntrack` shows `src=10.77.0.56 dst=1.1.1.1` masqueraded to the host's LAN address while the iPhone was attached. iPadOS still keeps Wi-Fi primary with both up, and iOS exposes no service order to change that, so NAT alone does not make the cable win.
-2. **Push a classless static route** so the iPad reaches the host's tailnet address *through the cable*: DHCP option 121, `100.64.0.1/32 via 10.77.0.1`. A `/32` beats Tailscale's `100.64.0.0/10`, so the entry keeps working unplugged over Wi-Fi and switches to the cable the moment it is plugged in — seamless, one entry, no NAT. NetworkManager's shared mode cannot do this: it exposes only `ipv4.shared-dhcp-range` and `shared-dhcp-lease-time`, no generic dnsmasq options, so this requires running our own dnsmasq instead of NM's.
+2. **Push a classless static route** so the iPad reaches the host's tailnet address *through the cable*: DHCP option 121, `100.64.0.42/32 via 10.77.0.1`. A `/32` beats Tailscale's `100.64.0.0/10`, so the entry keeps working unplugged over Wi-Fi and switches to the cable the moment it is plugged in — seamless, one entry, no NAT. NetworkManager's shared mode cannot do this: it exposes only `ipv4.shared-dhcp-range` and `shared-dhcp-lease-time`, no generic dnsmasq options, so this requires running our own dnsmasq instead of NM's.
 
 **Reading the current path** while the iPad is attached:
 
