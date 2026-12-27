@@ -61,7 +61,9 @@
   };
 
   # Google Drive at ~/gdrive (see nixos/modules/rclone-gdrive.nix).
-  services.rclone-gdrive.enable = true;
+  # Disabled 2026-12-27: OAuth token invalid_grant (expired). Re-enable after
+  # `rclone config reconnect gdrive:` and updating secrets/rclone-gdrive.env.age.
+  services.rclone-gdrive.enable = false;
 
   # Use the systemd-boot EFI boot loader.
   #boot.loader.systemd-boot.enable = true;

@@ -80,6 +80,17 @@ let
     # Reset to None on disconnect so next op re-queries TS3.
     state_cache = {"input_muted": None, "output_muted": None}
 
+    # Last connect failure printed; the 5 s retry loop must not fill the journal
+    # while TeamSpeak is closed.
+    last_connect_error = None
+
+
+    def report_connect_error(msg):
+        global last_connect_error
+        if msg != last_connect_error:
+            print(msg, file=sys.stderr, flush=True)
+            last_connect_error = msg
+
 
     def read_apikey():
         for path in INIFILE_CANDIDATES:
@@ -95,9 +106,10 @@ let
 
     def ts3_connect():
         """Connect to TS3 ClientQuery, auth, return (sock, clid)."""
+        global last_connect_error
         apikey = read_apikey()
         if not apikey:
-            print("No API key found", file=sys.stderr, flush=True)
+            report_connect_error("No API key found")
             return None, None
         try:
             sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
@@ -137,10 +149,7 @@ let
                 pass
             if b"error id=0" not in auth_resp:
                 msg = auth_resp.decode(errors="replace").strip()
-                print(
-                    f"Auth failed: {msg}",
-                    file=sys.stderr, flush=True,
-                )
+                report_connect_error(f"Auth failed: {msg}")
                 sock.close()
                 return None, None
             # Get clid
@@ -167,14 +176,12 @@ let
                         f" clid={clid}",
                         file=sys.stderr, flush=True,
                     )
+                    last_connect_error = None
                     return sock, clid
             sock.close()
             return None, None
         except Exception as e:
-            print(
-                f"TS3 connection failed: {e}",
-                file=sys.stderr, flush=True,
-            )
+            report_connect_error(f"TS3 connection failed: {e}")
             return None, None
 
 
