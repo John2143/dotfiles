@@ -24,6 +24,8 @@ How a run behaves:
   new generation at its next reboot.
 - **Bursts of pushes.** Forgejo queues every push. Each run checks out the newest master and exits at
   once if that commit is already deployed.
+- **Skip a deploy** by putting `[skip ci]` in the merge commit's title, for example when only the
+  MacBook changes. It only postpones: the next push that deploys takes the skipped commits with it.
 - **Every deployed commit switches every host**, even when nothing relevant to it changed: the system
   embeds the flake's git revision. Services restart only if their own unit changed.
 
