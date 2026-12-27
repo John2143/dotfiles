@@ -486,3 +486,20 @@ the tty since. Timestamp console lines against `uptime`/`who -b` before believin
 3. The host must already accept the CI key (`fleet-deploy-ci` in `my-keys`), and the first deploy is what
    installs it. So do that one from `office`: see "Run it without CI", with `ONLY=<host>`.
 4. Push. Check that its row is `ok`, not `OFFLINE`.
+
+## When a rollback leaves Immich down on nas
+
+Immich migrates its database on first start and cannot be downgraded. If a
+deploy upgrades Immich and then rolls `nas` back, the old Immich restarts in a
+loop ("Downgrades are not supported"). Do not restore a backup: move `nas`
+forward again.
+
+1. Check that no deploy is running, then find the newer generation:
+   `ls -l /nix/var/nix/profiles/ | grep system-`
+2. Switch to it by hand. Unlike the deploy, this does not roll back when a
+   single unit fails; `deadman` still guards k3s and sshd:
+   `sudo nix-env -p /nix/var/nix/profiles/system --switch-generation <N>`
+   `sudo /nix/var/nix/profiles/system/bin/switch-to-configuration switch`
+3. Expect `{"res":"pong"}` from `curl -s http://localhost:2283/api/server/ping`.
+
+Run it in `tmux` or at the console, because SSH may drop during the switch.
