@@ -32,7 +32,7 @@ Each host was enumerated remotely from the `office` machine over SSH via Tailsca
 
 ### Hosts that were unreachable
 
-`security` and `term` were not found on the Tailscale network at enumeration time. Placeholder files were created; re-run the enumeration when they are online.
+`security` was not found on the Tailscale network at enumeration time. A placeholder file was created; re-run the enumeration when the host is online. (`term`'s placeholder was replaced with real data on 2026-12-27.)
 
 ### Limitations
 
