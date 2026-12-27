@@ -18,6 +18,18 @@
     pkgs.coreutils
   ];
 
+  # mullvad-daemon is "started" seconds before it opens its management socket.
+  # Without this wait the first mullvad command fails, and fleet-deploy rolls
+  # the whole host back for one failed unit.
+  waitForDaemon = pkgs.writeShellScript "mullvad-wait-for-daemon" ''
+    for _ in $(seq 1 60); do
+      mullvad status >/dev/null 2>&1 && exit 0
+      sleep 1
+    done
+    echo "mullvad-daemon did not answer within 60 tries" >&2
+    exit 1
+  '';
+
   selectRelay = pkgs.writeShellScript "mullvad-select-relay" ''
     set -uo pipefail
     export PATH="${lib.makeBinPath [
@@ -556,6 +568,7 @@ in {
         RemainAfterExit = true;
       };
       script = ''
+        ${waitForDaemon}
         mullvad lan set allow
         mullvad auto-connect set on
         mullvad tunnel set ipv6 on
@@ -599,6 +612,7 @@ in {
         Type = "oneshot";
       };
       script = ''
+        ${waitForDaemon}
         SELECT_RELAY_RC=0
         ${selectRelay} || SELECT_RELAY_RC=$?
         if [ "$SELECT_RELAY_RC" -eq 10 ]; then
