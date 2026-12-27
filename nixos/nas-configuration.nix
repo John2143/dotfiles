@@ -729,7 +729,7 @@
       TOKEN=$(</run/agenix/attic-admin-token)
       # atticd is "started" before it listens. Without this wait the first run
       # fails, and fleet-deploy rolls the whole host back for one failed unit.
-      ${pkgs.curl}/bin/curl -sS -o /dev/null --retry 60 --retry-delay 1 --retry-connrefused http://localhost:8280/
+      ${pkgs.curl}/bin/curl -sS -o /dev/null --retry 60 --retry-delay 1 --retry-connrefused --max-time 5 http://localhost:8280/
       ${pkgs.attic-client}/bin/attic login nas http://localhost:8280 "$TOKEN"
       if ! ${pkgs.attic-client}/bin/attic cache info 2143nix >/dev/null 2>&1; then
         ${pkgs.attic-client}/bin/attic cache create 2143nix

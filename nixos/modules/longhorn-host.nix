@@ -31,6 +31,9 @@
   };
   # Give iscsid enough time for clean iSCSI logout before SIGKILL
   systemd.services.iscsid.serviceConfig.TimeoutStopSec = "60s";
+  # Queue the socket with the service. If iscsid starts first, systemd refuses
+  # to open iscsid.socket ("already active"), which can fail the switch.
+  systemd.services.iscsid.wants = ["iscsid.socket"];
 
   environment.systemPackages = with pkgs; [
     openiscsi
