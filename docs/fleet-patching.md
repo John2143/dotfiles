@@ -338,6 +338,27 @@ with no effect), so a missing stick is a prompt rather than a boot that never ge
 
 **`pite`** permanently carries the exclude-from-LB label; never remove it on return.
 
+## Rebooting `github`
+
+It runs the CI jobs for every repo, so a reboot kills whatever is running. Look for jobs first: a
+Forgejo runner with a job has more than `1` process, and each GitHub job shows a `Runner.Worker`.
+
+```fish
+ssh john@github 'for n in (seq 5 12); echo runner-$n (wc -l < /sys/fs/cgroup/system.slice/forgejo-runner-$n.service/cgroup.procs); end; pgrep -l Runner.Worker'
+```
+
+When nothing is running, `ssh john@github 'sudo systemctl reboot'`, then check that all 11 runners are
+`active` and that `uname -r` shows the new kernel:
+
+```fish
+ssh john@github 'uname -r; systemctl is-active forgejo-runner-{5,6,7,8,9,10,11,12} github-runner-{john2143-com,oh-my-pi,timestone-dev}'
+```
+
+Do not count on a quiet moment: on 2026-12-27/28, Sunspot's jobs kept runners 9–12 busy back to back and
+a script waiting for all 11 to be idle found no gap in almost seven hours. Pick a time when nobody is
+pushing to Sunspot. Stopping each runner once it is idle also avoids killing jobs, but it leaves CI short
+of runners until the last one finishes; if you give up, start the stopped ones again.
+
 ## How long a run takes
 
 The runner builds every closure, so the hosts only copy and switch. A push that changes little takes
@@ -348,6 +369,9 @@ minutes. A fresh bump takes longer, mostly for the aarch64 hosts (`pite`, `vpin`
 `HOST_TIMEOUT` (default 1800 s) caps only the copy to one host. A `TIMEOUT (copy)` row is usually a host
 far behind on a slow disk or link. What it already received stays there, so a rerun with
 `-I only=<host>` resumes. For more room, run it without CI (above) with `HOST_TIMEOUT=7200`.
+
+A small host can be too slow to answer SSH right after a long copy: on 2026-12-27 that stopped the deploy
+of `aman` before it changed anything. Run it again.
 
 ## When a host fails
 
