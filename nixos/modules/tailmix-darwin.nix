@@ -39,6 +39,11 @@
       exit 1
     fi
     ${ensureProfiles}
+    ${
+      if cfg.searchDomains == []
+      then "tailmix dns search clear"
+      else "tailmix dns search set ${lib.escapeShellArgs cfg.searchDomains}"
+    }
   '';
 
   hostsEntries = lib.concatMapStrings (name: "  /bin/echo ${lib.escapeShellArg "192.168.6.6 ${name}"}\n") cfg.homeExtraHosts;
