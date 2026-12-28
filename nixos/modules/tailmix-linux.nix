@@ -42,6 +42,11 @@
     ${lib.optionalString (cfg.defaultDnsProfile != null) ''
       tailmix dns routes bind --profile ${lib.escapeShellArg cfg.defaultDnsProfile} . --replace
     ''}
+    ${
+      if cfg.searchDomains == []
+      then "tailmix dns search clear"
+      else "tailmix dns search set ${lib.escapeShellArgs cfg.searchDomains}"
+    }
   '';
 in {
   imports = [./tailmix-common.nix];

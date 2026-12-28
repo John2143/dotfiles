@@ -275,6 +275,9 @@ spec:
     # mongo-rs0-N.wg.2143.me: the platform Mongo replica set's `wg` split
     # horizons (cloud-argo platform/mongo), reached over wg-home NodePorts
     # 30017-30019 on the voters; same entries as argo lan-dns.
+    # office.ts.2143.me: Ollama for litellm and Frigate. Pods on tailmix nodes
+    # (arch, office) cannot reach its 100.64 address. Not in argo lan-dns, so
+    # carry it over when pods switch to lan-dns (argo docs/lan-dns.md, stage 2).
     manifests.coredns-custom.source = builtins.toFile "coredns-custom.yaml" ''
 apiVersion: v1
 kind: ConfigMap
@@ -289,6 +292,7 @@ data:
     192.168.6.20 temporal-grpc.john2143.com
     10.97.0.11 mongo-rs0-0.wg.2143.me mongo-rs0-2.wg.2143.me
     10.97.0.12 mongo-rs0-1.wg.2143.me
+    192.168.5.209 office.ts.2143.me
   split-horizon.server: |
     2143.me:53 john2143.com:53 {
         hosts /etc/coredns/custom/hosts.split-horizon {

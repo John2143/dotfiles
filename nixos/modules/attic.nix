@@ -8,8 +8,7 @@
   # Resolve via tailnet MagicDNS, NOT mDNS "nas.local": mDNS is flaky over
   # WiFi, yields AAAA-only records on arch, and the NAS itself cannot resolve
   # its own .local name, so its own builds could never read from its own cache.
-  # Use the full name: the short "nas" needs Tailscale's search domain, which
-  # tailmix (office, arch, macbook) does not add.
+  # Use the full name: the short "nas" only resolves where a search domain is set.
   server = "nas"; # attic's label for the server, not a host name
   host = "nas.ts.2143.me";
   endpoint = "http://${host}:8280";

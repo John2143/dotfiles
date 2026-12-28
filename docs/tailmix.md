@@ -20,8 +20,10 @@ Modules: `nixos/tailmix.nix` (Linux), `nixos/tailmix-darwin.nix` (Mac), shared o
   `100.64.0.1`, so tailmix gives every peer its own local address in `100.127.0.0/16`. Those differ
   per machine. A peer's `100.64.x.x` address does not connect from the three tailmix machines; it
   still works from hosts that run Tailscale.
-- **Short names such as `nas` do not resolve.** Tailscale adds `ts.2143.me` as a search domain, tailmix
-  does not. Write `nas.ts.2143.me` in configs and URLs. `ssh nas` fails for the same reason.
+- **Short names such as `nas` come from `services.tailmix.searchDomains`,** set in `nixos/tailmix.nix`
+  and `nixos/tailmix-darwin.nix`. `ts.2143.me` is searched before `ts.cloud.2143.me`. Still write full
+  names in configs and URLs. A change made with `tailmix dns search` lasts until `tailmix-profiles`
+  next runs.
 - **The three machines have new addresses on `home`.** Anything with an old one saved needs changing:
 
   | Host | Old | New |
@@ -35,10 +37,9 @@ Modules: `nixos/tailmix.nix` (Linux), `nixos/tailmix-darwin.nix` (Mac), shared o
   these three machines.
 - **`arch` is no longer a subnet router.** `closet` is the primary for the home subnets, `nas` the
   standby.
-- **litellm and Frigate reach Ollama at `office.ts.2143.me`.** That works while CoreDNS runs on hosts
-  with Tailscale (`big` and `closet` on 2026-12-27). `office` and `arch` resolve the name to their own
-  local tailmix address, which may not work from other nodes. If those models drop out, check where
-  CoreDNS runs, or use `office`'s LAN address, `192.168.5.209`.
+- **Pods reach `office.ts.2143.me` at its LAN address, `192.168.5.209`.** litellm and Frigate use it
+  for Ollama. Pods on `office` and `arch` cannot connect to its `100.64` address, so `coredns-custom`
+  in `nixos/closet-configuration.nix` overrides the name for all pods.
 
 ## Going back to Tailscale
 
@@ -47,4 +48,4 @@ back needs a new login on each one. Take `./nixos/tailmix.nix` (or `tailmix-darw
 host in `flake.nix`, enable Tailscale again, rebuild, and log in.
 
 Never run both on one machine. On `office`, a `tailscaled` that came back during the switch kept
-`tailmixd` from starting. On the Mac, leave Tailscale.app disconnected.
+`tailmixd` from starting. Do not install Tailscale.app on the Mac beside tailmix.

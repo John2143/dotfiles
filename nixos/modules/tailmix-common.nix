@@ -33,6 +33,12 @@
       description = "Profile whose tailnet resolvers answer names no tailnet owns. Without one, 100.100.100.100 returns SERVFAIL for public names.";
     };
 
+    searchDomains = lib.mkOption {
+      type = lib.types.listOf lib.types.str;
+      default = [];
+      description = "Search domains for short host names, in order. Replaces the list in tailmix's state; empty clears it.";
+    };
+
     extraFlags = lib.mkOption {
       type = lib.types.listOf lib.types.str;
       default = [];
