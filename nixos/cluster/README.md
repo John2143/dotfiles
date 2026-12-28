@@ -186,12 +186,12 @@ ssh root@<IP> "pg_isready -h 127.0.0.1 -p 5432 -U temporal -d temporal"
 ## Nix Binary Cache (Attic on nas)
 
 Attic runs on `nas` (`atticd` listening on `[::]:8280`), reachable only over the tailnet as
-`nas:8280` / `100.64.0.14:8280` — there is no public path. The cloud nodes push built paths and
+`nas.ts.2143.me:8280` / `100.64.0.14:8280` — there is no public path. The cloud nodes push built paths and
 pull from cache for near-instant deploys after the first node is provisioned.
 
 - **Server**: `services.atticd` in `nixos/nas-configuration.nix`, listening on `[::]:8280`
 - **Storage**: `/tank/atticd` (SQLite db + chunk store), GC every 12 hours
-- **Clients**: the 3 k3s server nodes run `attic watch-store` + a `nas:8280` substituter (`nixos/cluster/modules/k3s-common.nix`)
+- **Clients**: the 3 k3s server nodes run `attic watch-store` + a `nas.ts.2143.me:8280` substituter (`nixos/cluster/modules/k3s-common.nix`)
 - **Cache name**: `2143nix`
 - **Signing key**: `2143nix:zqt4fb8…`, the same key every main-flake host trusts (`nixos/modules/attic.nix`)
 

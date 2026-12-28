@@ -77,8 +77,8 @@ if [ (uname) = "Linux" ]
         alias nob="dotfiles-fresh; and fish -c 'nh os boot'"
         alias noss="dotfiles-fresh; and fish -c 'nh os switch --fallback'"
         alias nobs="dotfiles-fresh; and fish -c 'nh os boot --fallback'"
-        alias nosss='dotfiles-fresh; and sudo nixos-rebuild switch --flake ~/dotfiles --builders "" --option substituters "http://nas:8280/2143nix https://cache.nixos.org" --fallback'
-        alias nobbb='dotfiles-fresh; and sudo nixos-rebuild boot --flake ~/dotfiles --builders "" --option substituters "http://nas:8280/2143nix https://cache.nixos.org" --fallback'
+        alias nosss='dotfiles-fresh; and sudo nixos-rebuild switch --flake ~/dotfiles --builders "" --option substituters "http://nas.ts.2143.me:8280/2143nix https://cache.nixos.org" --fallback'
+        alias nobbb='dotfiles-fresh; and sudo nixos-rebuild boot --flake ~/dotfiles --builders "" --option substituters "http://nas.ts.2143.me:8280/2143nix https://cache.nixos.org" --fallback'
 
 
         alias update="fish -c 'cd ~/dotfiles/; nix flake update'"

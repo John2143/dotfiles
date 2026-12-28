@@ -78,7 +78,7 @@ Bootstrap 3 Hetzner k3s clusters (ashburn, hillsboro, nuremberg) with all pods 1
 ## Bootstrap Checklist (priority order)
 
 ### 1. Verify cache and coordination services
-- [ ] Atticd answering (`curl -s -o /dev/null -w '%{http_code}' http://nas:8280/` → non-`000`, from the tailnet)
+- [ ] Atticd answering (`curl -s -o /dev/null -w '%{http_code}' http://nas.ts.2143.me:8280/` → non-`000`, from the tailnet)
 - [ ] Headscale answering (`curl -s https://net.john2143.com/health` → `{"status":"pass"}`)
 
 ### 2. Verify deSEC DNS baseline
@@ -117,4 +117,4 @@ Bootstrap 3 Hetzner k3s clusters (ashburn, hillsboro, nuremberg) with all pods 1
 - [ ] ArgoCD all apps Synced/Healthy
 
 ## Verification
-Successful bootstrap means: 3 VMs running, `kubectl get pods -A` shows zero non-Running/non-Completed pods across all 3 clusters, attest watch-store `👀 Pushing...` on all 3, deSEC DNS NS+glue resolves, and `curl -s http://nas:8280/` (from the tailnet) answers.
+Successful bootstrap means: 3 VMs running, `kubectl get pods -A` shows zero non-Running/non-Completed pods across all 3 clusters, attest watch-store `👀 Pushing...` on all 3, deSEC DNS NS+glue resolves, and `curl -s http://nas.ts.2143.me:8280/` (from the tailnet) answers.

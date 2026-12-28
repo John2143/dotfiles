@@ -187,7 +187,7 @@ To move omp out of cycle:
 cd ~/dotfiles && nix flake update nixpkgs-master   # commit and push: that deploys it, canary first
 ```
 
-If a deploy fails with `unable to download 'http://nas:8280/2143nix/nar/<hash>.nar':
+If a deploy fails with `unable to download 'http://nas.ts.2143.me:8280/2143nix/nar/<hash>.nar':
 HTTP error 500`, the cache is the problem, not the deploy — nix treats a substituter
 500 as fatal and does **not** fall through to `cache.nixos.org`. Stop atticd for the
 run and it falls back cleanly (`sudo systemctl stop atticd` on nas). Failure modes,

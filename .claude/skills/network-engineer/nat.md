@@ -41,7 +41,7 @@ monero because an unpatched P2P daemon on the public internet is a 0-day liabili
 because the service is parked at 0 replicas.
 
 **Attic left the WAN the same way.** The `8280 → home-pi` forward and the `headscale.9s.pics` A
-record it fed were retired on 2026-11-15: attic is tailnet-only on `nas:8280`, and tailnet clients
+record it fed were retired on 2026-11-15: attic is tailnet-only on `nas.ts.2143.me:8280`, and tailnet clients
 join the in-cluster headscale at `https://net.john2143.com`. No MikroTik rule was ever involved —
 the router export has no `8280` row — so `check-drift.sh` is unaffected.
 
