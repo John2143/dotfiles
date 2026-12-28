@@ -64,8 +64,8 @@ The panel still appears connected, but touch may not work until a cold power cyc
 ## Remote power cycling
 
 term is plugged into the HA smart plug `switch.plug_range_ex_a` (Third Reality 3RSP02028BZ,
-currently named "Plug: Amaran Light" in Home Assistant, area John Bedroom). Home Assistant can turn
-it off and on, which cold-power-cycles the Pi and clears the DSI quirk:
+display name `Plug: term` (formerly `Plug: Amaran Light`), area John Bedroom). Home Assistant can
+turn it off and on, which cold-power-cycles the Pi and clears the DSI quirk:
 
 ```
 POST /api/services/switch/turn_off  {"entity_id": "switch.plug_range_ex_a"}
@@ -82,3 +82,32 @@ python3 ~/.omp/agent/skills/home-assistant-engineer/ha-api.py POST /api/services
 
 There is no HA script/automation for the sequence yet; the API calls are the current interface.
 Toggling off then on is a hard power cycle (no clean shutdown first).
+
+## Monitoring
+
+`octoprint-metrics.timer` runs `nixos/scripts/octoprint-metrics.py` every 15 s. It writes
+`/var/lib/node_exporter/textfile/octoprint.prom`, which pite scrapes with the rest of term's
+node_exporter (`home-nodes` job, `term.local:9100`) and remote-writes to Mimir.
+
+| Metric | Meaning |
+|---|---|
+| `octoprint_up` | the OctoPrint API answered |
+| `octoprint_connection_state{state}` | the current state, e.g. `Operational`, `Connecting`, `Offline`, `Printing from SD` |
+| `octoprint_printer_connected`, `octoprint_printer_error` | printer operational / in an error state |
+| `octoprint_temperature_{actual,target}_celsius{heater}` | heaters, only while the printer is operational |
+| `octoprint_job_progress_percent`, `octoprint_job_print_time_seconds`, `octoprint_job_print_time_left_seconds` | only while a job is loaded |
+
+The Grafana dashboard <https://grafana.ts.2143.me/d/octoprint> shows these plus term's CPU
+temperature, load, memory, disk and service state. The alert rules live in the argo repo
+(`workloads/observability/grafana-dashboards/octoprint-alerts.yaml`):
+
+- `octoprint-down` — the API has not answered for 5 minutes
+- `octoprint-connecting-stuck` — `Connecting` for 15 minutes
+- `octoprint-metrics-stale` — the textfile is older than 180 s for 5 minutes
+
+A printer that is `Offline` does not alert, on purpose: it is often switched off.
+
+The sampler logs in through the localhost autologin and keeps the session cookie in
+`/run/octoprint-metrics`, so OctoPrint logs a login only when it restarts, not on every sample.
+OctoPrint's `softwareupdate` plugin and the `gtt_unusable` and `pi_undervoltage` health checks are
+disabled in Nix because they can only fail here and filled the log with tracebacks.

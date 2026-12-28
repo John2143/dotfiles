@@ -69,7 +69,7 @@
 ## Notes
 
 - **Role:** wall-mounted two-tab touch kiosk: OctoPrint (local on `127.0.0.1:5000`, autologin as `john`) and Home Assistant (`https://home.ts.2143.me/`). See `docs/term-kiosk.md`.
-- **Power:** powered through the Third Reality 3RSP02028BZ smart plug `switch.plug_range_ex_a` (HA display name "Plug: Amaran Light", area John Bedroom). Toggling it off for ~4 s and back on cold-power-cycles the Pi; verified from Home Assistant on 2026-12-27.
+- **Power:** powered through the Third Reality 3RSP02028BZ smart plug `switch.plug_range_ex_a` (HA display name `Plug: term`, formerly `Plug: Amaran Light`, area John Bedroom). Toggling it off for ~4 s and back on cold-power-cycles the Pi; verified from Home Assistant on 2026-12-27.
 - **Warm-reboot DSI quirk:** some warm boots log `vc4_dsi fe700000.dsi: transfer interrupt wait timeout` and `tc358762 fe700000.dsi.0: error initializing bridge (-110)`; a cold power cycle (via the smart plug) clears it. Tracked in card #880.
 - **Touch reset:** the official overlay's `ts@38` node is disabled (`disable_touch`), so its driver does not release the touch controller reset; `term-touch-reset.service` sets the attiny GPIO line and the timer re-asserts it every 30 s.
 - **BGR subpixels:** `fonts.fontconfig.subpixel.rgba = "bgr"` is set for this panel.

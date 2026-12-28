@@ -192,6 +192,7 @@ in {
               "secu.local:9100" # secu (Camera NVR) — depends on 5b
               "vpin.local:9100" # vpin (Mullvad exit)
               "mirror.local:9100" # mirror
+              "term.local:9100" # term (OctoPrint kiosk)
               # bigp (Proxmox under big/github) — Debian prometheus-node-exporter plus
               # -collectors (smartmon) and a hand-installed zfs-metrics timer; it has
               # no DNS name. See docs/bigp-housekeeping.md.
