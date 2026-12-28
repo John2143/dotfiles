@@ -1,0 +1,48 @@
+# tailmix: two tailnets on one machine
+
+Since 2026-12-26 `macbook`, `office` and `arch` run [tailmix](https://github.com/maisem/tailmix)
+instead of Tailscale, because one Tailscale client can only join one tailnet at a time.
+Every other host still runs `tailscaled`.
+
+| Profile | Tailnet | Control server |
+|---|---|---|
+| `home` | `ts.2143.me` | Headscale on the home cluster (`default/headscale`) |
+| `plat` | `ts.cloud.2143.me` | Headscale on the platform cluster (`cloud-argo`, `platform/headscale`) |
+
+Modules: `nixos/tailmix.nix` (Linux), `nixos/tailmix-darwin.nix` (Mac), shared options in
+`nixos/modules/tailmix-common.nix`.
+
+## What works differently
+
+- **There is no `tailscale` command for these connections.** Name the profile:
+  `tailmix status`, `tailmix ts --profile home status`, `tailmix ts --profile plat ping plat-nyc`.
+- **On a tailmix machine, use names, not `100.64.x.x`.** Both tailnets number their hosts from
+  `100.64.0.1`, so tailmix gives every peer its own local address in `100.127.0.0/16`. Those differ
+  per machine. A peer's `100.64.x.x` address does not connect from the three tailmix machines; it
+  still works from hosts that run Tailscale.
+- **The three machines have new addresses on `home`.** Anything with an old one saved needs changing:
+
+  | Host | Old | New |
+  |---|---|---|
+  | `arch` | `100.64.0.1` | `100.64.0.42` |
+  | `office` | `100.64.0.3` | `100.64.0.41` |
+  | `macbook` | `100.64.0.31` | `100.64.0.38` |
+
+- **Names from Headscale `extra_records` are not served by tailmix.** Add each new `home` record that
+  points at `192.168.6.6` to `homeExtraHosts` in `tailmix-common.nix` too, or it will not resolve on
+  these three machines.
+- **`arch` is no longer a subnet router.** `closet` is the primary for the home subnets, `nas` the
+  standby.
+- **litellm and Frigate reach Ollama at `office.ts.2143.me`.** That works while CoreDNS runs on hosts
+  with Tailscale (`big` and `closet` on 2026-12-27). `office` and `arch` resolve the name to their own
+  local tailmix address, which may not work from other nodes. If those models drop out, check where
+  CoreDNS runs, or use `office`'s LAN address, `192.168.5.209`.
+
+## Going back to Tailscale
+
+The old Tailscale entries of the three machines were deleted from Headscale on 2026-12-27, so going
+back needs a new login on each one. Take `./nixos/tailmix.nix` (or `tailmix-darwin.nix`) out of the
+host in `flake.nix`, enable Tailscale again, rebuild, and log in.
+
+Never run both on one machine. On `office`, a `tailscaled` that came back during the switch kept
+`tailmixd` from starting. On the Mac, leave Tailscale.app disconnected.
