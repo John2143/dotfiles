@@ -60,6 +60,13 @@
           };
         };
       };
+      # Nix owns the package, so softwareupdate can only fail (no pip). The two
+      # health checks throw every hour here: no gcode_thumbnail_tool module, and
+      # no /dev/vcio for vcgencmd. The plugin list key really is `_disabled`.
+      plugins = {
+        _disabled = ["softwareupdate"];
+        health_check.disabled = ["gtt_unusable" "pi_undervoltage"];
+      };
     };
   };
 
@@ -101,6 +108,32 @@
       OnBootSec = "60s";
       OnUnitInactiveSec = "30s";
       Unit = "term-touch-reset.service";
+    };
+  };
+
+  # OctoPrint status → node_exporter textfile → pite's home-nodes scrape. The
+  # runtime directory holds the OctoPrint session cookie between samples, so
+  # OctoPrint does not log a login every 15 s. See docs/term-kiosk.md.
+  systemd.services.octoprint-metrics = {
+    description = "Publish OctoPrint status to the node_exporter textfile";
+    serviceConfig = {
+      Type = "oneshot";
+      ExecStart = "${pkgs.python3}/bin/python3 ${./scripts/octoprint-metrics.py}";
+      TimeoutStartSec = "30s";
+      RuntimeDirectory = "octoprint-metrics";
+      RuntimeDirectoryMode = "0700";
+      RuntimeDirectoryPreserve = true;
+      # Drop systemd's four info lines per run; the script logs failures as warnings.
+      LogLevelMax = "notice";
+    };
+  };
+
+  systemd.timers.octoprint-metrics = {
+    wantedBy = ["timers.target"];
+    timerConfig = {
+      OnBootSec = "30s";
+      OnUnitActiveSec = "15s";
+      AccuracySec = "5s";
     };
   };
 
