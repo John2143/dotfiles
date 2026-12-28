@@ -1,4 +1,5 @@
-# UDP 2143 for the Sunspot collars, on both edges: forwards datagrams to the
+# UDP 2143 for the Sunspot collars, on both edges: forwards each datagram with
+# a PROXY protocol v1 header (sender and edge addresses) to port 2144 of the
 # device server in the cluster (2143-Labs/tenant-sunspot deploy/device/, whose
 # Service has the fixed address below). Runbook: docs/operations/device-server.md
 # in 2143-Labs/sunspot.
@@ -22,7 +23,10 @@
     stream {
       server {
         listen ${self.publicIPv4}:2143 udp;
-        proxy_pass 10.43.0.143:2143;
+        proxy_pass 10.43.0.143:2144;
+        proxy_protocol on;
+        proxy_requests 1;
+        proxy_responses 1;
         proxy_timeout 30s;
       }
     }
