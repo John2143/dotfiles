@@ -122,8 +122,16 @@ cluster_check() {
   [ -z "$bad" ] && return 0
   echo "${bad% }"; return 1
 }
+# Job pods are left out: they are meant to end, and a failed one stays not Ready
+# until its Job is cleaned up (2026-12-27: a failed argocd/github-mirror run
+# rolled back a healthy arch).
 pods_on_node() {
-  on "$SUDO $K kubectl get pods -A --field-selector spec.nodeName=$HOST,status.phase!=Succeeded -o jsonpath='{range .items[*]}{.metadata.namespace}/{.metadata.name} {.status.conditions[?(@.type==\"Ready\")].status}{\"\\n\"}{end}'"
+  local out pod st
+  out=$(on "$SUDO $K kubectl get pods -A --field-selector spec.nodeName=$HOST,status.phase!=Succeeded -o jsonpath='{range .items[*]}{.metadata.ownerReferences[0].kind}/{.metadata.namespace}/{.metadata.name} {.status.conditions[?(@.type==\"Ready\")].status}{\"\\n\"}{end}'") || return
+  while read -r pod st; do
+    [ -n "$pod" ] && [[ "$pod" != Job/* ]] && printf '%s %s\n' "${pod#*/}" "$st"
+  done <<<"$out"
+  return 0
 }
 
 skip=0
