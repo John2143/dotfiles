@@ -102,6 +102,7 @@
       (
         let
           omp-unwrapped = inputs.oh-my-pi.packages.${pkgs.stdenv.hostPlatform.system}.omp;
+          agyShim = import ./modules/omp-agy-shim.nix {inherit pkgs;};
         in
           pkgs.writeShellScriptBin "omp" ''
             # Provider credentials are NOT exported here. omp resolves them at
@@ -117,6 +118,8 @@
             # Force Anthropic through the locally stored OAuth subscription;
             # an inherited platform key would otherwise enable billed fallback.
             unset ANTHROPIC_API_KEY
+            # Route Antigravity inference through LiteLLM; the shim bypasses login.
+            export PI_AGY_PATH="${agyShim}/bin/omp-agy-litellm"
             ${omp-unwrapped}/bin/omp "$@"
             ## exec ${pkgs.bubblewrap}/bin/bwrap \
             ##   --ro-bind /nix/store /nix/store \

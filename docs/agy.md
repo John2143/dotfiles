@@ -2,7 +2,10 @@
 
 `agy` is Google's terminal coding agent, installed from numtide's `llm-agents`
 flake. It signs in with a Google AI Pro subscription, so it talks to Google
-directly: it is **not** a LiteLLM backend, gets no wrapper and no API key.
+directly when invoked standalone (no wrapper and no API key). When invoked by
+`omp`'s `antigravity-cli` provider, the `PI_AGY_PATH` shim (`omp-agy-litellm`)
+relays `agy acp` inference through LiteLLM's `/antigravity/code-assist` route
+for usage logging while leaving `omp` login and OAuth refresh direct to Google.
 
 It gets the same skills (`.claude/skills/`, 35) and task agents
 (`.omp/agent/agents/`, 3) as OMP and Claude Code, plus OMP's `SYSTEM.md` as its
