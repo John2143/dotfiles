@@ -27,7 +27,7 @@
         proxy_protocol on;
         proxy_requests 1;
         proxy_responses 1;
-        proxy_timeout 30s;
+        proxy_timeout 15s; # a device waits 15 s, an unanswered one holds two connections
       }
     }
   '';
