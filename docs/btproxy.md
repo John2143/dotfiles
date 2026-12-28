@@ -102,6 +102,28 @@ The trap is that the loop looks like a broken resolver. It is not — the wrappe
 until the adapter exists, and `Restart=always` retries every 5 s, so the proxy recovers on its own
 once the radio registers.
 
+## A `bluetoothd` restart must not soft-block the radio
+
+On 2026-12-27 btproxy restarted `bluetoothd` on `office`, and `hci0` stayed soft-blocked from 05:22
+until it was unblocked by hand that evening. blueman-applet's `KillSwitch` plugin did it: for a
+moment BlueZ reported no powered adapter, and the plugin answered with a soft block.
+
+So the plugin is off on every host that imports `nixos/home.nix`. The activation
+`bluemanDisableKillSwitch` writes `['!KillSwitch']` to the dconf key
+`/org/blueman/general/plugin-list` on every switch. That replaces the whole list: other blueman
+plugins switched on or off in its window go back to their defaults at the next switch.
+
+If a radio is off for no clear reason:
+
+```
+rfkill list bluetooth                              # "Soft blocked: yes" is this failure
+dconf read /org/blueman/general/plugin-list        # expect ['!KillSwitch']
+sudo rfkill unblock bluetooth
+```
+
+After a restart, `blueferry-btmgmt-set-class@0` can fail once with `Busy` because the adapter is
+still coming up. `sudo systemctl restart blueferry-btmgmt-set-class@0` clears it.
+
 ## Checking it
 
 ```
