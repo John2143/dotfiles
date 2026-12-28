@@ -123,6 +123,8 @@
       RuntimeDirectory = "octoprint-metrics";
       RuntimeDirectoryMode = "0700";
       RuntimeDirectoryPreserve = true;
+      # Drop systemd's four info lines per run; the script logs failures as warnings.
+      LogLevelMax = "notice";
     };
   };
 

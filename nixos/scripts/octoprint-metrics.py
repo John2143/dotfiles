@@ -156,7 +156,8 @@ def main():
     try:
         samples = sample()
     except Exception as error:  # any failure means "OctoPrint is not usable"
-        print(f"octoprint-metrics: {type(error).__name__}: {error}", file=sys.stderr)
+        # "<4>" is the journal's warning-priority prefix.
+        print(f"<4>octoprint-metrics: {type(error).__name__}: {error}", file=sys.stderr)
         samples = [("octoprint_up", {}, 0)]
     publish(render(samples))
 
