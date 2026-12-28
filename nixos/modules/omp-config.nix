@@ -43,7 +43,7 @@ in
         # vLLM on office -- reliable Qwen tool calling (qwen3_xml parser +
         # froggeric fixed template). Prefer over ollama for agentic work.
         office-vllm:
-          baseUrl: http://office:8000/v1
+          baseUrl: http://office.ts.2143.me:8000/v1
           api: openai-completions
           auth: none
           models:

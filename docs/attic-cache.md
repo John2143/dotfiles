@@ -4,7 +4,7 @@ The fleet's substituter, running on `nas`. Every host that imports
 `nixos/modules/attic.nix` pushes its builds here through a post-build hook
 (`attic-push-queue`, see `fleet-patching.md`).
 
-- **Endpoint** — `http://nas:8280`, cache name `2143nix`, priority 25, 90-day retention.
+- **Endpoint** — `http://nas.ts.2143.me:8280`, cache name `2143nix`, priority 25, 90-day retention.
 - **Public key** — `2143nix:zqt4fb8dINfCsQPqWQcggPm2eqk9RpotNh1u8QKRQVA=`,
   pinned in `nix.settings.trusted-public-keys` on every host. **Never regenerate
   it casually** — a new keypair means every host must re-trust the cache. The
@@ -120,8 +120,8 @@ metadata survived and the chunks did not. **Never verify with `narinfo` alone:**
 ```bash
 curl -s --netrc-file /run/agenix/attic-netrc -o /dev/null \
   -w 'http=%{http_code} bytes=%{size_download} t=%{time_total}s\n' --max-time 60 \
-  http://nas:8280/2143nix/nar/<hash>.nar       # want 200 AND bytes > 0
-nix store verify --store http://nas:8280/2143nix \
+  http://nas.ts.2143.me:8280/2143nix/nar/<hash>.nar       # want 200 AND bytes > 0
+nix store verify --store http://nas.ts.2143.me:8280/2143nix \
   --option netrc-file /run/agenix/attic-netrc /nix/store/<path>
 ```
 
@@ -170,6 +170,6 @@ like "everything is broken" rather than "the cache is broken".
 systemctl status atticd atticd-watchdog.timer
 sudo journalctl -u atticd --since '-30m' | grep -c 'Status code: 500'
 curl -s --netrc-file /run/agenix/attic-netrc -o /dev/null -w '%{http_code} %{time_total}s\n' \
-  http://nas:8280/2143nix/<hash>.narinfo
+  http://nas.ts.2143.me:8280/2143nix/<hash>.narinfo
 zfs list -o name,used,refer tank/atticd/storage
 ```

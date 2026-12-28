@@ -5,13 +5,14 @@
   ...
 }: let
   cacheName = "2143nix";
-  # Resolve via Tailscale MagicDNS ("nas" -> 100.64.0.14), NOT mDNS
-  # "nas.local": mDNS is flaky over WiFi, yields AAAA-only records on
-  # arch, and the NAS itself cannot resolve its own .local name, so its
-  # own builds could never read from its own cache. MagicDNS resolves on
-  # every host — including the NAS, via its /etc/hosts 127.0.0.2 nas.
-  server = "nas";
-  endpoint = "http://nas:8280";
+  # Resolve via tailnet MagicDNS, NOT mDNS "nas.local": mDNS is flaky over
+  # WiFi, yields AAAA-only records on arch, and the NAS itself cannot resolve
+  # its own .local name, so its own builds could never read from its own cache.
+  # Use the full name: the short "nas" needs Tailscale's search domain, which
+  # tailmix (office, arch, macbook) does not add.
+  server = "nas"; # attic's label for the server, not a host name
+  host = "nas.ts.2143.me";
+  endpoint = "http://${host}:8280";
 
   cfg = config.attic.pushHook;
   cfgToken = config.attic.pushToken;
@@ -57,7 +58,7 @@
 
     [ -s "$spool" ] || exit 0
     # Off the tailnet: leave the queue untouched and retry next tick.
-    timeout 3 bash -c "exec 3<>/dev/tcp/${server}/8280" 2>/dev/null || exit 0
+    timeout 3 bash -c "exec 3<>/dev/tcp/${host}/8280" 2>/dev/null || exit 0
 
     # Rotate. An append that races the rotation recreates the spool
     # (O_APPEND), so nothing is lost.
@@ -229,8 +230,11 @@ in {
         rm -f /run/agenix/attic-netrc
         (
           umask 077
-          printf 'machine %s password %s\nmachine nas.local password %s\nmachine localhost password %s\n' \
-            ${lib.escapeShellArg server} \
+          # "nas" stays for the running nix-daemon: until it restarts, or after
+          # a rollback, its substituter is still http://nas:8280.
+          printf 'machine %s password %s\nmachine nas password %s\nmachine nas.local password %s\nmachine localhost password %s\n' \
+            ${lib.escapeShellArg host} \
+            "$(cat ${config.age.secrets.attic-push-token.path})" \
             "$(cat ${config.age.secrets.attic-push-token.path})" \
             "$(cat ${config.age.secrets.attic-push-token.path})" \
             "$(cat ${config.age.secrets.attic-push-token.path})" \

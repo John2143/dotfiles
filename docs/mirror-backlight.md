@@ -24,8 +24,8 @@ ssh mirror sudo mirror-brightness on    # back to the last level
 Port 50052 on the mirror, no authentication, open to the LAN. It can only change the backlight.
 
 ```fish
-curl -s http://mirror:50052/brightness
-curl -s -X POST -d '{"on": true, "brightness": 40}' http://mirror:50052/brightness
+curl -s http://mirror.ts.2143.me:50052/brightness
+curl -s -X POST -d '{"on": true, "brightness": 40}' http://mirror.ts.2143.me:50052/brightness
 ```
 
 POST takes `on` (true/false), `brightness` (1-100) or both, and returns the new state. `brightness` is the

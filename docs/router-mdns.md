@@ -9,7 +9,7 @@ why one can work while the other times out:
 
 | Query | Resolver | Answer |
 |---|---|---|
-| `nas` | tailnet MagicDNS (`100.100.100.100` → headscale) | `100.64.0.14`, canonical name `nas.ts.2143.me` |
+| `nas` | tailnet MagicDNS (`100.100.100.100` → headscale); fails on tailmix machines | `100.64.0.14`, canonical name `nas.ts.2143.me` |
 | `nas.local` | mDNS, avahi, via `hosts: mdns4_minimal` in `/etc/nsswitch.conf` | `192.168.5.175` (bond0) |
 | `nas.ts.2143.me` | MagicDNS | `100.64.0.14` |
 

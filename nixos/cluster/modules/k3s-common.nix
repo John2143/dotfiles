@@ -395,7 +395,7 @@ CMEOF
   ];
 
   # ── Attic binary cache client (nas, over Tailscale) ──
-  # Endpoint: nas:8280 (100.64.0.14), tailnet only — there is no public path any
+  # Endpoint: nas.ts.2143.me:8280 (100.64.0.14), tailnet only — there is no public path any
   # more, so a build that runs before tailscaled is up misses the cache and
   # falls back to cache.nixos.org, which attic declares as an upstream key.
   # Cache: 2143nix
@@ -409,7 +409,7 @@ CMEOF
 
   # Add Attic as a substituter (higher priority than cache.nixos.org for our paths)
   nix.settings.substituters = lib.mkBefore [
-    "http://nas:8280/2143nix"
+    "http://nas.ts.2143.me:8280/2143nix"
   ];
   nix.settings.trusted-public-keys = lib.mkBefore [
     "2143nix:zqt4fb8dINfCsQPqWQcggPm2eqk9RpotNh1u8QKRQVA="
@@ -429,7 +429,7 @@ CMEOF
         rm -f /run/attic-netrc
         (
           umask 077
-          printf 'machine nas password %s\n' \
+          printf 'machine nas.ts.2143.me password %s\n' \
             "$(for f in /run/agenix.d/*/attic-admin-token /run/agenix/attic-admin-token; do [ -f \"\$f\" ] && cat \"\$f\" && break; done)" \
             > /run/attic-netrc
         )
@@ -449,7 +449,7 @@ CMEOF
       Type = "oneshot";
       RemainAfterExit = true;
       ExecStart = pkgs.writeShellScript "attic-login" ''
-        attic login nas --set-default http://nas:8280 "$(for f in /run/agenix.d/*/attic-admin-token /run/agenix/attic-admin-token; do [ -f \"\$f\" ] && cat \"\$f\" && break; done)"
+        attic login nas --set-default http://nas.ts.2143.me:8280 "$(for f in /run/agenix.d/*/attic-admin-token /run/agenix/attic-admin-token; do [ -f \"\$f\" ] && cat \"\$f\" && break; done)"
       '';
     };
   };

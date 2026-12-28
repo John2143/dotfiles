@@ -743,7 +743,7 @@
     settings = {
       listen = "[::]:8280";
       allowed-hosts = ["nas.ts.2143.me" "nas.ts.2143.me:8280" "nas" "nas:8280" "nas.local" "nas.local:8280" "localhost" "localhost:8280" "100.64.0.14" "100.64.0.14:8280"];
-      api-endpoint = "http://nas:8280/";
+      api-endpoint = "http://nas.ts.2143.me:8280/";
       # The DB lives on the root SSD, NOT on tank. On tank every SQLite commit
       # waits for a pool-wide txg that also carries Longhorn, seaweedfs and
       # immich writes (raidz1 with two SMR drives), so under any bulk I/O the

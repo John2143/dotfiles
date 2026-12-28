@@ -20,6 +20,8 @@ Modules: `nixos/tailmix.nix` (Linux), `nixos/tailmix-darwin.nix` (Mac), shared o
   `100.64.0.1`, so tailmix gives every peer its own local address in `100.127.0.0/16`. Those differ
   per machine. A peer's `100.64.x.x` address does not connect from the three tailmix machines; it
   still works from hosts that run Tailscale.
+- **Short names such as `nas` do not resolve.** Tailscale adds `ts.2143.me` as a search domain, tailmix
+  does not. Write `nas.ts.2143.me` in configs and URLs. `ssh nas` fails for the same reason.
 - **The three machines have new addresses on `home`.** Anything with an old one saved needs changing:
 
   | Host | Old | New |

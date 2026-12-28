@@ -316,7 +316,7 @@ in {
       # A 404 is healthy; probe_duration_seconds catches the slow-but-200 mode
       # (10–21 s under pool contention) that a status-only check would miss.
       #
-      # Target `nas` (tailnet MagicDNS), not `nas.local`: `nas` is what every host's
+      # Target `nas.ts.2143.me`, not `nas.local`: it is what every host's
       # substituter uses, and the mDNS name is not dependable — on 2026-11-19 nas
       # renamed itself to nas-5.local after host-name conflicts, which silently
       # dropped nas.local:9633 to up=0 while nas.local:9100 survived on a live
@@ -328,7 +328,7 @@ in {
         static_configs = [
           {
             targets = [
-              "http://nas:8280/2143nix/00000000000000000000000000000000.narinfo"
+              "http://nas.ts.2143.me:8280/2143nix/00000000000000000000000000000000.narinfo"
             ];
           }
         ];

@@ -8,7 +8,7 @@ Status: 2026-12-07. Copilot was removed from the shared Neovim config and replac
 |---|---|
 | Setup | `.vimrc` `require('minuet').setup(...)` |
 | Plugin | `nixos/home-cli.nix`, pinned `milanglacier/minuet-ai.nvim` rev `77d93ae9a84246be5b368251952cd03278dc557d` |
-| Provider | `openai_fim_compatible`, endpoint `http://office:11434/v1/completions` |
+| Provider | `openai_fim_compatible`, endpoint `http://office.ts.2143.me:11434/v1/completions` |
 | Model | the local `qwen2.5-coder:7b-base` tag served by Ollama |
 | Accept | `<C-J>` in insert mode |
 
@@ -27,7 +27,7 @@ Result: a LiteLLM-routed request is ordinary text continuation, not FIM. Direct 
 
 ## Tailscale naming
 
-`office` resolves to `127.0.0.2` from `/etc/hosts` on office, so the local editor test is loopback, not Tailscale. The Tailscale address is `100.64.0.3`, Ollama listens on `*:11434`, and `http://100.64.0.3:11434/api/version` returns `0.40.18`. Remote clients need `office` from MagicDNS (or the IP) and an ACL permitting 11434.
+Use the full name `office.ts.2143.me`. The short `office` does not resolve on machines that run tailmix (`docs/tailmix.md`). Ollama listens on `*:11434`; remote clients need MagicDNS and an ACL permitting 11434.
 
 ## Ghost-text dashes
 
