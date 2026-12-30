@@ -41,6 +41,27 @@ Modules: `nixos/tailmix.nix` (Linux), `nixos/tailmix-darwin.nix` (Mac), shared o
   for Ollama. Pods on `office` and `arch` cannot connect to its `100.64` address, so `coredns-custom`
   in `nixos/closet-configuration.nix` overrides the name for all pods.
 
+## If `tailmix status` says the socket is missing on the Mac
+
+`dial unix /var/run/tailmix/tailmixd.sock: connect: no such file or directory` means the
+LaunchDaemon is down. Check the job, not the config:
+
+    sudo launchctl print system/io.github.maisem.tailmixd
+
+`/nix` is an encrypted volume that `org.nixos.darwin-store` mounts after boot. A launchd
+job that execs a `/nix/store` binary before that fails with `EX_CONFIG` (78), and
+`KeepAlive` does not retry a spawn failure. `tailmix-darwin.nix` therefore declares the
+daemon with nix-darwin's `command` (not raw `ProgramArguments`), which wraps it in
+`/bin/wait4path /nix/store` like the other nix-darwin jobs. Keep that wrapper: a raw
+path in `ProgramArguments` brings the boot race back.
+
+If the job is stuck in `spawn failed`, start it and then the profiles job by hand (the
+profiles job only runs at boot, on a plist change, or when kickstarted; it applies the
+profiles, search domains and DNS search order):
+
+    sudo launchctl kickstart -k system/io.github.maisem.tailmixd
+    sudo launchctl kickstart system/io.github.maisem.tailmix-profiles
+
 ## Going back to Tailscale
 
 The old Tailscale entries of the three machines were deleted from Headscale on 2026-12-27, so going
