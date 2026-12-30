@@ -77,14 +77,20 @@ in {
       }
     '';
 
-    launchd.daemons.tailmixd.serviceConfig = {
-      Label = "io.github.maisem.tailmixd";
-      ProgramArguments = ["${cfg.package}/bin/tailmixd"] ++ daemonFlags;
-      RunAtLoad = true;
-      KeepAlive = true;
-      ProcessType = "Interactive";
-      StandardOutPath = "/var/log/tailmixd.log";
-      StandardErrorPath = "/var/log/tailmixd.log";
+    # `command` (not raw ProgramArguments) so nix-darwin wraps it in
+    # /bin/wait4path /nix/store. /nix is an encrypted volume mounted by
+    # org.nixos.darwin-store after boot; without the wait launchd tries to
+    # spawn the store binary too early, records EX_CONFIG and never retries.
+    launchd.daemons.tailmixd = {
+      command = "${cfg.package}/bin/tailmixd ${lib.escapeShellArgs daemonFlags}";
+      serviceConfig = {
+        Label = "io.github.maisem.tailmixd";
+        RunAtLoad = true;
+        KeepAlive = true;
+        ProcessType = "Interactive";
+        StandardOutPath = "/var/log/tailmixd.log";
+        StandardErrorPath = "/var/log/tailmixd.log";
+      };
     };
 
     launchd.daemons.tailmix-profiles = lib.mkIf (cfg.profiles != []) {
