@@ -403,6 +403,7 @@ in {
     ./modules/noctalia.nix
     ./modules/autoclicker.nix
     ./modules/micring.nix
+    ./modules/little-oil-record.nix
   ];
 
   home.pointerCursor = {

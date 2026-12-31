@@ -106,6 +106,11 @@
       url = "git+https://git.2143.me/John2143/omp-secretary";
       inputs.nixpkgs.follows = "nixpkgs";
     };
+
+    little-oil = {
+      url = "git+https://git.2143.me/John2143/little_oil";
+      inputs.nixpkgs.follows = "nixpkgs";
+    };
   };
 
   outputs = {
