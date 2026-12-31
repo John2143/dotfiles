@@ -30,7 +30,11 @@
     defaultDnsProfile = lib.mkOption {
       type = lib.types.nullOr lib.types.str;
       default = null;
-      description = "Profile whose tailnet resolvers answer names no tailnet owns. Without one, 100.100.100.100 returns SERVFAIL for public names.";
+      description = ''
+        Profile whose tailnet DNS policy answers names no tailnet owns, imported
+        with accept-all while that profile runs. Without one, 100.100.100.100
+        returns SERVFAIL for public names.
+      '';
     };
 
     searchDomains = lib.mkOption {

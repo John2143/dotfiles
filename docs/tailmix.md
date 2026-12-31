@@ -35,6 +35,13 @@ Modules: `nixos/tailmix.nix` (Linux), `nixos/tailmix-darwin.nix` (Mac), shared o
 - **Names from Headscale `extra_records` are not served by tailmix.** Add each new `home` record that
   points at `192.168.6.6` to `homeExtraHosts` in `tailmix-common.nix` too, or it will not resolve on
   these three machines.
+- **`arch` gets its default DNS from the `home` profile only while that profile runs.**
+  `defaultDnsProfile` imports the profile's DNS policy with
+  `tailmix dns routes set --profile home --accept-all=true`, not an exact `.` binding. An exact
+  root binding fails closed (SERVFAIL) while the profile is down; at boot that blocks the
+  control-server lookup `net.2143.me` needs, so every profile stays `starting` and arch has no
+  working DNS at all. An accept-all import is withdrawn when the profile is unavailable, leaving
+  `networking.nameservers` to answer until the tailnet is back.
 - **`arch` is no longer a subnet router.** `closet` is the primary for the home subnets, `nas` the
   standby.
 - **Pods reach `office.ts.2143.me` at its LAN address, `192.168.5.209`.** litellm and Frigate use it
