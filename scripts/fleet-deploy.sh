@@ -127,10 +127,25 @@ trap finalize EXIT
 log "fleet deploy of ${REV:0:12}: ${SEL[*]}"
 
 # --- 1. evaluate ---------------------------------------------------------------
+# One nix eval per host, four at a time (each is one core and 1-3 GB). The attributes must not be
+# called outPath/drvPath: nix prints a set with an outPath as a plain string.
+evaldir=$FLEET_STATE_DIR/eval
+rm -rf "$evaldir" && mkdir -p "$evaldir"
+eval_host() { # host
+  nix eval --json ".#nixosConfigurations.$1.config.system.build.toplevel" \
+    --apply 't: { out = t.outPath; drv = t.drvPath; }' \
+    > "$evaldir/$1.json" 2> "$evaldir/$1.err" || rm -f "$evaldir/$1.json"
+}
+running=0
 for h in "${SEL[@]}"; do
-  if out=$(nix eval --raw ".#nixosConfigurations.$h.config.system.build.toplevel.outPath" 2>>"$LOG") \
-     && drv=$(nix eval --raw ".#nixosConfigurations.$h.config.system.build.toplevel.drvPath" 2>>"$LOG"); then
-    WANT[$h]=$out; DRV[$h]=$drv
+  if [ "$running" -ge 4 ]; then wait -n; running=$((running - 1)); fi
+  eval_host "$h" & running=$((running + 1))
+done
+wait
+for h in "${SEL[@]}"; do
+  cat "$evaldir/$h.err" >> "$LOG"
+  if [ -s "$evaldir/$h.json" ]; then
+    WANT[$h]=$(jq -r .out "$evaldir/$h.json"); DRV[$h]=$(jq -r .drv "$evaldir/$h.json")
   else
     row "$h" "FAILED (eval)" – –; exclude "$h"; log "FAILED: $h does not evaluate"
     [ "$h" = office ] && { log "canary failed; stopping"; exit 1; }

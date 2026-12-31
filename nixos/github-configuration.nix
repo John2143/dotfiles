@@ -88,7 +88,7 @@
 
 
   # Forgejo Actions runners for git.2143.me (one job each): 5..8 registered to the user John2143,
-  # 9..12 to the org 2143-Labs. Registered offline:
+  # 9..14 to the org 2143-Labs. Registered offline:
   # `forgejo-cli actions register --secret-stdin --scope <John2143|2143-Labs> --name forgejo-<n>`.
   # The UUID is the first 16 characters of that secret (not secret by itself); the agenix file
   # holds all 40. They run as github-runner like the GitHub runners (trusted nix user, podman
@@ -103,13 +103,16 @@
     "10" = "38356536-6264-6632-6465-623266386337";
     "11" = "64326539-3438-3635-3561-366366666566";
     "12" = "31646161-6233-3965-6138-383131343564";
+    "13" = "33376162-3664-3632-3561-333632326263";
+    "14" = "33396339-3334-6265-3537-366365303262";
   };
   forgejoRunner = n: {
     enable = true;
     settings = {
       runner = {
         capacity = 1;
-        labels = ["self-hosted:host" "nixos:host"];
+        # 13 and 14 take only `runs-on: [validate]` jobs, so app builds cannot starve argo's checks.
+        labels = if lib.elem n ["13" "14"] then ["validate:host"] else ["self-hosted:host" "nixos:host"];
         envs.RUNNER_NAME = "forgejo-${n}";
       };
       server.connections.forgejo = {
@@ -479,7 +482,9 @@ in {
   age.secrets.forgejo-runner-10 = forgejoRunnerSecret "10";
   age.secrets.forgejo-runner-11 = forgejoRunnerSecret "11";
   age.secrets.forgejo-runner-12 = forgejoRunnerSecret "12";
-  services.forgejo-runner.instances = lib.genAttrs ["5" "6" "7" "8" "9" "10" "11" "12"] forgejoRunner;
+  age.secrets.forgejo-runner-13 = forgejoRunnerSecret "13";
+  age.secrets.forgejo-runner-14 = forgejoRunnerSecret "14";
+  services.forgejo-runner.instances = lib.genAttrs ["5" "6" "7" "8" "9" "10" "11" "12" "13" "14"] forgejoRunner;
   systemd.services.forgejo-runner-5 = forgejoRunnerUnit "5";
   systemd.services.forgejo-runner-6 = forgejoRunnerUnit "6";
   systemd.services.forgejo-runner-7 = forgejoRunnerUnit "7";
@@ -488,6 +493,8 @@ in {
   systemd.services.forgejo-runner-10 = forgejoRunnerUnit "10";
   systemd.services.forgejo-runner-11 = forgejoRunnerUnit "11";
   systemd.services.forgejo-runner-12 = forgejoRunnerUnit "12";
+  systemd.services.forgejo-runner-13 = forgejoRunnerUnit "13";
+  systemd.services.forgejo-runner-14 = forgejoRunnerUnit "14";
 
   system.stateVersion = "25.11";
 }
