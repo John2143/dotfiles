@@ -40,7 +40,14 @@
     fi
     ${ensureProfiles}
     ${lib.optionalString (cfg.defaultDnsProfile != null) ''
-      tailmix dns routes bind --profile ${lib.escapeShellArg cfg.defaultDnsProfile} . --replace
+      # Import the profile's DNS policy instead of binding "." exactly. An exact
+      # root binding fails closed while the profile is down, which at boot also
+      # blocks the control-server lookup the profile needs to come up: tailmixd
+      # captures all DNS and SERVFAILs it before the profile connects. An
+      # accept-all import is withdrawn when the profile is unavailable, so
+      # networking.nameservers answers until the tailnet is running again.
+      tailmix dns routes unbind . --profile ${lib.escapeShellArg cfg.defaultDnsProfile} || true
+      tailmix dns routes set --profile ${lib.escapeShellArg cfg.defaultDnsProfile} --accept-all=true
     ''}
     ${
       if cfg.searchDomains == []
