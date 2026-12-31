@@ -68,6 +68,7 @@
         "grafana.ts.2143.me"
         "btcpay.ts.2143.me"
         "pbx.ts.2143.me"
+        "ava.ts.2143.me"
         "big-oil.ts.2143.me"
         "music.ts.2143.me"
         "rots-replays.ts.2143.me"
