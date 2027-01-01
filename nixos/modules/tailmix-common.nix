@@ -43,6 +43,16 @@
       description = "Search domains for short host names, in order. Replaces the list in tailmix's state; empty clears it.";
     };
 
+    routeAcceptAllProfiles = lib.mkOption {
+      type = lib.types.listOf lib.types.str;
+      default = [];
+      description = ''
+        Profiles whose advertised IP routes are accepted wholesale, re-asserted
+        with "tailmix routes set --accept-all=true" every time tailmix-profiles
+        runs. Profiles not listed accept no subnet routes.
+      '';
+    };
+
     extraFlags = lib.mkOption {
       type = lib.types.listOf lib.types.str;
       default = [];

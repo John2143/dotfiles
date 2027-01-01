@@ -39,6 +39,7 @@
       exit 1
     fi
     ${ensureProfiles}
+    ${lib.concatStringsSep "\n" (map (name: "tailmix routes set --profile ${lib.escapeShellArg name} --accept-all=true") cfg.routeAcceptAllProfiles)}
     ${
       if cfg.searchDomains == []
       then "tailmix dns search clear"

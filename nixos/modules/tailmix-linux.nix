@@ -39,6 +39,7 @@
       exit 1
     fi
     ${ensureProfiles}
+    ${lib.concatStringsSep "\n" (map (name: "tailmix routes set --profile ${lib.escapeShellArg name} --accept-all=true") cfg.routeAcceptAllProfiles)}
     ${lib.optionalString (cfg.defaultDnsProfile != null) ''
       # Import the profile's DNS policy instead of binding "." exactly. An exact
       # root binding fails closed while the profile is down, which at boot also
