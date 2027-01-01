@@ -118,6 +118,10 @@ in {
       temurin-jre-bin-21
       python3
       uv
+      # Forgejo runner: rots4's steam/build-macos.sh picks the toolchain version, and
+      # rustup downloads it on first use. cmake, jq and awscli2 come from home-cli.nix.
+      # lowPrio: its rust-analyzer proxy would clash with the real one in this profile.
+      (lib.lowPrio rustup)
       desec-dns
       pkgs-stable.yt-dlp
     ])
