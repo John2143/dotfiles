@@ -153,11 +153,18 @@ if [ "$skip" = 0 ]; then
   [ "$rc" = 0 ] || finish "FAILED (copy)"
 
   # --- 4a. cluster gate: never switch a k3s server into a degraded cluster ----
+  # Retried like the check after the switch: pite and big switch in parallel with
+  # this chain, and a k3s restart there leaves a node NotReady for a moment
+  # (2027-01-02: pite was back 17 s after the single check had failed closet).
   BEFORE=""
   if [ "$READY" = k3s ] && [ "$mode" = switch ]; then
-    if ! why=$(cluster_check); then
-      finish "FAILED (cluster unhealthy before switch: $why)"
-    fi
+    healthy=0 why=""
+    for ((i = 0; i < 10; i++)); do
+      [ "$i" -gt 0 ] && sleep 30
+      if why=$(cluster_check); then healthy=1; break; fi
+      log "cluster unhealthy before switch (check $((i + 1))/10): $why"
+    done
+    [ "$healthy" = 1 ] || finish "FAILED (cluster unhealthy before switch: $why)"
     BEFORE=$(pods_on_node 2>/dev/null) || log "warning: could not list pods on $HOST before the switch"
   fi
 
