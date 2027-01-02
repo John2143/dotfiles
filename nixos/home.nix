@@ -228,13 +228,14 @@
     else ''"en"'';
   voxtypeContextWindow = compName != "office";
 
-  # ECAPA-TDNN speaker-embedding model for voxtype's ML/hybrid diarization. Pinned so
-  # micring's first transcription does not download it at runtime (voxtype src/setup/model.rs).
+  # ECAPA-TDNN speaker-embedding model (GGUF, voxasr native embedder) for voxtype's
+  # ML/hybrid diarization. Pinned so micring's first transcription does not download it
+  # at runtime (voxtype src/setup/model.rs).
   ecapaModel = pkgs.fetchurl {
-    url = "https://models.voxtype.io/diarization/ecapa-tdnn/ecapa_tdnn.onnx";
-    hash = "sha256-JF61mVz//XRJSGLe4z2isAwcJXnrDGcDhHeE6ZAe1Fg=";
+    url = "https://models.voxtype.io/diarization/ecapa-tdnn-f16-gguf/ecapa-tdnn-f16.gguf";
+    hash = "sha256-AVH4qC2tsMTWR9TH8Poev2Y37GA8lbqhDpV1fzat8tU=";
   };
-  # Only the desktops run micring; other hosts should not fetch an 84 MB model.
+  # Only the desktops run micring; other hosts should not fetch a 40 MB model.
   micringHost = builtins.elem compName ["arch" "office"];
 
   primaryPackages = with pkgs; [
@@ -942,7 +943,7 @@ in {
 
       [meeting.diarization]
       backend = "hybrid"
-      ${lib.optionalString micringHost "model_path = \"${ecapaModel}\""}
+      ${lib.optionalString micringHost "embedder_model = \"${ecapaModel}\""}
 
       [history]
       enabled = true
