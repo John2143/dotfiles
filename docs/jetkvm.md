@@ -7,11 +7,11 @@ The out-of-band KVM in front of `nas`. Two KVM-class devices are on the tailnet:
 | JetKVM, device name `serverkvm` | `serverkvm-1.ts.2143.me` = **100.64.0.40** | 192.168.5.187 | `jetkvm-v2`, app `0.5.12`, system `0.2.8`, `atx-power` extension; its console is `nas` |
 | `glkvm` | 100.64.0.6 | — | separate device, answers with an nginx 301 rather than the JetKVM API |
 
-**Naming trap.** Tailscale holds a stale peer `serverkvm.ts.2143.me` = `100.64.0.4`, offline since
-2026-05-04, alongside the live `serverkvm-1` = `100.64.0.40`. `getent hosts serverkvm` resolves to
-the dead one and every request fails; use `100.64.0.40` or `serverkvm-1.ts.2143.me`. Neither name
-is a host: they are the KVM, and the machine on its screen is `nas`. The device ID is
-`fc5fc282683033d2` — `getDeviceID` over either path must return it before you trust the endpoint.
+**Naming.** The live node is `serverkvm-1.ts.2143.me` = `100.64.0.40`; the stale
+`serverkvm` = `100.64.0.4` peer was deleted from headscale on 2027-01-02. Use
+`serverkvm-1.ts.2143.me` or `100.64.0.40`. Neither name is a host: they are the
+KVM, and the machine on its screen is `nas`. The device ID is `fc5fc282683033d2`;
+`getDeviceID` must return it before you trust the endpoint.
 
 ## API
 
