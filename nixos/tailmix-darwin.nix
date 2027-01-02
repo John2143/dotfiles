@@ -1,5 +1,5 @@
 {
-  imports = [./modules/tailmix-darwin.nix];
+  imports = [./modules/tailmix-darwin.nix ./modules/ewan-vm.nix];
 
   services.tailmix = {
     enable = true;

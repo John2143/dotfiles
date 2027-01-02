@@ -1,4 +1,4 @@
-# tailmix: two tailnets on one machine
+# tailmix: several tailnets on one machine
 
 Since 2026-12-26 `macbook`, `office` and `arch` run [tailmix](https://github.com/maisem/tailmix)
 instead of Tailscale, because one Tailscale client can only join one tailnet at a time.
@@ -8,6 +8,7 @@ Every other host still runs `tailscaled`.
 |---|---|---|
 | `home` | `ts.2143.me` | Headscale on the home cluster (`default/headscale`) |
 | `plat` | `ts.cloud.2143.me` | Headscale on the platform cluster (`cloud-argo`, `platform/headscale`) |
+| `ewan` | `tailnet.internal` | Ewan's Headscale, `https://net.ewan.green` (not ours) |
 
 Modules: `nixos/tailmix.nix` (Linux), `nixos/tailmix-darwin.nix` (Mac), shared options in
 `nixos/modules/tailmix-common.nix`.
@@ -16,7 +17,7 @@ Modules: `nixos/tailmix.nix` (Linux), `nixos/tailmix-darwin.nix` (Mac), shared o
 
 - **There is no `tailscale` command for these connections.** Name the profile:
   `tailmix status`, `tailmix ts --profile home status`, `tailmix ts --profile plat ping plat-nyc`.
-- **On a tailmix machine, use names, not `100.64.x.x`.** Both tailnets number their hosts from
+- **On a tailmix machine, use names, not `100.64.x.x`.** These tailnets all number their hosts from
   `100.64.0.1`, so tailmix gives every peer its own local address in `100.127.0.0/16`. Those differ
   per machine. A peer's `100.64.x.x` address does not connect from the three tailmix machines; it
   still works from hosts that run Tailscale.
@@ -47,6 +48,23 @@ Modules: `nixos/tailmix.nix` (Linux), `nixos/tailmix-darwin.nix` (Mac), shared o
 - **Pods reach `office.ts.2143.me` at its LAN address, `192.168.5.209`.** litellm and Frigate use it
   for Ollama. Pods on `office` and `arch` cannot connect to its `100.64` address, so `coredns-custom`
   in `nixos/closet-configuration.nix` overrides the name for all pods.
+
+## The `ewan` tailnet
+
+- `ssh jonathan-vm` reaches John's VM at `10.249.52.10`. The SSH entry and the pinned host key are in
+  `nixos/modules/ewan-vm.nix`.
+- The VM is not on the tailnet itself. The node `jonathan` advertises a route to it, which
+  `routeAcceptAllProfiles` accepts.
+- Each machine signs in once, with a passkey, and needs its own authorised key at
+  `~/.ssh/id_mldsa44-ed25519_ewan`:
+
+      sudo tailmix ts -p ewan login --login-server=https://net.ewan.green
+
+- If SSH refuses the host key, ask Ewan whether the VM was rebuilt before changing anything. If it was,
+  update the key in `ewan-vm.nix` and run `ssh-keygen -R 10.249.52.10`.
+- If `tailmix ts -p ewan ping jonathan` answers but every connection times out, check that Ewan's Headscale
+  is 0.29.8 or newer. Older versions make Tailscale 1.106 clients send older peers a handshake they
+  cannot read.
 
 ## If `tailmix status` says the socket is missing on the Mac
 
