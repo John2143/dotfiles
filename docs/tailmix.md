@@ -52,7 +52,19 @@ Modules: `nixos/tailmix.nix` (Linux), `nixos/tailmix-darwin.nix` (Mac), shared o
 ## The `ewan` tailnet
 
 - `ssh jonathan-vm` reaches John's VM at `10.249.52.10`. The SSH entry and the pinned host key are in
-  `nixos/modules/ewan-vm.nix`.
+  `nixos/modules/ewan-vm.nix`. They match the names `jonathan-vm` and `john2143.vm.tailnet.internal`,
+  not the bare IP, which needs `-i` and `john2143@`.
+- For podman, use `ssh jonathan-vm podman ps`. The `podman system connection add` command on
+  `id.ewan.green` does not work here yet: podman 6.2 cannot read ML-DSA keys, in the key file or in
+  `known_hosts`. Podman 6.3 should (due February 2027, not tested). Once it is installed, run this and
+  then use `podman -c jonathan`:
+
+      podman system connection add jonathan ssh://john2143@jonathan-vm/run/compute/podman.sock
+
+  Podman ignores the system-wide host-key pin and accepts unknown hosts. If `ssh-keygen -F 10.249.52.10`
+  prints nothing, copy the pin across first:
+
+      grep '^10.249.52.10 ' /etc/ssh/ssh_known_hosts >> ~/.ssh/known_hosts
 - The VM is not on the tailnet itself. The node `jonathan` advertises a route to it, which
   `routeAcceptAllProfiles` accepts.
 - Each machine signs in once, with a passkey, and needs its own authorised key at
